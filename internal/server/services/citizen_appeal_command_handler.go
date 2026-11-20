@@ -326,7 +326,7 @@ func (h *CitizenAppealCommandHandler) buildCorrespondents(reqs []dto.CitizenAppe
 	}
 	result := make([]models.DocumentCorrespondentRegistration, 0, len(reqs))
 	for i, req := range reqs {
-		item, err := buildDocumentCorrespondent(h.refRepo, req.RegistrationNumber, req.RegistrationDate, req.CorrespondentName, i+1)
+		item, err := buildDocumentCorrespondent(req.RegistrationNumber, req.RegistrationDate, req.CorrespondentName, i+1)
 		if err != nil {
 			return nil, err
 		}

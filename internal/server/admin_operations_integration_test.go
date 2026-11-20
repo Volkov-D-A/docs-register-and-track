@@ -37,9 +37,14 @@ func TestAdminOperationsAPIPersistsRequeueIntegration(t *testing.T) {
 	outbox := repository.NewOutboxRepository(db)
 	event := models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: "admin-operations:" + uuid.NewString(), Payload: `{"test":true}`}
 	require.NoError(t, outbox.Enqueue(event))
-	var eventID uuid.UUID
-	require.NoError(t, db.QueryRow(`SELECT id FROM event_outbox WHERE deduplication_key=$1`, event.DeduplicationKey).Scan(&eventID))
-	require.NoError(t, outbox.MarkFailed(eventID, 5, time.Second, 5, "terminal integration failure"))
+	claimed, err := outbox.ClaimPending(1)
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
+	require.Equal(t, event.DeduplicationKey, claimed[0].DeduplicationKey)
+	eventID := claimed[0].ID
+	updated, err := outbox.MarkFailed(claimed[0], time.Second, 1, "terminal integration failure")
+	require.NoError(t, err)
+	require.True(t, updated)
 
 	api := newIntegrationManagementAPI(t, &App{db: db, cfg: &config.Config{Server: config.ServerConfig{SessionTTLHours: 12}}, metrics: observability.NewRegistry(32)})
 	login := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"login":"operations-admin","password":"`+password+`"}`))

@@ -150,18 +150,16 @@ func TestNomenclatureRepository_Update(t *testing.T) {
 	id := uuid.New()
 
 	updateQuery := `UPDATE nomenclature SET name = \$1, index = \$2, year = \$3, kind_code = \$4, separator = \$5, numbering_mode = \$6, is_active = \$7
-		WHERE id = \$8`
+		WHERE id = \$8 RETURNING id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active`
 	mock.ExpectBegin()
-	mock.ExpectExec(updateQuery).WithArgs("Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", false, id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-
-	getQuery := `SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
-		FROM nomenclature WHERE id = \$1`
+	mock.ExpectQuery(`SELECT year, kind_code FROM nomenclature WHERE id = \$1 FOR UPDATE`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"year", "kind_code"}).AddRow(2024, "outgoing_letter"))
+	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM documents WHERE nomenclature_id = \$1\)`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"used"}).AddRow(false))
+	mock.ExpectQuery(updateQuery).WithArgs("Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", false, id).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active"}).
+			AddRow(id, "Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", 1, false))
 	mock.ExpectCommit()
-	mock.ExpectQuery(getQuery).WithArgs(id).WillReturnRows(
-		sqlmock.NewRows([]string{"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active"}).
-			AddRow(id, "Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", 1, false),
-	)
 
 	item, err := repo.UpdateWithOutbox(id, "Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", false, nil)
 	require.NoError(t, err)

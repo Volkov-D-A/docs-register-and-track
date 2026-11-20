@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
 
@@ -67,14 +68,19 @@ func (r *ReferenceRepository) GetAllOrganizations() ([]models.Organization, erro
 
 // FindOrCreateOrganization ищет организацию по имени и возвращает её ID, если не найдена - создает новую.
 func (r *ReferenceRepository) FindOrCreateOrganization(name string) (*models.Organization, error) {
+	return findOrCreateOrganization(r.db, name)
+}
+
+func findOrCreateOrganization(db interface {
+	QueryRow(string, ...any) *sql.Row
+}, name string) (*models.Organization, error) {
 	// Сначала ищем существующую
 	var item models.Organization
-	err := r.db.QueryRow(`
+	err := db.QueryRow(`
 		SELECT id, name FROM organizations WHERE name = $1
 	`, name).Scan(&item.ID, &item.Name)
 
 	if err == nil {
-
 		return &item, nil
 	}
 
@@ -84,8 +90,10 @@ func (r *ReferenceRepository) FindOrCreateOrganization(name string) (*models.Org
 
 	// Создаём новую
 	var id uuid.UUID
-	err = r.db.QueryRow(`
-		INSERT INTO organizations (name) VALUES ($1) RETURNING id
+	err = db.QueryRow(`
+		INSERT INTO organizations (name) VALUES ($1)
+		ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+		RETURNING id
 	`, name).Scan(&id)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create organization: %w", err)
@@ -138,18 +146,23 @@ func (r *ReferenceRepository) MergeOrganizationsWithOutbox(sourceID, targetID uu
 		return fmt.Errorf("failed to begin organization merge transaction: %w", err)
 	}
 	defer tx.Rollback()
-	var name string
-	if err := tx.QueryRow(`SELECT name FROM organizations WHERE id = $1 FOR UPDATE`, sourceID).Scan(&name); err != nil {
-		if err == sql.ErrNoRows {
-			return models.NewBadRequest("исходная организация не найдена")
-		}
-		return err
+	// Opposite merges must lock the same organization first.
+	first, second := sourceID, targetID
+	if bytes.Compare(first[:], second[:]) > 0 {
+		first, second = second, first
 	}
-	if err := tx.QueryRow(`SELECT name FROM organizations WHERE id = $1 FOR UPDATE`, targetID).Scan(&name); err != nil {
+	for _, id := range []uuid.UUID{first, second} {
+		var lockedID uuid.UUID
+		err := tx.QueryRow(`SELECT id FROM organizations WHERE id = $1 FOR UPDATE`, id).Scan(&lockedID)
 		if err == sql.ErrNoRows {
+			if id == sourceID {
+				return models.NewBadRequest("исходная организация не найдена")
+			}
 			return models.NewBadRequest("целевая организация не найдена")
 		}
-		return err
+		if err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(`UPDATE document_correspondent_registrations SET correspondent_org_id = $1 WHERE correspondent_org_id = $2`, targetID, sourceID); err != nil {
 		return err

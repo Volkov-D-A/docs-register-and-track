@@ -37,13 +37,11 @@ func assertAdminDraftOverride(t *testing.T, override *models.AdminNumberOverride
 func TestIncomingLetterCommandHandler_CreateAdminDraft(t *testing.T) {
 	t.Run("creates admin draft with placeholder fields", func(t *testing.T) {
 		nomenclatureID := uuid.New()
-		orgID := uuid.New()
 		documentID := uuid.New()
 		registrationDate := time.Date(2026, 6, 8, 0, 0, 0, 0, time.UTC)
 		deps := setupIncomingLetterCommandHandler(t, nil)
 		deps.auth.systemPermissions = []string{models.SystemPermissionAdmin}
 
-		deps.refRepo.On("FindOrCreateOrganization", adminDraftPlaceholder).Return(&models.Organization{ID: orgID, Name: adminDraftPlaceholder}, nil).Once()
 		deps.repo.On("CreateWithJournal", mock.MatchedBy(func(req models.CreateIncomingDocRequest) bool {
 			assert.Equal(t, nomenclatureID, req.NomenclatureID)
 			assert.NotEqual(t, uuid.Nil, req.IdempotencyKey)
@@ -56,7 +54,7 @@ func TestIncomingLetterCommandHandler_CreateAdminDraft(t *testing.T) {
 			require.Len(t, req.Correspondents, 1)
 			assert.Equal(t, adminDraftPlaceholder, req.Correspondents[0].RegistrationNumber)
 			assert.Equal(t, registrationDate, req.Correspondents[0].RegistrationDate)
-			assert.Equal(t, orgID, req.Correspondents[0].CorrespondentOrgID)
+			assert.Equal(t, adminDraftPlaceholder, req.Correspondents[0].CorrespondentName)
 			assertAdminDraftOverride(t, req.AdminNumberOverride)
 			return true
 		}), "ADMIN_DRAFT_CREATE", "Создан административный черновик. Рег. номер: %s").Return(&models.IncomingDocument{
@@ -86,18 +84,16 @@ func TestIncomingLetterCommandHandler_CreateAdminDraft(t *testing.T) {
 
 func TestOutgoingLetterCommandHandler_CreateAdminDraft(t *testing.T) {
 	nomenclatureID := uuid.New()
-	orgID := uuid.New()
 	documentID := uuid.New()
 	registrationDate := time.Date(2026, 6, 8, 0, 0, 0, 0, time.UTC)
 	deps := setupOutgoingLetterCommandHandler(t, nil)
 	deps.auth.systemPermissions = []string{models.SystemPermissionAdmin}
 
-	deps.refRepo.On("FindOrCreateOrganization", adminDraftPlaceholder).Return(&models.Organization{ID: orgID, Name: adminDraftPlaceholder}, nil).Once()
 	deps.repo.On("CreateWithJournal", mock.MatchedBy(func(req models.CreateOutgoingDocRequest) bool {
 		assert.Equal(t, nomenclatureID, req.NomenclatureID)
 		assert.NotEqual(t, uuid.Nil, req.IdempotencyKey)
 		assert.Equal(t, models.DocumentTypeLetter, req.DocumentTypeID)
-		assert.Equal(t, orgID, req.RecipientOrgID)
+		assert.Equal(t, adminDraftPlaceholder, req.RecipientOrgName)
 		assert.Equal(t, deps.user.ID, req.CreatedBy)
 		assert.Equal(t, registrationDate, req.OutgoingDate)
 		assert.Equal(t, adminDraftPlaceholder, req.Content)

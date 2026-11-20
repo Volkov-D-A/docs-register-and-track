@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -55,11 +56,16 @@ type DatabaseConfig struct {
 
 // ConnectionString формирует строку подключения к базе данных.
 func (d DatabaseConfig) ConnectionString() string {
-	return fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s connect_timeout=%d statement_timeout=%d lock_timeout=%d",
-		d.Host, d.Port, d.User, d.Password, d.DBName, d.SSLMode,
-		int(defaultDBConnectTimeout/time.Second),
-		defaultDBStatementTimeout.Milliseconds(),
-		defaultDBLockTimeout.Milliseconds(),
-	)
+	return fmt.Sprintf("%s statement_timeout=%d lock_timeout=%d",
+		d.ConnectionParameters(), defaultDBStatementTimeout.Milliseconds(), defaultDBLockTimeout.Milliseconds())
+}
+
+// ConnectionParameters formats libpq connection settings without server query timeouts.
+func (d DatabaseConfig) ConnectionParameters() string {
+	quote := func(value string) string {
+		return "'" + strings.NewReplacer("\\", "\\\\", "'", "\\'").Replace(value) + "'"
+	}
+	return fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s connect_timeout=%d",
+		quote(d.Host), d.Port, quote(d.User), quote(d.Password), quote(d.DBName), quote(d.SSLMode),
+		int(defaultDBConnectTimeout/time.Second))
 }

@@ -77,7 +77,6 @@ func TestIncomingLetterCommandHandler_Register(t *testing.T) {
 	t.Run("requests atomic incoming registration with journal", func(t *testing.T) {
 		nomenclatureID := uuid.New()
 		idempotencyKey := uuid.New()
-		orgID := uuid.New()
 		documentID := uuid.New()
 		deps := setupIncomingLetterCommandHandler(
 			t,
@@ -90,7 +89,6 @@ func TestIncomingLetterCommandHandler_Register(t *testing.T) {
 
 		deps.refRepo.On("FindOrCreateResolutionExecutor", "Иванов").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Иванов"}, nil).Once()
 		deps.refRepo.On("FindOrCreateResolutionExecutor", "Петров").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Петров"}, nil).Once()
-		deps.refRepo.On("FindOrCreateOrganization", "ООО Ромашка").Return(&models.Organization{ID: orgID, Name: "ООО Ромашка"}, nil).Once()
 		deps.repo.On("CreateWithJournal", mock.MatchedBy(func(createReq models.CreateIncomingDocRequest) bool {
 			require.Equal(t, nomenclatureID, createReq.NomenclatureID)
 			require.Equal(t, idempotencyKey, createReq.IdempotencyKey)
@@ -106,7 +104,7 @@ func TestIncomingLetterCommandHandler_Register(t *testing.T) {
 			require.Len(t, createReq.Correspondents, 1)
 			correspondent := createReq.Correspondents[0]
 			return correspondent.RegistrationNumber == "A-1" &&
-				correspondent.CorrespondentOrgID == orgID &&
+				correspondent.CorrespondentName == "ООО Ромашка" &&
 				correspondent.Position == 1 &&
 				createReq.IncomingDate.Equal(time.Date(2026, 6, 3, 0, 0, 0, 0, time.UTC))
 		}), "CREATE", "Документ зарегистрирован. Рег. номер: %s").Return(&models.IncomingDocument{
@@ -226,26 +224,9 @@ func TestIncomingLetterCommandHandler_Register(t *testing.T) {
 		assert.Nil(t, result)
 	})
 
-	t.Run("wraps correspondent repository error", func(t *testing.T) {
-		deps := setupIncomingLetterCommandHandler(
-			t,
-			allowDocumentActions(models.DocumentKindIncomingLetter, "register"),
-		)
-		req := validIncomingLetterRegisterRequest(uuid.New(), uuid.New())
-		expectedErr := errors.New("organization failed")
-		deps.refRepo.On("FindOrCreateOrganization", "ООО Ромашка").Return(nil, expectedErr).Once()
-
-		result, err := deps.handler.Register(req)
-
-		require.ErrorIs(t, err, expectedErr)
-		assert.Contains(t, err.Error(), "ошибка корреспондента")
-		assert.Nil(t, result)
-	})
-
 	t.Run("propagates atomic repository error", func(t *testing.T) {
 		nomenclatureID := uuid.New()
 		idempotencyKey := uuid.New()
-		orgID := uuid.New()
 		expectedErr := errors.New("create failed")
 		deps := setupIncomingLetterCommandHandler(
 			t,
@@ -253,7 +234,6 @@ func TestIncomingLetterCommandHandler_Register(t *testing.T) {
 		)
 		req := validIncomingLetterRegisterRequest(nomenclatureID, idempotencyKey)
 
-		deps.refRepo.On("FindOrCreateOrganization", "ООО Ромашка").Return(&models.Organization{ID: orgID, Name: "ООО Ромашка"}, nil).Once()
 		deps.repo.On("CreateWithJournal", mock.Anything, "CREATE", "Документ зарегистрирован. Рег. номер: %s").Return(nil, expectedErr).Once()
 
 		result, err := deps.handler.Register(req)
@@ -266,7 +246,6 @@ func TestIncomingLetterCommandHandler_Register(t *testing.T) {
 func TestIncomingLetterCommandHandler_Update(t *testing.T) {
 	t.Run("requests atomic incoming update with journal effect", func(t *testing.T) {
 		documentID := uuid.New()
-		orgID := uuid.New()
 		deps := setupIncomingLetterCommandHandler(
 			t,
 			allowDocumentActions(models.DocumentKindIncomingLetter, "control_deadlines", "register"),
@@ -292,7 +271,6 @@ func TestIncomingLetterCommandHandler_Update(t *testing.T) {
 			},
 		}
 
-		deps.refRepo.On("FindOrCreateOrganization", "АО Василек").Return(&models.Organization{ID: orgID, Name: "АО Василек"}, nil).Once()
 		deps.repo.On("UpdateWithOutbox", mock.MatchedBy(func(updateReq models.UpdateIncomingDocRequest) bool {
 			require.Equal(t, documentID, updateReq.ID)
 			require.Equal(t, models.DocumentTypeLetter, updateReq.DocumentTypeID)
@@ -302,7 +280,7 @@ func TestIncomingLetterCommandHandler_Update(t *testing.T) {
 			require.Len(t, updateReq.Correspondents, 1)
 			correspondent := updateReq.Correspondents[0]
 			return correspondent.RegistrationNumber == "B-2" &&
-				correspondent.CorrespondentOrgID == orgID &&
+				correspondent.CorrespondentName == "АО Василек" &&
 				correspondent.Position == 1
 		}), journalUpdateEffects(documentID, deps.user.ID, "incoming")).Return(&models.IncomingDocument{
 			ID:             documentID,
@@ -384,7 +362,6 @@ func TestIncomingLetterCommandHandler_Update(t *testing.T) {
 
 	t.Run("normalizes resolution executors and propagates repository error", func(t *testing.T) {
 		documentID := uuid.New()
-		orgID := uuid.New()
 		expectedErr := errors.New("update failed")
 		deps := setupIncomingLetterCommandHandler(
 			t,
@@ -398,7 +375,6 @@ func TestIncomingLetterCommandHandler_Update(t *testing.T) {
 
 		deps.refRepo.On("FindOrCreateResolutionExecutor", "Иванов").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Иванов"}, nil).Once()
 		deps.refRepo.On("FindOrCreateResolutionExecutor", "Петров").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Петров"}, nil).Once()
-		deps.refRepo.On("FindOrCreateOrganization", "АО Василек").Return(&models.Organization{ID: orgID, Name: "АО Василек"}, nil).Once()
 		deps.repo.On("UpdateWithOutbox", mock.MatchedBy(func(updateReq models.UpdateIncomingDocRequest) bool {
 			return updateReq.Resolution != nil &&
 				updateReq.ResolutionAuthor != nil &&

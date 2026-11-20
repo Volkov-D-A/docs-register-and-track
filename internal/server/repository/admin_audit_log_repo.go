@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"context"
+
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
 
@@ -29,8 +31,8 @@ func (r *AdminAuditLogRepository) Create(req models.CreateAdminAuditLogRequest) 
 	return id, err
 }
 
-func (r *AdminAuditLogRepository) CreateFromOutbox(req models.CreateAdminAuditLogRequest, key string) error {
-	_, err := r.db.Exec(`
+func (r *AdminAuditLogRepository) CreateFromOutbox(ctx context.Context, req models.CreateAdminAuditLogRequest, key string) error {
+	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO admin_audit_log (user_id, user_name, action, details, outbox_deduplication_key)
 		VALUES ($1, $2, $3, $4, NULLIF($5, ''))
 		ON CONFLICT (outbox_deduplication_key) WHERE outbox_deduplication_key IS NOT NULL DO NOTHING

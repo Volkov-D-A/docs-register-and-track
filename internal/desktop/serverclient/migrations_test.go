@@ -37,21 +37,30 @@ func TestClientApplyUsesBasicAuthentication(t *testing.T) {
 }
 
 func TestClientRollbackDoesNotPutPasswordInJSON(t *testing.T) {
+	const secret = "secret"
 	client, err := New("https://server.test")
 	require.NoError(t, err)
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		var body map[string]any
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		assert.NotContains(t, body, "password")
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/admin/migrations/rollback", r.URL.Path)
+		login, password, ok := r.BasicAuth()
+		require.True(t, ok)
+		assert.Equal(t, "admin", login)
+		assert.Equal(t, secret, password)
+
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), secret)
+		assert.JSONEq(t, `{"backupCompleted":true,"backupReference":"backup-1","acknowledgedDataLoss":true,"confirmation":"ОТКАТ МИГРАЦИИ"}`, string(body))
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"currentVersion":7}`)), Header: make(http.Header)}, nil
 	})
 
-	_, err = client.Rollback(context.Background(), "admin", "secret", models.RollbackMigrationRequest{
+	_, err = client.Rollback(context.Background(), "admin", secret, models.RollbackMigrationRequest{
 		BackupCompleted:      true,
 		BackupReference:      "backup-1",
 		AcknowledgedDataLoss: true,
 		Confirmation:         "ОТКАТ МИГРАЦИИ",
-		Password:             "secret",
+		Password:             secret,
 	})
 
 	require.NoError(t, err)

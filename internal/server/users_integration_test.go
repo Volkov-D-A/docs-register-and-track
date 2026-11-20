@@ -47,7 +47,8 @@ func TestUserAPIPersistsChangeOutboxAndSessionRevocationIntegration(t *testing.T
 	}
 	require.NoError(t, json.NewDecoder(loginResult.Body).Decode(&loginBody))
 
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/users", strings.NewReader(`{"login":"api-target","lastName":"API","firstName":"Target","noPatronymic":true,"isDocumentParticipant":true}`))
+	createBody := `{"login":"api-target","lastName":"API","firstName":"Target","noPatronymic":true,"isDocumentParticipant":true}`
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/users", strings.NewReader(createBody))
 	create.Header.Set("Authorization", "Bearer "+loginBody.AccessToken)
 	createResult := httptest.NewRecorder()
 	api.Handler().ServeHTTP(createResult, create)
@@ -59,6 +60,13 @@ func TestUserAPIPersistsChangeOutboxAndSessionRevocationIntegration(t *testing.T
 		require.NotContains(t, loginResult.Body.String(), field)
 		require.NotContains(t, createResult.Body.String(), field)
 	}
+	duplicate := httptest.NewRequest(http.MethodPost, "/api/v1/users", strings.NewReader(createBody))
+	duplicate.Header.Set("Authorization", "Bearer "+loginBody.AccessToken)
+	duplicateResult := httptest.NewRecorder()
+	api.Handler().ServeHTTP(duplicateResult, duplicate)
+	require.Equal(t, http.StatusConflict, duplicateResult.Code, duplicateResult.Body.String())
+	require.Contains(t, duplicateResult.Body.String(), "пользователь с таким логином уже существует")
+
 	list := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
 	list.Header.Set("Authorization", "Bearer "+loginBody.AccessToken)
 	listResult := httptest.NewRecorder()

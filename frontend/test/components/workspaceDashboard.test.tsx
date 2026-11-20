@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import DeadlineDashboardPage from '../../src/pages/DeadlineDashboardPage';
 import { deadlinesChanged, organizationToday } from '../../src/features/deadlines/deadlineEvents';
-import { renderWithApp } from '../componentTestUtils';
+import { deferred, renderWithApp } from '../componentTestUtils';
 const api = vi.hoisted(() => ({ List: vi.fn(), ListExecutors: vi.fn(), listeners: [] as Array<(event: { topic: string; resource?: string }) => void> }));
 vi.mock('../../wailsjs/go/services/DeadlineControlService', () => api);
 vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string; resource?: string }) => void) => { api.listeners.push(listener); return () => { api.listeners = api.listeners.filter((item) => item !== listener); }; } }));
@@ -96,4 +96,22 @@ test('dashboard offers retry only after a failed load', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Повторить' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument());
   expect(screen.queryByRole('button', { name: 'Обновить' })).not.toBeInTheDocument();
+});
+
+test('dashboard discards a response arriving between access invalidation and refresh', async () => {
+  vi.useFakeTimers();
+  try {
+    const pending = deferred<{ total: number; items: { id: string; subject: string; dueDate: string }[] }>();
+    api.List.mockClear().mockReturnValueOnce(pending.promise).mockResolvedValue({ total: 0, items: [] });
+    renderWithApp(<DeadlineDashboardPage onOpenControls={vi.fn()} onOpenRegister={vi.fn()} />);
+    expect(api.List).toHaveBeenCalledTimes(5);
+    act(() => api.listeners.forEach((listener) => listener({ topic: 'access-changed' })));
+    await act(async () => pending.resolve({ total: 1, items: [{ id: 'stale', subject: 'Отозванный контроль', dueDate: organizationToday() }] }));
+    expect(api.List).toHaveBeenCalledTimes(5);
+    expect(screen.queryByText('Отозванный контроль')).not.toBeInTheDocument();
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(api.List).toHaveBeenCalledTimes(10);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -37,6 +37,7 @@ var publicAPIMessages = map[string]string{
 	"authentication_required":       "Требуется авторизация.",
 	"invalid_credentials":           "Неверный логин или пароль.",
 	"authentication_rate_limited":   "Слишком много попыток аутентификации. Повторите позже.",
+	"password_policy_unavailable":   "Не удалось проверить срок действия пароля. Повторите позже.",
 }
 
 func publicAPIMessage(status int, code string, err error) string {

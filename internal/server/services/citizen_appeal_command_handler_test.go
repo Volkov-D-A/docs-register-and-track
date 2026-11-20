@@ -132,7 +132,6 @@ func TestCitizenAppealCommandHandler_Register(t *testing.T) {
 		nomenclatureID := uuid.New()
 		idempotencyKey := uuid.New()
 		documentID := uuid.New()
-		correspondentOrgID := uuid.New()
 		deps := setupCitizenAppealCommandHandler(
 			t,
 			allowDocumentActions(models.DocumentKindCitizenAppeal, "register"),
@@ -155,7 +154,6 @@ func TestCitizenAppealCommandHandler_Register(t *testing.T) {
 			ReceivedFromPOS:      true,
 		}
 
-		deps.refRepo.On("FindOrCreateOrganization", "Администрация").Return(&models.Organization{ID: correspondentOrgID, Name: "Администрация"}, nil).Once()
 		deps.refRepo.On("FindOrCreateResolutionExecutor", "Исполнитель 1").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Исполнитель 1"}, nil).Once()
 		deps.refRepo.On("FindOrCreateResolutionExecutor", "Исполнитель 2").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Исполнитель 2"}, nil).Once()
 		result, err := deps.handler.Register(req)
@@ -174,7 +172,7 @@ func TestCitizenAppealCommandHandler_Register(t *testing.T) {
 		assert.Equal(t, "гражданин", deps.repo.createReq.ApplicantCategory)
 		assert.Equal(t, "Содержание обращения", deps.repo.createReq.Content)
 		assert.Len(t, deps.repo.createReq.Correspondents, 1)
-		assert.Equal(t, correspondentOrgID, deps.repo.createReq.Correspondents[0].CorrespondentOrgID)
+		assert.Equal(t, "Администрация", deps.repo.createReq.Correspondents[0].CorrespondentName)
 		assert.Len(t, deps.repo.createReq.Resolutions, 1)
 		assert.Equal(t, "Подготовить ответ", *deps.repo.createReq.Resolutions[0].Resolution)
 		assert.Equal(t, "Руководитель", *deps.repo.createReq.Resolutions[0].ResolutionAuthor)
@@ -320,24 +318,6 @@ func TestCitizenAppealCommandHandler_Register(t *testing.T) {
 		assert.Nil(t, deps.repo.createReq)
 	})
 
-	t.Run("wraps correspondent repository error", func(t *testing.T) {
-		expectedErr := errors.New("organization failed")
-		deps := setupCitizenAppealCommandHandler(
-			t,
-			allowDocumentActions(models.DocumentKindCitizenAppeal, "register"),
-		)
-		req := validCitizenAppealRegisterRequest(uuid.New(), uuid.New())
-		req.Resolutions = nil
-		deps.refRepo.On("FindOrCreateOrganization", "Администрация").Return(nil, expectedErr).Once()
-
-		result, err := deps.handler.Register(req)
-
-		require.ErrorIs(t, err, expectedErr)
-		assert.Contains(t, err.Error(), "ошибка корреспондента")
-		assert.Nil(t, result)
-		assert.Nil(t, deps.repo.createReq)
-	})
-
 	t.Run("rejects resolution without text", func(t *testing.T) {
 		deps := setupCitizenAppealCommandHandler(
 			t,
@@ -364,7 +344,6 @@ func TestCitizenAppealCommandHandler_Register(t *testing.T) {
 		deps.repo.createErr = expectedErr
 		req := validCitizenAppealRegisterRequest(uuid.New(), uuid.New())
 		req.Resolutions = nil
-		deps.refRepo.On("FindOrCreateOrganization", "Администрация").Return(&models.Organization{ID: uuid.New(), Name: "Администрация"}, nil).Once()
 
 		result, err := deps.handler.Register(req)
 
@@ -377,7 +356,6 @@ func TestCitizenAppealCommandHandler_Register(t *testing.T) {
 func TestCitizenAppealCommandHandler_Update(t *testing.T) {
 	t.Run("updates appeal and writes journal entry", func(t *testing.T) {
 		documentID := uuid.New()
-		correspondentOrgID := uuid.New()
 		deps := setupCitizenAppealCommandHandler(
 			t,
 			allowDocumentActions(models.DocumentKindCitizenAppeal, "control_deadlines", "register"),
@@ -421,7 +399,6 @@ func TestCitizenAppealCommandHandler_Update(t *testing.T) {
 			},
 		}
 
-		deps.refRepo.On("FindOrCreateOrganization", "Прокуратура").Return(&models.Organization{ID: correspondentOrgID, Name: "Прокуратура"}, nil).Once()
 		result, err := deps.handler.Update(req)
 
 		require.NoError(t, err)
@@ -434,7 +411,7 @@ func TestCitizenAppealCommandHandler_Update(t *testing.T) {
 		assert.Equal(t, "Петр Петров", deps.repo.updateReq.ApplicantFullName)
 		assert.Equal(t, "Обновленное обращение", deps.repo.updateReq.Content)
 		assert.Len(t, deps.repo.updateReq.Correspondents, 1)
-		assert.Equal(t, correspondentOrgID, deps.repo.updateReq.Correspondents[0].CorrespondentOrgID)
+		assert.Equal(t, "Прокуратура", deps.repo.updateReq.Correspondents[0].CorrespondentName)
 	})
 
 	t.Run("rejects invalid document ID", func(t *testing.T) {

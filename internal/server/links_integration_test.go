@@ -92,6 +92,10 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT created_by FROM document_links WHERE id=$1`, created.ID).Scan(&createdBy))
 	require.Equal(t, managerID, createdBy)
 
+	duplicate := requestWithToken(http.MethodPost, "/api/v1/document-links", createBody, managerToken)
+	require.Equal(t, http.StatusConflict, duplicate.Code, duplicate.Body.String())
+	require.Contains(t, duplicate.Body.String(), "связь между этими документами уже существует")
+
 	linksResponse := requestWithToken(http.MethodGet, "/api/v1/documents/"+source.ID.String()+"/links", "", managerToken)
 	require.Equal(t, http.StatusOK, linksResponse.Code, linksResponse.Body.String())
 	require.Contains(t, linksResponse.Body.String(), created.ID)
@@ -141,4 +145,19 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, outsiderResponse.Code, outsiderResponse.Body.String())
 	outsiderGraph := requestWithToken(http.MethodGet, "/api/v1/documents/"+source.ID.String()+"/link-graph", "", outsiderToken)
 	require.Equal(t, http.StatusForbidden, outsiderGraph.Code, outsiderGraph.Body.String())
+
+	deletePath := "/api/v1/document-links/" + created.ID
+	for range 2 {
+		response := requestWithToken(http.MethodDelete, deletePath, "", managerToken)
+		require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	}
+	var remaining int
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM document_links WHERE id = $1`, created.ID).Scan(&remaining))
+	require.Zero(t, remaining)
+	for _, id := range []uuid.UUID{source.ID, target.ID} {
+		var count int
+		require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE deduplication_key = $1 AND payload->>'Action' = 'LINK_DELETE' AND payload->>'DocumentID' = $2`,
+			"link:"+created.ID+":LINK_DELETE:"+id.String(), id.String()).Scan(&count))
+		require.Equal(t, 1, count)
+	}
 }

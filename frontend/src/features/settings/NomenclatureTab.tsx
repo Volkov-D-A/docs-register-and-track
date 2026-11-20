@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag } from 'antd';
 import { DeleteOutlined, EditOutlined, FileAddOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import locale from 'antd/es/date-picker/locale/ru_RU';
 import { DOCUMENT_KIND_INCOMING_LETTER, getDocumentKindLabel, getDocumentKindMeta } from '../../constants/documentKinds';
 import { useCurrentAccessSummary } from '../../hooks/useCurrentAccessSummary';
+import { useDocumentCommandKey } from '../../hooks/useDocumentCommandKey';
 import { formatAppError } from '../../utils/appError';
 import { confirmDiscardFormChanges } from '../../utils/dirtyForm';
 import { dto } from '../../../wailsjs/go/models';
@@ -18,6 +19,8 @@ const NomenclatureTab: React.FC = () => {
   const [adminCreateModalOpen, setAdminCreateModalOpen] = useState(false);
   const [adminCreateItem, setAdminCreateItem] = useState<any>(null);
   const [adminCreateLoading, setAdminCreateLoading] = useState(false);
+  const adminCreateSubmitting = useRef(false);
+  const { getKey: getAdminCreateKey, reset: resetAdminCreateCommand } = useDocumentCommandKey();
   const [form] = Form.useForm();
   const [adminCreateForm] = Form.useForm();
   const currentYear = new Date().getFullYear();
@@ -83,6 +86,7 @@ const NomenclatureTab: React.FC = () => {
   };
 
   const openAdminCreate = (record: any) => {
+    resetAdminCreateCommand();
     setAdminCreateItem(record);
     adminCreateForm.resetFields();
     adminCreateForm.setFieldsValue({
@@ -95,21 +99,27 @@ const NomenclatureTab: React.FC = () => {
   };
 
   const onAdminCreate = async (values: any) => {
-    if (!adminCreateItem) {
+    if (!adminCreateItem || adminCreateSubmitting.current) {
       return;
     }
+    adminCreateSubmitting.current = true;
     setAdminCreateLoading(true);
     try {
       const { CreateAdminDraft } = await import('../../../wailsjs/go/services/DocumentRegistrationService');
-      await CreateAdminDraft(adminCreateItem.kindCode, dto.AdminDraftCreateRequest.createFrom({
+      const payload = {
         nomenclatureId: adminCreateItem.id,
         registrationDate: values.registrationDate?.format('YYYY-MM-DD') || '',
-        adminNumberOverride: dto.AdminNumberOverrideRequest.createFrom({
+        adminNumberOverride: {
           mode: values.mode,
           number: values.number,
           suffix: values.mode === 'literal' ? values.suffix || '' : '',
-        }),
+        },
+      };
+      await CreateAdminDraft(adminCreateItem.kindCode, dto.AdminDraftCreateRequest.createFrom({
+        ...payload,
+        idempotencyKey: getAdminCreateKey(adminCreateItem.kindCode, payload),
       }));
+      resetAdminCreateCommand();
       message.success('Черновик документа создан');
       setAdminCreateModalOpen(false);
       setAdminCreateItem(null);
@@ -118,6 +128,7 @@ const NomenclatureTab: React.FC = () => {
     } catch (error: unknown) {
       message.error(formatAppError(error));
     } finally {
+      adminCreateSubmitting.current = false;
       setAdminCreateLoading(false);
     }
   };
@@ -251,6 +262,7 @@ const NomenclatureTab: React.FC = () => {
         title={adminCreateItem ? `Создать документ: ${adminCreateItem.index}` : 'Создать документ'}
         open={adminCreateModalOpen}
         onCancel={() => {
+          if (adminCreateSubmitting.current) return;
           setAdminCreateModalOpen(false);
           setAdminCreateItem(null);
           adminCreateForm.resetFields();

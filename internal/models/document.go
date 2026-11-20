@@ -363,6 +363,7 @@ type CreateOutgoingDocRequest struct {
 	AdminNumberOverride  *AdminNumberOverride
 	DocumentTypeID       string
 	RecipientOrgID       uuid.UUID
+	RecipientOrgName     string
 	CreatedBy            uuid.UUID
 	OutgoingNumber       string
 	OutgoingDate         time.Time
@@ -383,6 +384,7 @@ type UpdateOutgoingDocRequest struct {
 	CommandHash          string
 	DocumentTypeID       string
 	RecipientOrgID       uuid.UUID
+	RecipientOrgName     string
 	OutgoingDate         time.Time
 	Content              string
 	PagesCount           int

@@ -190,7 +190,12 @@ func (api *managementAPI) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if api.passwordChangeRequired(user) {
+	required, err := api.passwordChangeRequired(user)
+	if err != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "password_policy_unavailable", err)
+		return
+	}
+	if required {
 		writeAPIError(w, http.StatusForbidden, "password_change_required", models.ErrPasswordChangeRequired)
 		return
 	}
@@ -284,7 +289,12 @@ func (api *managementAPI) changeRequiredPassword(w http.ResponseWriter, r *http.
 		writeAPIError(w, http.StatusForbidden, code, authErr)
 		return
 	}
-	if !api.passwordChangeRequired(user) {
+	required, err := api.passwordChangeRequired(user)
+	if err != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "password_policy_unavailable", err)
+		return
+	}
+	if !required {
 		writeAPIError(w, http.StatusConflict, "password_change_not_required", models.NewConflict("смена пароля сейчас не требуется"))
 		return
 	}
@@ -389,17 +399,20 @@ func newSessionToken() (string, []byte, error) {
 	return token, hash[:], nil
 }
 
-func (api *managementAPI) passwordChangeRequired(user *models.User) bool {
+func (api *managementAPI) passwordChangeRequired(user *models.User) (bool, error) {
 	if user.PasswordChangeRequired {
-		return true
+		return true, nil
 	}
 	setting, err := api.authSettings.Get("password_lifetime_days")
-	if err != nil || setting == nil {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if setting == nil {
+		return false, nil
 	}
 	days, err := strconv.Atoi(strings.TrimSpace(setting.Value))
 	if err != nil || days <= 0 {
-		return false
+		return false, nil
 	}
-	return user.PasswordChangedAt == nil || !time.Now().Before(user.PasswordChangedAt.AddDate(0, 0, days))
+	return user.PasswordChangedAt == nil || !time.Now().Before(user.PasswordChangedAt.AddDate(0, 0, days)), nil
 }

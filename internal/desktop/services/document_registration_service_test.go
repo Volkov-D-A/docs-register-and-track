@@ -26,6 +26,7 @@ func (c documentCommandClientStub) CreateAdminDocumentDraft(ctx context.Context,
 }
 
 func TestDocumentRegistrationServiceHTTPCommands(t *testing.T) {
+	const key = "11111111-1111-4111-8111-111111111111"
 	for _, operation := range []string{"register", "update", "draft"} {
 		t.Run(operation, func(t *testing.T) {
 			for _, serverErr := range []error{nil, models.ErrForbidden} {
@@ -39,11 +40,11 @@ func TestDocumentRegistrationServiceHTTPCommands(t *testing.T) {
 					require.Equal(t, "incoming_letter", kind)
 					switch operation {
 					case "register":
-						require.Equal(t, dto.IncomingLetterRegisterRequest{Content: "test"}, req)
+						require.Equal(t, dto.IncomingLetterRegisterRequest{Content: "test", IdempotencyKey: key}, req)
 					case "update":
-						require.Equal(t, dto.IncomingLetterUpdateRequest{ID: "doc-id"}, req)
+						require.Equal(t, dto.IncomingLetterUpdateRequest{ID: "doc-id", IdempotencyKey: key}, req)
 					case "draft":
-						require.Equal(t, dto.AdminDraftCreateRequest{}, req)
+						require.Equal(t, dto.AdminDraftCreateRequest{IdempotencyKey: key}, req)
 					}
 					if serverErr != nil {
 						return nil, serverErr
@@ -54,11 +55,11 @@ func TestDocumentRegistrationServiceHTTPCommands(t *testing.T) {
 				invoke := func() (any, error) {
 					switch operation {
 					case "register":
-						return service.Register("incoming_letter", map[string]any{"content": "test"})
+						return service.Register("incoming_letter", map[string]any{"content": "test", "idempotencyKey": key})
 					case "update":
-						return service.Update("incoming_letter", map[string]any{"id": "doc-id"})
+						return service.Update("incoming_letter", map[string]any{"id": "doc-id", "idempotencyKey": key})
 					default:
-						return service.CreateAdminDraft("incoming_letter", dto.AdminDraftCreateRequest{})
+						return service.CreateAdminDraft("incoming_letter", dto.AdminDraftCreateRequest{IdempotencyKey: key})
 					}
 				}
 				result, err := invoke()

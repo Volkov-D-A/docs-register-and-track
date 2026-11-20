@@ -29,7 +29,7 @@ export const useDocumentRefresh = (
 
 // Register pages listen to their document kind; task changes only affect the
 // register when they can change implicit document visibility.
-export const useDocumentListRefresh = (kindCode: string, refresh: () => unknown, enabled: boolean) => {
+export const useDocumentListRefresh = (kindCode: string, refresh: () => unknown, enabled: boolean, invalidateAccess: () => void) => {
     const refreshRef = useRef(refresh);
     useEffect(() => { refreshRef.current = refresh; }, [refresh]);
     useEffect(() => {
@@ -41,9 +41,10 @@ export const useDocumentListRefresh = (kindCode: string, refresh: () => unknown,
                 && (!event.documentKind || event.documentKind === kindCode)
                 && (event.resource === 'document' || event.visibilityChanged);
             if (!resync && !changed) return;
+            if (resync || event.visibilityChanged) invalidateAccess();
             clearTimeout(timer);
             timer = setTimeout(() => { void refreshRef.current(); }, 100);
         });
         return () => { clearTimeout(timer); stop(); };
-    }, [kindCode, enabled]);
+    }, [kindCode, enabled, invalidateAccess]);
 };

@@ -107,9 +107,9 @@ func (r *OutboxRepository) ClaimPending(limit int) ([]models.OutboxEvent, error)
 		WHERE processed_at IS NULL AND failed_at IS NULL AND processing_started_at IS NULL AND available_at <= CURRENT_TIMESTAMP
 		ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1
 	)
-	UPDATE event_outbox e SET processing_started_at = CURRENT_TIMESTAMP, attempts = attempts + 1
+	UPDATE event_outbox e SET processing_started_at = clock_timestamp(), attempts = attempts + 1
 	FROM due WHERE e.id = due.id
-	RETURNING e.id, e.event_type, e.deduplication_key, e.payload::text, e.attempts`, limit)
+	RETURNING e.id, e.event_type, e.deduplication_key, e.payload::text, e.attempts, e.processing_started_at`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (r *OutboxRepository) ClaimPending(limit int) ([]models.OutboxEvent, error)
 	events := make([]models.OutboxEvent, 0)
 	for rows.Next() {
 		var event models.OutboxEvent
-		if err := rows.Scan(&event.ID, &event.EventType, &event.DeduplicationKey, &event.Payload, &event.Attempts); err != nil {
+		if err := rows.Scan(&event.ID, &event.EventType, &event.DeduplicationKey, &event.Payload, &event.Attempts, &event.ClaimedAt); err != nil {
 			return nil, err
 		}
 		events = append(events, event)
@@ -131,27 +131,34 @@ func (r *OutboxRepository) ClaimPending(limit int) ([]models.OutboxEvent, error)
 	return events, nil
 }
 
-func (r *OutboxRepository) MarkProcessed(id uuid.UUID) error {
-	_, err := r.db.Exec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP, processing_started_at = NULL, last_error = NULL
-		WHERE id = $1 AND processed_at IS NULL`, id)
-	return err
+func (r *OutboxRepository) MarkProcessed(event models.OutboxEvent) (bool, error) {
+	result, err := r.db.Exec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP, processing_started_at = NULL, last_error = NULL
+		WHERE id = $1 AND processing_started_at = $2 AND attempts = $3 AND processed_at IS NULL`,
+		event.ID, event.ClaimedAt, event.Attempts)
+	return outboxClaimUpdated(result, err)
 }
 
 // MarkFailed applies bounded exponential retry. At maxAttempts the task becomes
 // terminal and is excluded from automatic claiming until Requeue is called.
-func (r *OutboxRepository) MarkFailed(id uuid.UUID, attempts int, delay time.Duration, maxAttempts int, message string) error {
-	if attempts < 1 {
-		attempts = 1
-	}
+func (r *OutboxRepository) MarkFailed(event models.OutboxEvent, delay time.Duration, maxAttempts int, message string) (bool, error) {
 	if maxAttempts < 1 {
 		maxAttempts = 1
 	}
-	_, err := r.db.Exec(`UPDATE event_outbox
+	result, err := r.db.Exec(`UPDATE event_outbox
 		SET processing_started_at = NULL, last_error = $5,
 			failed_at = CASE WHEN $2 >= $3 THEN CURRENT_TIMESTAMP ELSE NULL END,
 			available_at = CASE WHEN $2 >= $3 THEN available_at ELSE CURRENT_TIMESTAMP + ($4 * INTERVAL '1 second') END
-		WHERE id = $1 AND processed_at IS NULL`, id, attempts, maxAttempts, delay.Seconds(), message)
-	return err
+		WHERE id = $1 AND processing_started_at = $6 AND attempts = $2 AND processed_at IS NULL`,
+		event.ID, event.Attempts, maxAttempts, delay.Seconds(), message, event.ClaimedAt)
+	return outboxClaimUpdated(result, err)
+}
+
+func outboxClaimUpdated(result sql.Result, err error) (bool, error) {
+	if err != nil {
+		return false, err
+	}
+	updated, err := result.RowsAffected()
+	return updated == 1, err
 }
 
 // Requeue is the explicit administrative action for a terminal failure.

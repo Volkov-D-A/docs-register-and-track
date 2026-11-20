@@ -55,6 +55,7 @@ const CitizenAppealsPage: React.FC = () => {
         editSubmitting,
         registerDocument,
         updateDocument,
+        resetUpdateCommand,
     } = useDocumentRegistrationActions({
         kindCode: DOCUMENT_KIND_CITIZEN_APPEAL,
         sourceId,
@@ -228,6 +229,7 @@ const CitizenAppealsPage: React.FC = () => {
         sourceId,
         targetKind,
         onPrepareEdit: (record: any) => {
+            resetUpdateCommand();
             editForm.setFieldsValue(buildCitizenAppealEditFormValues(record));
         },
     });
@@ -318,7 +320,7 @@ const CitizenAppealsPage: React.FC = () => {
             editModal={{
                 title: pageConfig.getEditModalTitle(editDoc),
                 open: editModalOpen,
-                onCancel: () => confirmDiscardFormChanges(modal, editForm, () => {
+                onCancel: () => !editSubmitting && confirmDiscardFormChanges(modal, editForm, () => {
                     closeEditModal();
                     editForm.resetFields();
                 }),

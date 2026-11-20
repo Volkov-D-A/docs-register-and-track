@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -23,7 +24,7 @@ func TestOutboxRetentionIntegration(t *testing.T) {
 	userID := insertIntegrationUser(t, sqlDB, "outbox_retention_admin")
 	deliveredKey := "retention:delivered:audit"
 	auditRequest := models.CreateAdminAuditLogRequest{UserID: userID, UserName: "Retention Admin", Action: "RETENTION_TEST", Details: "delivered once"}
-	if err := NewAdminAuditLogRepository(db).CreateFromOutbox(auditRequest, deliveredKey); err != nil {
+	if err := NewAdminAuditLogRepository(db).CreateFromOutbox(context.Background(), auditRequest, deliveredKey); err != nil {
 		t.Fatalf("seed delivered audit: %v", err)
 	}
 
@@ -89,7 +90,7 @@ func TestOutboxRetentionIntegration(t *testing.T) {
 	if err := repo.Enqueue(models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: deliveredKey, Payload: `{"version":1}`}); err != nil {
 		t.Fatalf("enqueue after retention: %v", err)
 	}
-	if err := NewAdminAuditLogRepository(db).CreateFromOutbox(auditRequest, deliveredKey); err != nil {
+	if err := NewAdminAuditLogRepository(db).CreateFromOutbox(context.Background(), auditRequest, deliveredKey); err != nil {
 		t.Fatalf("redeliver after retention: %v", err)
 	}
 	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM admin_audit_log WHERE outbox_deduplication_key = $1`, []any{deliveredKey}, 1)
@@ -180,7 +181,7 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 	if firstID == uuid.Nil || claimed[0].EventType != event.EventType || claimed[0].DeduplicationKey != event.DeduplicationKey || claimed[0].Payload != event.Payload || claimed[0].Attempts != 1 {
 		t.Fatalf("unexpected delivery inputs: %+v", claimed[0])
 	}
-	if err := outbox.MarkFailed(claimed[0].ID, 1, 0, 1, "terminal"); err != nil {
+	if updated, err := outbox.MarkFailed(claimed[0], 0, 1, "terminal"); err != nil || !updated {
 		t.Fatalf("mark terminal failure: %v", err)
 	}
 	if again, err := outbox.ClaimPending(1); err != nil || len(again) != 0 {
@@ -196,6 +197,7 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 	if claimed[0].ID != firstID || claimed[0].Attempts != 1 {
 		t.Fatalf("requeue must reset attempts and preserve event identity: %+v", claimed[0])
 	}
+	stale := claimed[0]
 	if err := outbox.ReleaseStaleClaims(time.Now().UTC().Add(time.Hour)); err != nil {
 		t.Fatalf("release stale claim: %v", err)
 	}
@@ -205,6 +207,15 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 	}
 	if claimed[0].ID != firstID || claimed[0].Attempts != 2 {
 		t.Fatalf("reclaimed event must increment attempts: %+v", claimed[0])
+	}
+	if updated, err := outbox.MarkProcessed(stale); err != nil || updated {
+		t.Fatalf("stale success modified the current claim: updated=%v err=%v", updated, err)
+	}
+	if updated, err := outbox.MarkFailed(stale, 0, 1, "stale"); err != nil || updated {
+		t.Fatalf("stale failure modified the current claim: updated=%v err=%v", updated, err)
+	}
+	if updated, err := outbox.MarkProcessed(claimed[0]); err != nil || !updated {
+		t.Fatalf("current claim could not finish: updated=%v err=%v", updated, err)
 	}
 }
 
@@ -269,4 +280,44 @@ func TestDocumentCursorTraversalWithEqualTimestampsIntegration(t *testing.T) {
 		}
 		filter.Cursor = result.NextCursor
 	}
+}
+
+func TestConcurrentOrganizationResolveIntegration(t *testing.T) {
+	sqlDB := integrationdb.Open(t)
+	repo := NewReferenceRepository(database.Wrap(sqlDB))
+	const name = "Concurrent Organization"
+
+	tx, err := sqlDB.Begin()
+	require.NoError(t, err)
+	defer tx.Rollback()
+	// Allow both lookups to see an empty table and hold both INSERTs until then.
+	_, err = tx.Exec(`LOCK TABLE organizations IN SHARE MODE`)
+	require.NoError(t, err)
+	type result struct {
+		org *models.Organization
+		err error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			org, err := repo.FindOrCreateOrganization(name)
+			results <- result{org, err}
+		}()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM pg_locks
+			WHERE relation = 'organizations'::regclass AND mode = 'RowExclusiveLock' AND NOT granted`).Scan(&waiting)
+		return err == nil && waiting == 2
+	}, 4*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit())
+
+	first, second := <-results, <-results
+	require.NoError(t, first.err)
+	require.NoError(t, second.err)
+	require.NotEqual(t, uuid.Nil, first.org.ID)
+	require.Equal(t, *first.org, *second.org)
+	assertScalar(t, sqlDB, `SELECT count(*) FROM organizations WHERE name = $1`, []any{name}, 1)
 }

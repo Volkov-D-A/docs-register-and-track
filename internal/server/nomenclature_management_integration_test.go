@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -74,6 +75,10 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	require.Equal(t, http.StatusOK, activeResult.Code, activeResult.Body.String())
 	require.Contains(t, activeResult.Body.String(), created.ID)
 
+	const nextNumber = 23
+	_, err = db.Exec(`UPDATE nomenclature SET next_number = $1 WHERE id = $2`, nextNumber, created.ID)
+	require.NoError(t, err)
+
 	updateBody := fmt.Sprintf(`{"name":"Incoming updated","index":"01-02","year":%d,"kindCode":"incoming_letter","separator":"-","numberingMode":"number_only","isActive":false}`, year)
 	update := httptest.NewRequest(http.MethodPatch, "/api/v1/nomenclature/"+created.ID, strings.NewReader(updateBody))
 	update.Header.Set("Authorization", "Bearer "+token)
@@ -81,15 +86,79 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	api.Handler().ServeHTTP(updateResult, update)
 	require.Equal(t, http.StatusOK, updateResult.Code, updateResult.Body.String())
 
+	var updated dto.Nomenclature
+	require.NoError(t, json.NewDecoder(updateResult.Body).Decode(&updated))
+	expected := dto.Nomenclature{ID: created.ID, Name: "Incoming updated", Index: "01-02", Year: year, KindCode: "incoming_letter", Separator: "-", NumberingMode: "number_only", NextNumber: nextNumber}
+	require.Equal(t, expected, updated)
+	persisted, err := nomenclature.GetByID(uuid.MustParse(created.ID))
+	require.NoError(t, err)
+	require.Equal(t, &expected, dto.MapNomenclature(persisted))
+
+	inactive := httptest.NewRequest(http.MethodGet, "/api/v1/nomenclature/active?kindCode=incoming_letter", nil)
+	inactive.Header.Set("Authorization", "Bearer "+token)
+	inactiveResult := httptest.NewRecorder()
+	api.Handler().ServeHTTP(inactiveResult, inactive)
+	require.Equal(t, http.StatusOK, inactiveResult.Code, inactiveResult.Body.String())
+	require.JSONEq(t, "[]", inactiveResult.Body.String())
+
 	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/v1/nomenclature/"+created.ID, nil)
 	deleteRequest.Header.Set("Authorization", "Bearer "+token)
 	deleteResult := httptest.NewRecorder()
 	api.Handler().ServeHTTP(deleteResult, deleteRequest)
 	require.Equal(t, http.StatusNoContent, deleteResult.Code, deleteResult.Body.String())
 
+	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
+		request := httptest.NewRequest(method, "/api/v1/nomenclature/"+created.ID, strings.NewReader(updateBody))
+		request.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		api.Handler().ServeHTTP(response, request)
+		require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+	}
+
 	var rows, effects int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM nomenclature WHERE id=$1`, uuid.MustParse(created.ID)).Scan(&rows))
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM event_outbox WHERE processed_at IS NULL AND event_type=$1`, models.OutboxEventAudit).Scan(&effects))
 	require.Zero(t, rows)
 	require.Equal(t, 3, effects)
+	auditRows, err := db.Query(`SELECT payload->>'Action', payload->>'UserID', payload->>'Details', deduplication_key FROM event_outbox WHERE event_type=$1`, models.OutboxEventAudit)
+	require.NoError(t, err)
+	defer auditRows.Close()
+	var actions []string
+	for auditRows.Next() {
+		var action, actor, details, key string
+		require.NoError(t, auditRows.Scan(&action, &actor, &details, &key))
+		require.Equal(t, userID.String(), actor)
+		if action == "NOMENCLATURE_CREATE" {
+			require.Contains(t, details, "Incoming")
+			require.Contains(t, details, "01-01")
+		} else {
+			require.Contains(t, key, "nomenclature:"+created.ID+":")
+		}
+		actions = append(actions, action)
+	}
+	require.NoError(t, auditRows.Err())
+	require.ElementsMatch(t, []string{"NOMENCLATURE_CREATE", "NOMENCLATURE_UPDATE", "NOMENCLATURE_DELETE"}, actions)
+
+	used, err := nomenclature.CreateWithOutbox("Used case", "04-01", year, "incoming_letter", "/", "index_and_number", 2, nil)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by)
+		VALUES ('incoming_letter', $1, '04-01/1', $2, 'Письмо', 'Registered document', $3)`, used.ID, time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC), userID)
+	require.NoError(t, err)
+	for _, change := range []struct {
+		year int
+		kind string
+	}{{year + 1, "incoming_letter"}, {year, "outgoing_letter"}} {
+		body := fmt.Sprintf(`{"name":"Used case","index":"04-01","year":%d,"kindCode":%q,"separator":"/","numberingMode":"index_and_number","isActive":true}`, change.year, change.kind)
+		request := httptest.NewRequest(http.MethodPatch, "/api/v1/nomenclature/"+used.ID.String(), strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		api.Handler().ServeHTTP(response, request)
+		require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	}
+	stillUsed, err := nomenclature.GetByID(used.ID)
+	require.NoError(t, err)
+	require.Equal(t, used, stillUsed)
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE deduplication_key LIKE $1`, "nomenclature:"+used.ID.String()+":update:%").Scan(&effects))
+	require.Zero(t, effects)
+
 }

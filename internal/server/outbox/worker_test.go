@@ -23,14 +23,16 @@ func TestWorkerProcessOnceMarksAlreadyDeliveredUserEvent(t *testing.T) {
 	defer db.Close()
 	wrapped := database.Wrap(db)
 	worker := NewWorker(repository.NewOutboxRepository(wrapped), repository.NewUserEventRepository(wrapped), repository.NewJournalRepository(wrapped), repository.NewAdminAuditLogRepository(wrapped))
+	worker.options.BatchSize = 1
+	claimedAt := time.Now()
 	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(50).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts"}).
-			AddRow(id, models.OutboxEventUserEvent, "event-key", `{"request":{}}`, 1))
+	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts", "processing_started_at"}).
+			AddRow(id, models.OutboxEventUserEvent, "event-key", `{"request":{}}`, 1, claimedAt))
 	mock.ExpectCommit()
 	mock.ExpectExec(`INSERT INTO user_events`).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP`).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP`).WithArgs(id, claimedAt, 1).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, worker.ProcessOnce())
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -42,13 +44,15 @@ func TestWorkerProcessOnceSchedulesRetryForUnsupportedEvent(t *testing.T) {
 	defer db.Close()
 	wrapped := database.Wrap(db)
 	worker := NewWorker(repository.NewOutboxRepository(wrapped), repository.NewUserEventRepository(wrapped), repository.NewJournalRepository(wrapped), repository.NewAdminAuditLogRepository(wrapped))
+	worker.options.BatchSize = 1
+	claimedAt := time.Now()
 	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(50).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts"}).
-			AddRow(id, "unknown", "event-key", `{}`, 1))
+	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts", "processing_started_at"}).
+			AddRow(id, "unknown", "event-key", `{}`, 1, claimedAt))
 	mock.ExpectCommit()
-	mock.ExpectExec(`UPDATE event_outbox.*failed_at = CASE`).WithArgs(id, 1, 10, 1.0, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE event_outbox.*failed_at = CASE`).WithArgs(id, 1, 10, 1.0, sqlmock.AnyArg(), claimedAt).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, worker.ProcessOnce())
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -60,14 +64,16 @@ func TestWorkerProcessOnceDeliversAdministrativeAudit(t *testing.T) {
 	defer db.Close()
 	wrapped := database.Wrap(db)
 	worker := NewWorker(repository.NewOutboxRepository(wrapped), repository.NewUserEventRepository(wrapped), repository.NewJournalRepository(wrapped), repository.NewAdminAuditLogRepository(wrapped))
+	worker.options.BatchSize = 1
+	claimedAt := time.Now()
 	id, userID := uuid.New(), uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(50).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts"}).
-			AddRow(id, models.OutboxEventAudit, "audit-key", `{"UserID":"`+userID.String()+`","UserName":"Admin","Action":"SETTINGS_UPDATE","Details":"changed"}`, 1))
+	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts", "processing_started_at"}).
+			AddRow(id, models.OutboxEventAudit, "audit-key", `{"UserID":"`+userID.String()+`","UserName":"Admin","Action":"SETTINGS_UPDATE","Details":"changed"}`, 1, claimedAt))
 	mock.ExpectCommit()
 	mock.ExpectExec(`INSERT INTO admin_audit_log`).WithArgs(userID, "Admin", "SETTINGS_UPDATE", "changed", "audit-key").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP`).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP`).WithArgs(id, claimedAt, 1).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, worker.ProcessOnce())
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -80,9 +86,6 @@ func TestWorkerRunReleasesStaleClaimsAndStopsOnContextCancellation(t *testing.T)
 	wrapped := database.Wrap(db)
 	worker := NewWorker(repository.NewOutboxRepository(wrapped), repository.NewUserEventRepository(wrapped), repository.NewJournalRepository(wrapped), repository.NewAdminAuditLogRepository(wrapped))
 	mock.ExpectExec(`UPDATE event_outbox SET processing_started_at = NULL`).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectBegin()
-	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(50).WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts"}))
-	mock.ExpectCommit()
 	mock.ExpectQuery(`FROM event_outbox\s+WHERE event_type IN`).WithArgs(models.OutboxEventJournal, models.OutboxEventAudit).
 		WillReturnRows(sqlmock.NewRows([]string{"pending", "processing", "failed"}).AddRow(0, 0, 0))
 	mock.ExpectQuery(`FROM event_outbox\s+WHERE processed_at IS NULL`).
@@ -119,8 +122,8 @@ func TestTwoWorkersClaimIndependently(t *testing.T) {
 	}
 	for range 2 {
 		mock.ExpectBegin()
-		mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(50).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts"}))
+		mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(1).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts", "processing_started_at"}))
 		mock.ExpectCommit()
 	}
 
@@ -194,6 +197,27 @@ func TestJournalChangesIdentifyOnlyAffectedResources(t *testing.T) {
 		t.Run(tc.action, func(t *testing.T) {
 			change := journalChange(models.CreateJournalEntryRequest{DocumentID: documentID, Action: tc.action, PreviousReaderIDs: []uuid.UUID{readerID}})
 			require.Equal(t, liveevents.Change{DocumentID: documentID.String(), Resource: tc.resource, VisibilityChanged: tc.visibility, PreviousReaders: []uuid.UUID{readerID}}, change)
+		})
+	}
+}
+
+func TestWorkerAppliesDeadlineToUserEventsAndAudit(t *testing.T) {
+	for eventType, table := range map[string]string{
+		models.OutboxEventUserEvent: "user_events",
+		models.OutboxEventAudit:     "admin_audit_log",
+	} {
+		t.Run(eventType, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			wrapped := database.Wrap(db)
+			worker := NewWorker(repository.NewOutboxRepository(wrapped), repository.NewUserEventRepository(wrapped), nil, repository.NewAdminAuditLogRepository(wrapped))
+			worker.options.ConsumerTimeout = 50 * time.Millisecond
+			mock.ExpectExec("INSERT INTO " + table).
+				WillDelayFor(time.Second).WillReturnResult(sqlmock.NewResult(0, 1))
+			event := models.OutboxEvent{EventType: eventType, DeduplicationKey: "deadline", Payload: "{}"}
+			require.ErrorIs(t, worker.process(context.Background(), event), sqlmock.ErrCancelled)
+			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
 }

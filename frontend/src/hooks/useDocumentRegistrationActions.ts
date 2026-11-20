@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { App } from 'antd';
 import { resolveLinkTypeForNewDocument } from '../config/documentLinkConfig';
 import { formatAppError } from '../utils/appError';
+import { useDocumentCommandKey } from './useDocumentCommandKey';
 
 type UseDocumentRegistrationActionsOptions = {
     kindCode: string;
@@ -38,6 +39,7 @@ export const useDocumentRegistrationActions = ({
     const [editSubmitting, setEditSubmitting] = useState(false);
     const registerSubmittingRef = useRef(false);
     const editSubmittingRef = useRef(false);
+    const { getKey: getUpdateKey, reset: resetUpdateCommand } = useDocumentCommandKey();
 
     const registerDocument = useCallback(async ({ payload, successMessage, onSuccess }: RegisterDocumentOptions) => {
         if (registerSubmittingRef.current) {
@@ -78,7 +80,9 @@ export const useDocumentRegistrationActions = ({
         setEditSubmitting(true);
         try {
             const { Update } = await import('../../wailsjs/go/services/DocumentRegistrationService');
-            await Update(kindCode, payload as any);
+            const idempotencyKey = getUpdateKey(kindCode, payload);
+            await Update(kindCode, { ...payload, idempotencyKey });
+            resetUpdateCommand();
             message.success(successMessage);
             onSuccess();
         } catch (error: unknown) {
@@ -87,12 +91,13 @@ export const useDocumentRegistrationActions = ({
             editSubmittingRef.current = false;
             setEditSubmitting(false);
         }
-    }, [kindCode, message]);
+    }, [getUpdateKey, kindCode, message, resetUpdateCommand]);
 
     return {
         registerSubmitting,
         editSubmitting,
         registerDocument,
         updateDocument,
+        resetUpdateCommand,
     };
 };

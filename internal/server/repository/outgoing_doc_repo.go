@@ -276,11 +276,15 @@ func (r *OutgoingDocumentRepository) CreateWithJournal(req models.CreateOutgoing
 		return nil, fmt.Errorf("failed to create document root: %w", err)
 	}
 
+	recipientID, err := resolveOutgoingRecipient(tx, req.RecipientOrgID, req.RecipientOrgName)
+	if err != nil {
+		return nil, err
+	}
 	if _, err = tx.Exec(`
 		INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES ($1, $2, $3, $4, $5)`,
 		id,
 		req.SenderSignatory, req.SenderExecutor,
-		req.RecipientOrgID, req.Addressee,
+		recipientID, req.Addressee,
 	); err != nil {
 		return nil, fmt.Errorf("failed to create outgoing document details: %w", err)
 	}
@@ -299,6 +303,17 @@ func (r *OutgoingDocumentRepository) CreateWithJournal(req models.CreateOutgoing
 	}
 
 	return r.GetByID(id)
+}
+
+func resolveOutgoingRecipient(tx *sql.Tx, id uuid.UUID, name string) (uuid.UUID, error) {
+	if id != uuid.Nil {
+		return id, nil
+	}
+	organization, err := findOrCreateOrganization(tx, name)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("ошибка организации получателя: %w", err)
+	}
+	return organization.ID, nil
 }
 
 func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingDocRequest, effects []models.OutboxEvent) (*models.OutgoingDocument, error) {
@@ -324,7 +339,7 @@ func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingD
 		return r.GetByID(existingCommandID)
 	}
 
-	if _, err = tx.Exec(`
+	result, err := tx.Exec(`
 		UPDATE documents SET
 			document_type = $1,
 			content = $2,
@@ -335,11 +350,24 @@ func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingD
 		WHERE id = $6 AND kind = $7
 	`,
 		req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.OutgoingDate, req.ID, models.DocumentKindOutgoingLetter,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, fmt.Errorf("failed to update document root: %w", err)
 	}
 
-	if _, err = tx.Exec(`
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("read outgoing document update result: %w", err)
+	}
+	if updated == 0 {
+		return nil, models.NewNotFound("исходящее письмо не найдено")
+	}
+
+	recipientID, err := resolveOutgoingRecipient(tx, req.RecipientOrgID, req.RecipientOrgName)
+	if err != nil {
+		return nil, err
+	}
+	result, err = tx.Exec(`
 		UPDATE outgoing_document_details SET
 			sender_signatory = $1,
 			sender_executor = $2,
@@ -348,9 +376,17 @@ func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingD
 		WHERE document_id = $5
 	`,
 		req.SenderSignatory, req.SenderExecutor,
-		req.RecipientOrgID, req.Addressee, req.ID,
-	); err != nil {
+		recipientID, req.Addressee, req.ID,
+	)
+	if err != nil {
 		return nil, fmt.Errorf("failed to update outgoing document details: %w", err)
+	}
+	updated, err = result.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("read outgoing details update result: %w", err)
+	}
+	if updated == 0 {
+		return nil, fmt.Errorf("outgoing document %s has no details", req.ID)
 	}
 	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
 		return nil, err

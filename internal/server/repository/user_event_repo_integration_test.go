@@ -1,6 +1,10 @@
 package repository
 
 import (
+	"context"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"math"
 	"testing"
 	"time"
 
@@ -26,7 +30,7 @@ func TestUserEventOutboxInsertIntegration(t *testing.T) {
 	}
 	const key = "user-event:outbox-integration"
 	for range 2 {
-		if err := repo.CreateFromOutbox(request, key); err != nil {
+		if err := repo.CreateFromOutbox(context.Background(), request, key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -65,4 +69,38 @@ func TestUserEventOutboxInsertIntegration(t *testing.T) {
 	if unusedColumns != 0 {
 		t.Fatalf("fresh schema contains %d unused user_events columns", unusedColumns)
 	}
+}
+
+func TestUserEventPaginationWithEqualTimestampsIntegration(t *testing.T) {
+	sqlDB := integrationdb.Open(t)
+	userID, documentID := seedIntegrationDocument(t, sqlDB)
+	execSQL(t, sqlDB, `INSERT INTO document_permissions(kind_code,subject_type,subject_key,action)
+		VALUES('outgoing_letter','user',$1,'register')`, userID.String())
+	repo := NewUserEventRepository(database.Wrap(sqlDB))
+	ids := []uuid.UUID{
+		uuid.MustParse("00000000-0000-0000-0000-000000000001"),
+		uuid.MustParse("00000000-0000-0000-0000-000000000002"),
+		uuid.MustParse("00000000-0000-0000-0000-000000000003"),
+		uuid.MustParse("00000000-0000-0000-0000-000000000004"),
+	}
+	timestamp := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+	for _, id := range ids {
+		execSQL(t, sqlDB, `INSERT INTO user_events(id, recipient_user_id, document_id, document_kind, entity_type, event_type, title, message, created_at)
+			VALUES ($1, $2, $3, 'outgoing_letter', 'deadline_control', 'deadline_changed', 'Test', 'Test', $4)`, id, userID, documentID, timestamp)
+	}
+	for page := 1; page <= 2; page++ {
+		result, err := repo.GetList(userID, models.UserEventFilter{Page: page, PageSize: 2})
+		require.NoError(t, err)
+		require.Equal(t, len(ids), result.TotalCount)
+		require.Len(t, result.Items, 2)
+		for offset, event := range result.Items {
+			require.Equal(t, ids[len(ids)-1-(page-1)*2-offset], event.ID)
+		}
+	}
+
+	result, err := repo.GetList(userID, models.UserEventFilter{Page: math.MaxInt, PageSize: 100})
+	require.NoError(t, err)
+	require.Equal(t, len(ids), result.TotalCount)
+	require.NotNil(t, result.Items)
+	require.Empty(t, result.Items)
 }

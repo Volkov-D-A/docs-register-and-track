@@ -21,6 +21,7 @@ type OutboxEvent struct {
 	DeduplicationKey string
 	Payload          string
 	Attempts         int
+	ClaimedAt        time.Time
 }
 
 // OutboxStats is a compact operational view of delivery state.

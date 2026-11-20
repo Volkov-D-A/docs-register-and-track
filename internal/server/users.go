@@ -199,7 +199,11 @@ func writeUserError(w http.ResponseWriter, err error) {
 	}
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" {
-		writeAPIError(w, http.StatusConflict, "conflict", models.NewConflictWrapped("пользователь с таким логином уже существует", err))
+		message := "запись с такими данными уже существует"
+		if pqErr.Constraint == "users_login_key" {
+			message = "пользователь с таким логином уже существует"
+		}
+		writeAPIError(w, http.StatusConflict, "conflict", models.NewConflictWrapped(message, err))
 		return
 	}
 	writeAPIError(w, http.StatusInternalServerError, "user_operation_failed", err)

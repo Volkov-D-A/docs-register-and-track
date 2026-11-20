@@ -182,7 +182,7 @@ func newManagementAPI(app *App) *managementAPI {
 			documentAccess := serverservices.NewDocumentAccessService(principal, access, documents)
 			registry := serverservices.NewDocumentKindCommandRegistry(
 				serverservices.NewIncomingLetterCommandHandler(incomingCommands, references, principal, documentAccess),
-				serverservices.NewOutgoingLetterCommandHandler(outgoingCommands, references, principal, documentAccess),
+				serverservices.NewOutgoingLetterCommandHandler(outgoingCommands, principal, documentAccess),
 				serverservices.NewCitizenAppealCommandHandler(citizenAppealCommands, references, principal, documentAccess),
 				serverservices.NewAdministrativeOrderCommandHandler(administrativeOrderCommands, principal, documentAccess),
 			)
@@ -517,7 +517,16 @@ func (api *managementAPI) authenticateAdmin(w http.ResponseWriter, r *http.Reque
 		return nil, false
 	}
 	user, err := api.users.GetByLogin(strings.TrimSpace(login))
-	if err != nil || !api.verifyAuthenticationPassword(user, password) || !user.IsActive || !contains(user.SystemPermissions, models.SystemPermissionAdmin) || api.passwordChangeRequired(user) {
+	verified := err == nil && api.verifyAuthenticationPassword(user, password) && user.IsActive && contains(user.SystemPermissions, models.SystemPermissionAdmin)
+	if verified {
+		required, policyErr := api.passwordChangeRequired(user)
+		if policyErr != nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "password_policy_unavailable", policyErr)
+			return nil, false
+		}
+		verified = !required
+	}
+	if !verified {
 		api.recordAuthenticationFailure(authKey, time.Now())
 		time.Sleep(200 * time.Millisecond)
 		writeAPIError(w, http.StatusUnauthorized, "invalid_credentials", errors.New("invalid administrator credentials"))
@@ -662,10 +671,20 @@ func decodeJSON(r *http.Request, target any) error {
 }
 
 func decodeJSONLimit(r *http.Request, target any, limit int64) error {
-	decoder := json.NewDecoder(io.LimitReader(r.Body, limit))
+	body := &io.LimitedReader{R: r.Body, N: limit + 1}
+	decoder := json.NewDecoder(body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return fmt.Errorf("decode request: %w", err)
+	}
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		if err != nil {
+			return fmt.Errorf("decode request tail: %w", err)
+		}
+		return fmt.Errorf("request must contain a single JSON value")
+	}
+	if body.N == 0 {
+		return fmt.Errorf("request body exceeds %d bytes", limit)
 	}
 	return nil
 }

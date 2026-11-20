@@ -192,11 +192,6 @@ func (h *IncomingLetterCommandHandler) CreateAdminDraft(req dto.AdminDraftCreate
 	if err != nil {
 		return nil, err
 	}
-	org, err := h.refRepo.FindOrCreateOrganization(adminDraftPlaceholder)
-	if err != nil {
-		return nil, fmt.Errorf("ошибка организации корреспондента: %w", err)
-	}
-
 	createReq := models.CreateIncomingDocRequest{
 		NomenclatureID:      nomID,
 		IdempotencyKey:      idempotencyKey,
@@ -207,7 +202,7 @@ func (h *IncomingLetterCommandHandler) CreateAdminDraft(req dto.AdminDraftCreate
 		Correspondents: []models.DocumentCorrespondentRegistration{{
 			RegistrationNumber: adminDraftPlaceholder,
 			RegistrationDate:   registrationDate,
-			CorrespondentOrgID: org.ID,
+			CorrespondentName:  adminDraftPlaceholder,
 			Position:           1,
 		}},
 		Content:              adminDraftPlaceholder,
@@ -316,7 +311,7 @@ func (h *IncomingLetterCommandHandler) Update(req dto.IncomingLetterUpdateReques
 func (h *IncomingLetterCommandHandler) buildCorrespondents(reqs []dto.IncomingLetterCorrespondentRequest) ([]models.DocumentCorrespondentRegistration, error) {
 	result := make([]models.DocumentCorrespondentRegistration, 0, len(reqs))
 	for i, req := range reqs {
-		item, err := buildDocumentCorrespondent(h.refRepo, req.RegistrationNumber, req.RegistrationDate, req.CorrespondentName, i+1)
+		item, err := buildDocumentCorrespondent(req.RegistrationNumber, req.RegistrationDate, req.CorrespondentName, i+1)
 		if err != nil {
 			return nil, err
 		}

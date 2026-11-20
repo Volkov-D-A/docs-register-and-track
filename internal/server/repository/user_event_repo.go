@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -22,8 +23,8 @@ func NewUserEventRepository(db *database.DB) *UserEventRepository {
 }
 
 // CreateFromOutbox is idempotent across worker crashes and retries.
-func (r *UserEventRepository) CreateFromOutbox(req models.CreateUserEventRequest, deduplicationKey string) error {
-	_, err := r.db.Exec(userEventInsertQuery, req.RecipientUserID, req.DocumentID, req.DocumentKind,
+func (r *UserEventRepository) CreateFromOutbox(ctx context.Context, req models.CreateUserEventRequest, deduplicationKey string) error {
+	_, err := r.db.ExecContext(ctx, userEventInsertQuery, req.RecipientUserID, req.DocumentID, req.DocumentKind,
 		req.DocumentNumber, req.EntityType, req.EventType, req.Title, req.Message, deduplicationKey)
 	if err != nil {
 		return fmt.Errorf("failed to create user event: %w", err)
@@ -59,6 +60,12 @@ func (r *UserEventRepository) GetList(userID uuid.UUID, filter models.UserEventF
 		return nil, fmt.Errorf("failed to count user events: %w", err)
 	}
 
+	// Compare against the last available page before multiplying user input.
+	if total == 0 || filter.Page-1 > (total-1)/filter.PageSize {
+		return &models.PagedResult[models.UserEvent]{
+			Items: []models.UserEvent{}, TotalCount: total, Page: filter.Page, PageSize: filter.PageSize,
+		}, nil
+	}
 	offset := (filter.Page - 1) * filter.PageSize
 	query := fmt.Sprintf(`
 		SELECT
@@ -70,7 +77,7 @@ func (r *UserEventRepository) GetList(userID uuid.UUID, filter models.UserEventF
 		FROM user_events e
 		LEFT JOIN documents d ON d.id = e.document_id
 		%s
-		ORDER BY e.created_at DESC
+		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT $2 OFFSET $3
 	`, where)
 

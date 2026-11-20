@@ -221,27 +221,36 @@ func (w *Worker) ProcessOnce() error {
 	return w.ProcessOnceContext(context.Background())
 }
 
-// ProcessOnceContext delivers one claimed batch while propagating shutdown
-// and per-consumer deadlines to operations that support a context.
+// ProcessOnceContext delivers up to BatchSize events, claiming each only
+// when it is ready to run.
 func (w *Worker) ProcessOnceContext(ctx context.Context) error {
-	events, err := w.outbox.ClaimPending(w.options.BatchSize)
-	if err != nil {
-		return err
-	}
-	for _, event := range events {
+	for range w.options.BatchSize {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		events, err := w.outbox.ClaimPending(1)
+		if err != nil {
+			return err
+		}
+		if len(events) == 0 {
+			break
+		}
+		event := events[0]
 		if err := w.process(ctx, event); err != nil {
-			if w.metrics != nil {
-				w.metrics.AddCounter("outbox.retries", 1)
-			}
-			if markErr := w.outbox.MarkFailed(event.ID, event.Attempts, retryDelay(event.Attempts), maxAttempts, err.Error()); markErr != nil {
+			updated, markErr := w.outbox.MarkFailed(event, retryDelay(event.Attempts), maxAttempts, err.Error())
+			if markErr != nil {
 				return markErr
+			}
+			if updated && w.metrics != nil {
+				w.metrics.AddCounter("outbox.retries", 1)
 			}
 			continue
 		}
-		if err := w.outbox.MarkProcessed(event.ID); err != nil {
+		updated, err := w.outbox.MarkProcessed(event)
+		if err != nil {
 			return err
 		}
-		if w.metrics != nil {
+		if updated && w.metrics != nil {
 			w.metrics.AddCounter("outbox.processed", 1)
 		}
 	}
@@ -269,7 +278,7 @@ func (w *Worker) process(parent context.Context, event models.OutboxEvent) error
 		if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
 			return fmt.Errorf("invalid user_event payload: %w", err)
 		}
-		err := w.events.CreateFromOutbox(payload.Request, event.DeduplicationKey)
+		err := w.events.CreateFromOutbox(ctx, payload.Request, event.DeduplicationKey)
 		if err == nil && w.OnUserEvent != nil {
 			w.OnUserEvent(payload.Request.RecipientUserID.String())
 		}
@@ -289,7 +298,7 @@ func (w *Worker) process(parent context.Context, event models.OutboxEvent) error
 		if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
 			return fmt.Errorf("invalid admin_audit payload: %w", err)
 		}
-		err := w.audit.CreateFromOutbox(payload, event.DeduplicationKey)
+		err := w.audit.CreateFromOutbox(ctx, payload, event.DeduplicationKey)
 		if err == nil && w.OnAccessChanged != nil {
 			w.OnAccessChanged(payload)
 		}

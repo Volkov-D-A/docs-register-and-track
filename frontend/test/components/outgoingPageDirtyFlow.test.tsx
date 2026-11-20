@@ -41,7 +41,7 @@ vi.mock('../../src/hooks/useDocumentListPage', () => ({
 vi.mock('../../src/hooks/useNomenclaturesForKind', () => ({ useNomenclaturesForKind: () => [] }));
 vi.mock('../../src/hooks/useReferenceSearch', () => ({ useOrganizationSearch: () => ({ options: [], search: vi.fn() }) }));
 vi.mock('../../src/hooks/useDocumentRegistrationActions', () => ({
-  useDocumentRegistrationActions: () => ({ registerSubmitting: false, editSubmitting: false, registerDocument: vi.fn(), updateDocument: vi.fn() }),
+  useDocumentRegistrationActions: () => ({ registerSubmitting: false, editSubmitting: false, registerDocument: vi.fn(), updateDocument: vi.fn(), resetUpdateCommand: vi.fn() }),
 }));
 vi.mock('../../src/store/useDraftLinkStore', () => ({
   useDraftLinkStore: () => ({ sourceId: '', sourceKind: '', sourceNumber: '', targetKind: '', clearDraftLink: vi.fn() }),

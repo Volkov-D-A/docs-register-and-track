@@ -480,6 +480,7 @@ Document kinds are fixed in code and DB. Перевод в справочник 
 - `nomenclature.next_number` можно увеличивать только как часть успешной регистрации;
 - регистрация, изменение и admin drafts используют `document_command_idempotency` с ключом `(principal_id, operation, idempotency_key)` и обязательным hash payload;
 - повтор команды с тем же ключом и hash возвращает существующий результат; другой payload с тем же ключом даёт conflict;
+- при редактировании и создании административного черновика desktop повторяет ключ для той же отправки в открытой форме. Изменённые реквизиты, успешная отправка или новое открытие формы начинают новую операцию.
 - отдельного ключа идемпотентности в `documents` нет; резервирование команды, выделение номера, запись документа и outbox выполняются в одной транзакции;
 - repeated request must not create duplicate and must not increment `next_number` again.
 

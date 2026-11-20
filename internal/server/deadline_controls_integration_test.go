@@ -409,7 +409,7 @@ func TestDeadlineGlobalReadScopeAndNotificationRevocationIntegration(t *testing.
 	require.Len(t, items, 3)
 	events := repository.NewUserEventRepository(wrapped)
 	for i, doc := range f.docs {
-		err = events.CreateFromOutbox(models.CreateUserEventRequest{RecipientUserID: f.users[2], DocumentID: doc, DocumentKind: "incoming_letter", DocumentNumber: fmt.Sprint(i), EntityType: "control", EventType: "deadline_changed", Title: "Изменение", Message: "Контроль"}, fmt.Sprintf("visibility-%d", i))
+		err = events.CreateFromOutbox(context.Background(), models.CreateUserEventRequest{RecipientUserID: f.users[2], DocumentID: doc, DocumentKind: "incoming_letter", DocumentNumber: fmt.Sprint(i), EntityType: "control", EventType: "deadline_changed", Title: "Изменение", Message: "Контроль"}, fmt.Sprintf("visibility-%d", i))
 		require.NoError(t, err)
 	}
 	list, err := events.GetList(f.users[2], models.UserEventFilter{PageSize: 1})

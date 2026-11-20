@@ -4,6 +4,7 @@ import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { useDocumentRegistrationActions } from '../../src/hooks/useDocumentRegistrationActions';
+import NomenclatureTab from '../../src/features/settings/NomenclatureTab';
 import OutgoingLetterDocumentForm from '../../src/components/documentForms/OutgoingLetterDocumentForm';
 import { deferred, installWailsMock, renderWithApp } from '../componentTestUtils';
 
@@ -12,7 +13,11 @@ const HookWrapper = ({ children }: { children: React.ReactNode }) => <App>{child
 beforeEach(() => {
   vi.spyOn(globalThis.crypto, 'randomUUID')
     .mockReturnValueOnce('11111111-1111-4111-8111-111111111111')
-    .mockReturnValue('22222222-2222-4222-8222-222222222222');
+    .mockReturnValueOnce('22222222-2222-4222-8222-222222222222')
+    .mockReturnValueOnce('33333333-3333-4333-8333-333333333333')
+    .mockReturnValueOnce('44444444-4444-4444-8444-444444444444')
+    .mockReturnValueOnce('55555555-5555-4555-8555-555555555555')
+    .mockReturnValue('66666666-6666-4666-8666-666666666666');
 });
 
 describe('document registration frontend flow', () => {
@@ -96,6 +101,71 @@ describe('document registration frontend flow', () => {
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
     await act(async () => pending.resolve({ id: 'document-1' }));
     await Promise.all([first, second]);
+  });
+
+  test('retries an edit with the same key and rotates it for new submissions', async () => {
+    const update = vi.fn().mockRejectedValueOnce(new Error('response lost')).mockResolvedValue({ id: 'document-1' });
+    installWailsMock({ DocumentRegistrationService: { Update: update } });
+    const { result } = renderHook(() => useDocumentRegistrationActions({
+      kindCode: 'outgoing_letter',
+      clearDraftLink: vi.fn(),
+    }), { wrapper: HookWrapper });
+
+    const onSuccess = vi.fn();
+    const updateDocument = async (content: string) => {
+      await act(async () => {
+        await result.current.updateDocument({ payload: { id: 'document-1', content }, successMessage: 'saved', onSuccess });
+      });
+    };
+    await updateDocument('first edit');
+    expect(onSuccess).not.toHaveBeenCalled();
+    await updateDocument('first edit');
+    expect(update.mock.calls[0]).toEqual(update.mock.calls[1]);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+
+    update.mockRejectedValueOnce(new Error('response lost'));
+    await updateDocument('first edit');
+    expect(update.mock.calls[2][1].idempotencyKey).not.toBe(update.mock.calls[1][1].idempotencyKey);
+    await updateDocument('changed edit');
+    expect(update.mock.calls[3][1].idempotencyKey).not.toBe(update.mock.calls[2][1].idempotencyKey);
+
+    update.mockRejectedValueOnce(new Error('response lost'));
+    await updateDocument('new editor');
+    act(() => result.current.resetUpdateCommand());
+    await updateDocument('new editor');
+    expect(update.mock.calls[5][1].idempotencyKey).not.toBe(update.mock.calls[4][1].idempotencyKey);
+  });
+
+  test('reuses a draft key after a lost response and creates a new key when reopened', async () => {
+    const createDraft = vi.fn().mockRejectedValueOnce(new Error('response lost')).mockResolvedValue({ id: 'draft-1' });
+    installWailsMock({
+      NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
+        { id: 'case-1', name: 'Incoming', index: '01', kindCode: 'incoming_letter', nextNumber: 7, isActive: true },
+      ]) },
+      DocumentRegistrationService: { CreateAdminDraft: createDraft },
+    });
+    const user = userEvent.setup();
+    renderWithApp(<NomenclatureTab />);
+    const open = await screen.findByTitle('Создать документ с особым номером');
+    await user.click(open);
+    const submit = await screen.findByRole('button', { name: 'Создать черновик' });
+    await user.click(submit);
+    await waitFor(() => expect(createDraft).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(submit).not.toHaveClass('ant-btn-loading'));
+    await user.click(submit);
+    await waitFor(() => expect(createDraft).toHaveBeenCalledTimes(2));
+    expect(createDraft.mock.calls[0]).toEqual(createDraft.mock.calls[1]);
+    expect(createDraft).toHaveBeenCalledWith('incoming_letter', expect.objectContaining({
+      nomenclatureId: 'case-1',
+      idempotencyKey: '11111111-1111-4111-8111-111111111111',
+      adminNumberOverride: expect.objectContaining({ mode: 'insert_shift', number: 7 }),
+    }));
+
+    expect(await screen.findByText('Черновик документа создан')).toBeInTheDocument();
+    await user.click(open);
+    await user.click(await screen.findByRole('button', { name: 'Создать черновик' }));
+    await waitFor(() => expect(createDraft).toHaveBeenCalledTimes(3));
+    expect(createDraft.mock.calls[2][1].idempotencyKey).not.toBe(createDraft.mock.calls[1][1].idempotencyKey);
   });
 
   test('outgoing form enforces required fields and manual numbering', async () => {

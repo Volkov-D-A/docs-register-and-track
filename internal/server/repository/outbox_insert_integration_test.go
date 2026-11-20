@@ -23,7 +23,7 @@ func TestJournalAndAuditOutboxInsertsAreIdempotentIntegration(t *testing.T) {
 
 	for range 2 {
 		require.NoError(t, journal.CreateFromOutbox(context.Background(), journalRequest, "journal:integration:retry"))
-		require.NoError(t, audit.CreateFromOutbox(auditRequest, "audit:integration:retry"))
+		require.NoError(t, audit.CreateFromOutbox(context.Background(), auditRequest, "audit:integration:retry"))
 	}
 	var journalCount, auditCount int
 	require.NoError(t, sqlDB.QueryRow(`SELECT COUNT(*) FROM document_journal WHERE outbox_deduplication_key = $1`, "journal:integration:retry").Scan(&journalCount))
@@ -36,5 +36,5 @@ func TestJournalAndAuditOutboxInsertsAreIdempotentIntegration(t *testing.T) {
 	require.Error(t, journal.CreateFromOutbox(context.Background(), badJournal, "journal:integration:invalid"))
 	badAudit := auditRequest
 	badAudit.UserID = uuid.New()
-	require.Error(t, audit.CreateFromOutbox(badAudit, "audit:integration:invalid"))
+	require.Error(t, audit.CreateFromOutbox(context.Background(), badAudit, "audit:integration:invalid"))
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -53,7 +54,7 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 	}{
 		{"incoming_letter", map[string]any{"incomingDate": "2026-09-09", "documentTypeId": models.DocumentTypeLetter, "content": "original", "pagesCount": 1, "correspondents": []map[string]any{{"correspondentName": "Sender", "registrationNumber": "SRC-1", "registrationDate": "2026-09-08"}}}, "incomingNumber"},
 		{"outgoing_letter", map[string]any{"outgoingDate": "2026-09-09", "documentTypeId": models.DocumentTypeLetter, "content": "original", "pagesCount": 1, "recipientOrgName": "Recipient", "senderSignatory": "Signer", "senderExecutor": "Executor"}, "outgoingNumber"},
-		{"citizen_appeal", map[string]any{"registrationDate": "2026-09-09", "appealDate": "2026-09-08", "content": "original", "pagesCount": 1, "applicantFullName": "Citizen", "registrationAddress": "Address", "appealType": "жалоба", "applicantCategory": "гражданин"}, "registrationNumber"},
+		{"citizen_appeal", map[string]any{"registrationDate": "2026-09-09", "appealDate": "2026-09-08", "content": "original", "pagesCount": 1, "applicantFullName": "Citizen", "registrationAddress": "Address", "appealType": "жалоба", "applicantCategory": "гражданин", "correspondents": []map[string]any{{"correspondentName": "Appeal sender", "registrationNumber": "APP-1", "registrationDate": "2026-09-08"}}}, "registrationNumber"},
 		{"administrative_order", map[string]any{"orderDate": "2026-09-09", "title": "original", "pagesCount": 1, "executionController": "Controller", "isActive": true}, "orderNumber"},
 	}
 	for _, tc := range cases {
@@ -65,12 +66,69 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			require.NoError(t, err)
 			tc.payload["nomenclatureId"] = nomID.String()
 			path := "/api/v1/documents/" + tc.kind
+			if tc.kind != "administrative_order" {
+				t.Run("organization rollback", func(t *testing.T) {
+					rejected := maps.Clone(tc.payload)
+					name := "Rolled back organization " + tc.kind
+					if tc.kind == "outgoing_letter" {
+						rejected["recipientOrgName"] = name
+						rejected["outgoingDate"] = "invalid"
+					} else {
+						rejected["correspondents"] = []map[string]any{
+							{"correspondentName": name, "registrationNumber": "R-1", "registrationDate": "2026-09-08"},
+							{"correspondentName": name + " invalid", "registrationNumber": "R-2", "registrationDate": "invalid"},
+						}
+					}
+					assertOrganizationCount := func(want int) {
+						var count int
+						require.NoError(t, db.QueryRow(`SELECT count(*) FROM organizations WHERE name = $1`, name).Scan(&count))
+						require.Equal(t, want, count)
+					}
+					commandKey := uuid.NewString()
+					invalid := request(http.MethodPost, path, commandKey, rejected)
+					require.Equal(t, http.StatusBadRequest, invalid.Code, invalid.Body.String())
+					assertOrganizationCount(0)
+
+					if tc.kind == "outgoing_letter" {
+						rejected["outgoingDate"] = tc.payload["outgoingDate"]
+					} else {
+						rejected["correspondents"] = rejected["correspondents"].([]map[string]any)[:1]
+					}
+
+					// The registration journal is enqueued after saving correspondents.
+					_, err := db.Exec(`ALTER TABLE event_outbox ADD CONSTRAINT integration_reject_registration_journal
+						CHECK (COALESCE(payload->>'action', payload->>'Action') <> 'CREATE') NOT VALID`)
+					require.NoError(t, err)
+					t.Cleanup(func() {
+						_, err := db.Exec(`ALTER TABLE event_outbox DROP CONSTRAINT integration_reject_registration_journal`)
+						require.NoError(t, err)
+					})
+					failed := request(http.MethodPost, path, commandKey, rejected)
+					require.Equal(t, http.StatusInternalServerError, failed.Code, failed.Body.String())
+					assertOrganizationCount(0)
+					var documents int
+					require.NoError(t, db.QueryRow(`SELECT count(*) FROM documents WHERE nomenclature_id = $1`, nomID).Scan(&documents))
+					require.Zero(t, documents)
+				})
+			}
+
 			key := uuid.NewString()
 			created := request(http.MethodPost, path, key, tc.payload)
 			require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 			var document map[string]any
 			require.NoError(t, json.Unmarshal(created.Body.Bytes(), &document))
 			require.Equal(t, "CMD/1", document[tc.number])
+			switch tc.kind {
+			case "outgoing_letter":
+				require.Equal(t, "Recipient", document["recipientOrgName"])
+			case "incoming_letter", "citizen_appeal":
+				correspondents, ok := document["correspondents"].([]any)
+				require.True(t, ok)
+				require.Len(t, correspondents, 1)
+				expected := tc.payload["correspondents"].([]map[string]any)[0]["correspondentName"]
+				require.Equal(t, expected, correspondents[0].(map[string]any)["correspondentName"])
+			}
+
 			repeated := request(http.MethodPost, path, key, tc.payload)
 			require.Equal(t, http.StatusCreated, repeated.Code, repeated.Body.String())
 			require.JSONEq(t, created.Body.String(), repeated.Body.String())
@@ -109,27 +167,48 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			}
 			conflict := request(http.MethodPatch, path+"/"+document["id"].(string), updateKey, conflictPayload)
 			require.Equal(t, http.StatusConflict, conflict.Code, conflict.Body.String())
-			filter := map[string]any{"pageSize": 20}
+			draft := map[string]any{"nomenclatureId": nomID.String(), "registrationDate": "2026-09-09", "adminNumberOverride": map[string]any{"mode": "literal", "number": 7, "suffix": "а"}}
+			draftKey := uuid.NewString()
+			drafted := request(http.MethodPost, path+"/admin-drafts", draftKey, draft)
+			require.Equal(t, http.StatusCreated, drafted.Code, drafted.Body.String())
+			require.Contains(t, drafted.Body.String(), "CMD/7а")
+			replayedDraft := request(http.MethodPost, path+"/admin-drafts", draftKey, draft)
+			require.Equal(t, http.StatusCreated, replayedDraft.Code, replayedDraft.Body.String())
+			require.JSONEq(t, drafted.Body.String(), replayedDraft.Body.String())
+			draft["adminNumberOverride"] = map[string]any{"mode": "literal", "number": 8, "suffix": "а"}
+			newDraft := request(http.MethodPost, path+"/admin-drafts", uuid.NewString(), draft)
+			require.Equal(t, http.StatusCreated, newDraft.Code, newDraft.Body.String())
+			require.Contains(t, newDraft.Body.String(), "CMD/8а")
+			var draftEffects int
+			require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox o
+				JOIN documents d ON d.id::text = COALESCE(o.payload->>'documentId', o.payload->>'DocumentID')
+				WHERE d.nomenclature_id = $1 AND COALESCE(o.payload->>'action', o.payload->>'Action') = 'ADMIN_DRAFT_CREATE'`, nomID).Scan(&draftEffects))
+			require.Equal(t, 2, draftEffects)
+
+			filterField, filterValue := "", "CMD/1"
 			switch models.DocumentKind(tc.kind) {
 			case models.DocumentKindIncomingLetter:
-				filter["incomingNumber"] = "D/1"
-				filter["registrationNumber"] = "RC-"
+				filterField = "incomingNumber"
 			case models.DocumentKindOutgoingLetter:
-				filter["outgoingNumber"] = "D/1"
+				filterField = "outgoingNumber"
 			case models.DocumentKindCitizenAppeal:
-				filter["applicantName"] = "itiz"
+				filterField, filterValue = "applicantName", "Citizen"
 			case models.DocumentKindAdministrativeOrder:
-				filter["orderNumber"] = "D/1"
+				filterField = "orderNumber"
 			}
-			listed := request(http.MethodPost, "/api/v1/documents/query", "", map[string]any{
-				"kindCode": tc.kind,
-				"filter":   filter,
-			})
-			require.Equal(t, http.StatusOK, listed.Code, listed.Body.String())
-			var page dto.CursorResult[dto.DocumentListItem]
-			require.NoError(t, json.Unmarshal(listed.Body.Bytes(), &page))
+			list := func(filter map[string]any) dto.CursorResult[dto.DocumentListItem] {
+				t.Helper()
+				listed := request(http.MethodPost, "/api/v1/documents/query", "", map[string]any{"kindCode": tc.kind, "filter": filter})
+				require.Equal(t, http.StatusOK, listed.Code, listed.Body.String())
+				var page dto.CursorResult[dto.DocumentListItem]
+				require.NoError(t, json.Unmarshal(listed.Body.Bytes(), &page))
+				return page
+			}
+			require.Len(t, list(map[string]any{"pageSize": 20}).Items, 3)
+			page := list(map[string]any{"pageSize": 20, filterField: filterValue})
 			require.Len(t, page.Items, 1)
 			require.Equal(t, document["id"], page.Items[0].ID)
+			require.Empty(t, list(map[string]any{"pageSize": 20, filterField: "never matches"}).Items)
 			if tc.kind == "outgoing_letter" {
 				require.Equal(t, "2026-09-10", page.Items[0].RegistrationDate.Format("2006-01-02"))
 				require.Equal(t, "2026-09-10", page.Items[0].OutgoingDate.Format("2006-01-02"))
@@ -157,14 +236,25 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			var effects int
 			require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM event_outbox WHERE COALESCE(payload->>'documentId', payload->>'DocumentID')=$1 AND COALESCE(payload->>'action', payload->>'Action') IN ('CREATE','UPDATE')`, document["id"]).Scan(&effects))
 			require.Equal(t, 2, effects, "registration replay must not duplicate journal effects")
-			draft := map[string]any{"nomenclatureId": nomID.String(), "registrationDate": "2026-09-09", "adminNumberOverride": map[string]any{"mode": "literal", "number": 7, "suffix": "а"}}
-			drafted := request(http.MethodPost, path+"/admin-drafts", uuid.NewString(), draft)
-			require.Equal(t, http.StatusCreated, drafted.Code, drafted.Body.String())
-			require.Contains(t, drafted.Body.String(), "CMD/7а")
 			_, err = db.Exec(`DELETE FROM document_permissions WHERE kind_code=$1 AND subject_key=$2`, tc.kind, userID.String())
 			require.NoError(t, err)
+			type commandState struct {
+				documents           string
+				nextNumber, effects int
+			}
+			readState := func() commandState {
+				t.Helper()
+				var state commandState
+				require.NoError(t, db.QueryRow(`SELECT
+					(SELECT jsonb_agg(to_jsonb(d) ORDER BY id)::text FROM documents d WHERE d.nomenclature_id = $1),
+					next_number, (SELECT count(*) FROM event_outbox)
+					FROM nomenclature WHERE id = $1`, nomID).Scan(&state.documents, &state.nextNumber, &state.effects))
+				return state
+			}
+			beforeDenied := readState()
 			denied := request(http.MethodPost, path, uuid.NewString(), tc.payload)
 			require.Equal(t, http.StatusForbidden, denied.Code, denied.Body.String())
+			require.Equal(t, beforeDenied, readState())
 		})
 	}
 }

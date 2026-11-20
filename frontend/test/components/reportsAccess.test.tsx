@@ -29,3 +29,33 @@ test('a late report response cannot restore data after access invalidation',asyn
  await act(async()=>pending.resolve(result));
  expect(screen.queryByText('Доступная организация')).not.toBeInTheDocument();
 });
+
+test('switching the report between registrars and executors clears the selected user', async () => {
+ const run = vi.fn().mockResolvedValue({ ...result, rows: [], summary: { ...result.summary, metric: 0 } });
+ const getFilters = vi.fn().mockResolvedValue({
+   ...filters,
+   users: [{ value: 'registrar', label: 'Иванов' }],
+   executors: [{ value: 'executor', label: 'Петров' }],
+ });
+ installWailsMock({ ReportingService: { GetFilters: getFilters, Run: run } });
+ renderWithApp(<ReportsPage/>);
+ await waitFor(() => expect(getFilters).toHaveBeenCalled());
+ const select = async (label: string, option: string) => {
+   fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
+   fireEvent.click(await screen.findByText(option));
+ };
+ const generate = async (call: number, template: string, userId: string) => {
+   fireEvent.click(screen.getByRole('button', { name: /Построить/ }));
+   await waitFor(() => expect(run).toHaveBeenNthCalledWith(call, expect.objectContaining({ template, userId })));
+   await waitFor(() => expect(screen.getByRole('button', { name: /Построить/ })).not.toHaveClass('ant-btn-loading'));
+ };
+
+ await select('Регистратор', 'Иванов');
+ await generate(1, 'organizations', 'registrar');
+ await select('Вид отчёта', 'Доля просрочки');
+ await generate(2, 'overdue_rate', '');
+ await select('Исполнитель', 'Петров');
+ await generate(3, 'overdue_rate', 'executor');
+ await select('Вид отчёта', 'Входящие и исходящие по организациям');
+ await generate(4, 'organizations', '');
+});

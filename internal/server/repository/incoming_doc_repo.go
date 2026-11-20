@@ -3,6 +3,8 @@ package repository
 import (
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -273,11 +275,30 @@ func loadDocumentCorrespondentsByDocumentIDs(db interface {
 }
 
 func replaceCorrespondents(tx *sql.Tx, documentID uuid.UUID, items []models.DocumentCorrespondentRegistration) error {
+	organizations := make(map[string]uuid.UUID)
+	for _, item := range items {
+		if item.CorrespondentOrgID == uuid.Nil {
+			organizations[item.CorrespondentName] = uuid.Nil
+		}
+	}
+	// Resolve names in a consistent order when concurrent commands create the same set.
+	for _, name := range slices.Sorted(maps.Keys(organizations)) {
+		org, err := findOrCreateOrganization(tx, name)
+		if err != nil {
+			return fmt.Errorf("ошибка корреспондента: %w", err)
+		}
+		organizations[name] = org.ID
+	}
+
 	if _, err := tx.Exec(`DELETE FROM document_correspondent_registrations WHERE document_id = $1`, documentID); err != nil {
 		return fmt.Errorf("failed to clear document correspondents: %w", err)
 	}
 
 	for i, item := range items {
+		orgID := item.CorrespondentOrgID
+		if orgID == uuid.Nil {
+			orgID = organizations[item.CorrespondentName]
+		}
 		position := item.Position
 		if position <= 0 {
 			position = i + 1
@@ -286,7 +307,7 @@ func replaceCorrespondents(tx *sql.Tx, documentID uuid.UUID, items []models.Docu
 			INSERT INTO document_correspondent_registrations (
 				document_id, registration_number, registration_date, correspondent_org_id, position
 			) VALUES ($1, $2, $3, $4, $5)
-		`, documentID, item.RegistrationNumber, item.RegistrationDate, item.CorrespondentOrgID, position); err != nil {
+		`, documentID, item.RegistrationNumber, item.RegistrationDate, orgID, position); err != nil {
 			return fmt.Errorf("failed to save document correspondent: %w", err)
 		}
 	}

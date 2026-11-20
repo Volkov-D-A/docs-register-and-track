@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"net/url"
 	"os"
 	"os/exec"
@@ -13,8 +14,10 @@ import (
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -76,4 +79,39 @@ func TestDatabaseOnlyBackupRestoreIntegration(t *testing.T) {
 	require.Equal(t, 1, coCount)
 	_, err = os.Stat(filepath.Join(recovery, "recovery-required"))
 	require.True(t, os.IsNotExist(err))
+}
+
+func TestDatabaseCredentialsWithSpecialCharactersIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	connection, err := url.Parse(os.Getenv("DOCFLOW_INTEGRATION_DSN"))
+	require.NoError(t, err)
+	require.Equal(t, "postgres", connection.Scheme)
+	port, err := strconv.Atoi(connection.Port())
+	require.NoError(t, err)
+
+	user := "docflow_" + uuid.NewString()
+	role := pq.QuoteIdentifier(user)
+	password := `some space ' and \ backslash`
+	_, err = db.Exec("CREATE ROLE " + role + " LOGIN PASSWORD " + pq.QuoteLiteral(password))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := db.Exec("DROP ROLE " + role)
+		require.NoError(t, err)
+	})
+	cfg := config.DatabaseConfig{Host: connection.Hostname(), Port: port, User: user, Password: password,
+		DBName: strings.TrimPrefix(connection.Path, "/"), SSLMode: "disable"}
+	serverDB, err := database.Connect(cfg)
+	require.NoError(t, err)
+	defer serverDB.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	backupDB, err := (PostgreSQL{Config: cfg}).Open(ctx)
+	require.NoError(t, err)
+	defer backupDB.Close()
+
+	for _, pool := range []*sql.DB{serverDB.SQLDB(), backupDB} {
+		var actual string
+		require.NoError(t, pool.QueryRowContext(ctx, "SELECT current_user").Scan(&actual))
+		require.Equal(t, user, actual)
+	}
 }

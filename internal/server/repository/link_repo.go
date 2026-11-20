@@ -38,7 +38,7 @@ func (r *LinkRepository) CreateWithOutbox(ctx context.Context, link *models.Docu
 		return err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRowContext(ctx, `INSERT INTO document_links (id, source_document_id, target_document_id, link_type, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING created_at`, link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).Scan(&link.CreatedAt); err != nil {
+	if err := insertDocumentLink(ctx, tx, link); err != nil {
 		return err
 	}
 	for _, effect := range effects {
@@ -58,7 +58,7 @@ func (r *LinkRepository) CreateAndCancelOrderWithOutbox(ctx context.Context, lin
 		return err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRowContext(ctx, `INSERT INTO document_links (id, source_document_id, target_document_id, link_type, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING created_at`, link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).Scan(&link.CreatedAt); err != nil {
+	if err := insertDocumentLink(ctx, tx, link); err != nil {
 		return err
 	}
 	if err := cancelAdministrativeOrderByLink(ctx, tx, link.TargetID, link.CreatedAt); err != nil {
@@ -70,6 +70,15 @@ func (r *LinkRepository) CreateAndCancelOrderWithOutbox(ctx context.Context, lin
 		}
 	}
 	return tx.Commit()
+}
+
+func insertDocumentLink(ctx context.Context, tx *sql.Tx, link *models.DocumentLink) error {
+	err := tx.QueryRowContext(ctx, `INSERT INTO document_links (id, source_document_id, target_document_id, link_type, created_by)
+		VALUES ($1, $2, $3, $4, $5) RETURNING created_at`, link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).Scan(&link.CreatedAt)
+	if isUniqueViolation(err, "document_links_source_document_id_target_document_id_key") {
+		return models.NewConflictWrapped("связь между этими документами уже существует", err)
+	}
+	return err
 }
 
 func cancelAdministrativeOrderByLink(ctx context.Context, executor linkSQLExecutor, id uuid.UUID, cancelledAt time.Time) error {
@@ -98,11 +107,16 @@ func (r *LinkRepository) DeleteWithOutbox(ctx context.Context, id uuid.UUID, eff
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM document_links WHERE id = $1`, id); err != nil {
+	result, err := tx.ExecContext(ctx, `DELETE FROM document_links WHERE id = $1`, id)
+	if err != nil {
 		return err
 	}
-	for _, effect := range effects {
-		if err := r.outbox.EnqueueTx(tx, effect); err != nil {
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if deleted > 0 {
+		if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
 			return err
 		}
 	}
@@ -120,6 +134,9 @@ func (r *LinkRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Doc
 	`
 	var l models.DocumentLink
 	err := r.db.QueryRowContext(ctx, query, id).Scan(&l.ID, &l.SourceKind, &l.SourceID, &l.TargetKind, &l.TargetID, &l.LinkType)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

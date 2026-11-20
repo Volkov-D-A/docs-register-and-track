@@ -62,6 +62,7 @@ const OutgoingPage: React.FC = () => {
         editSubmitting,
         registerDocument,
         updateDocument,
+        resetUpdateCommand,
     } = useDocumentRegistrationActions({
         kindCode: DOCUMENT_KIND_OUTGOING_LETTER,
         sourceId,
@@ -192,6 +193,7 @@ const OutgoingPage: React.FC = () => {
         sourceId,
         targetKind,
         onPrepareEdit: (record: any) => {
+            resetUpdateCommand();
             editForm.setFieldsValue(buildOutgoingLetterEditFormValues(record));
         },
     });
@@ -273,7 +275,7 @@ const OutgoingPage: React.FC = () => {
             editModal={{
                 title: pageConfig.getEditModalTitle(editDoc),
                 open: editModalOpen,
-                onCancel: () => confirmDiscardFormChanges(modal, editForm, () => {
+                onCancel: () => !editSubmitting && confirmDiscardFormChanges(modal, editForm, () => {
                     closeEditModal();
                     editForm.resetFields();
                 }),

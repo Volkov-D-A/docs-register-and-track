@@ -119,12 +119,23 @@ func TestNomenclatureMutationAPIRejectsNonAdmin(t *testing.T) {
 	api, _, token := authenticatedUserAPI(t, nil)
 	store := &fakeNomenclatureManagementStore{}
 	api.nomenclature = store
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(`{"name":"Incoming"}`))
-	request.Header.Set("Authorization", "Bearer "+token)
-	response := httptest.NewRecorder()
+	base := "/api/v1/nomenclature"
+	item := base + "/" + uuid.NewString()
+	const body = `{"name":"Incoming","index":"01-01","year":2026,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number"`
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, base, body + `,"startNumber":1}`},
+		{http.MethodPatch, item, body + `,"isActive":true}`},
+		{http.MethodDelete, item, ""},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
 
-	api.Handler().ServeHTTP(response, request)
+			api.Handler().ServeHTTP(response, request)
 
-	assert.Equal(t, http.StatusForbidden, response.Code)
-	assert.Empty(t, store.method)
+			assert.Equal(t, http.StatusForbidden, response.Code)
+			assert.Empty(t, store.method)
+		})
+	}
 }

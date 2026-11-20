@@ -261,7 +261,13 @@ func TestMigrationAPIEnforcesPasswordLifetime(t *testing.T) {
 
 				if tc.allowed {
 					require.Equal(t, http.StatusOK, res.Code)
-					require.Equal(t, 1, migrations.applyCalls+migrations.rollbackCalls)
+					if operation == "apply" {
+						require.Equal(t, 1, migrations.applyCalls)
+						require.Zero(t, migrations.rollbackCalls)
+					} else {
+						require.Equal(t, 1, migrations.rollbackCalls)
+						require.Zero(t, migrations.applyCalls)
+					}
 				} else {
 					require.Equal(t, http.StatusUnauthorized, res.Code)
 					require.Contains(t, res.Body.String(), `"code":"invalid_credentials"`)
@@ -304,4 +310,26 @@ func TestManagementAPIRollbackKeepsWorkerInMaintenance(t *testing.T) {
 
 func TestRemoteHostIgnoresEphemeralPort(t *testing.T) {
 	assert.Equal(t, "192.0.2.10", remoteHost("192.0.2.10:54321"))
+}
+
+func TestDecodeJSONLimitChecksEntireBody(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"at limit", "{}  ", true},
+		{"oversized whitespace tail", "{}   ", false},
+		{"second value", "{}{}", false},
+		{"invalid tail", "{}!", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var target struct{}
+			err := decodeJSONLimit(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body)), &target, 4)
+			if tc.valid {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
 }

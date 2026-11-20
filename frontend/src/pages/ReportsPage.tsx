@@ -112,6 +112,7 @@ const ReportsPage: React.FC = () => {
     <Card title="Конструктор отчёта">
       <Space wrap style={{ marginBottom: 16 }}>
         <Select aria-label="Вид отчёта" value={template} options={templates} style={{ width: 340 }} onChange={(value) => {
+          if ((template === 'organizations') !== (value === 'organizations')) setUserId(undefined);
           setTemplate(value);
           if (value === 'organizations' && kindCode && kindCode !== 'incoming_letter' && kindCode !== 'outgoing_letter') setKindCode(undefined);
           invalidateResult();
@@ -129,7 +130,7 @@ const ReportsPage: React.FC = () => {
           style={{ width: 220 }} />
         <Select allowClear showSearch optionFilterProp="label" placeholder="Все дела" value={nomenclatureId} onChange={(value) => { setNomenclatureId(value); invalidateResult(); }}
           options={filterOptions?.nomenclature || []} style={{ width: 250 }} />
-        <Select allowClear showSearch optionFilterProp="label" placeholder={template === 'organizations' ? 'Все регистраторы' : 'Все исполнители'} value={userId} onChange={(value) => { setUserId(value); invalidateResult(); }}
+        <Select aria-label={template === 'organizations' ? 'Регистратор' : 'Исполнитель'} allowClear showSearch optionFilterProp="label" placeholder={template === 'organizations' ? 'Все регистраторы' : 'Все исполнители'} value={userId} onChange={(value) => { setUserId(value); invalidateResult(); }}
           options={(template === 'organizations' ? filterOptions?.users : filterOptions?.executors) || []} style={{ width: 240 }} />
         {template !== 'organizations' && <Select allowClear placeholder="Все статусы" value={status} onChange={(value) => { setStatus(value); invalidateResult(); }} style={{ width: 170 }}
           options={[{ value: 'active', label: 'Активен' }, { value: 'completed', label: 'Исполнен' }, { value: 'cancelled', label: 'Отменён' }]} />}

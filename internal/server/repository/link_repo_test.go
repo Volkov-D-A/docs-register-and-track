@@ -194,10 +194,10 @@ func TestLinkRepository_GetByID(t *testing.T) {
 		id := uuid.New()
 
 		query := `SELECT l\.id, ds\.kind, l\.source_document_id, dt\.kind, l\.target_document_id, l\.link_type FROM document_links l JOIN documents ds ON ds\.id = l\.source_document_id JOIN documents dt ON dt\.id = l\.target_document_id WHERE l\.id = \$1`
-		mock.ExpectQuery(query).WithArgs(id).WillReturnError(sqlmock.ErrCancelled)
+		mock.ExpectQuery(query).WithArgs(id).WillReturnRows(sqlmock.NewRows([]string{"id", "source_kind", "source_id", "target_kind", "target_id", "link_type"}))
 
 		link, err := repo.GetByID(ctx, id)
-		require.Error(t, err)
+		require.NoError(t, err)
 		assert.Nil(t, link)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})

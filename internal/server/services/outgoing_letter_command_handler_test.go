@@ -19,7 +19,6 @@ type outgoingLetterHandlerDeps struct {
 	docRepo *documentAccessDocumentStore
 	handler *OutgoingLetterCommandHandler
 	repo    *outgoingAtomicStoreMock
-	refRepo *mocks.ReferenceStore
 	auth    *documentPrincipalStub
 	user    *models.User
 }
@@ -34,19 +33,17 @@ func setupOutgoingLetterCommandHandler(t *testing.T, allowed map[models.Document
 	userRepo.On("GetByID", user.ID).Return(user, nil).Maybe()
 
 	repo := newOutgoingAtomicStoreMock(t)
-	refRepo := mocks.NewReferenceStore(t)
 	docRepo := &documentAccessDocumentStore{}
 	access := NewDocumentAccessService(auth, &kindActionDocumentAccessStore{allowed: allowed, visible: func(id uuid.UUID) bool {
 		doc := docRepo.docs[id]
 		return allowed[doc.Kind]["register"] || allowed[doc.Kind]["control_deadlines"]
 	}}, docRepo)
-	handler := NewOutgoingLetterCommandHandler(repo, refRepo, auth, access)
+	handler := NewOutgoingLetterCommandHandler(repo, auth, access)
 
 	return &outgoingLetterHandlerDeps{
 		handler: handler,
 		docRepo: docRepo,
 		repo:    repo,
-		refRepo: refRepo,
 		auth:    auth,
 		user:    user,
 	}
@@ -81,12 +78,11 @@ func TestOutgoingLetterCommandHandler_Register(t *testing.T) {
 		)
 		req := validOutgoingLetterRegisterRequest(nomenclatureID, idempotencyKey)
 
-		deps.refRepo.On("FindOrCreateOrganization", "ООО Получатель").Return(&models.Organization{ID: recipientOrgID, Name: "ООО Получатель"}, nil).Once()
 		deps.repo.On("CreateWithJournal", mock.MatchedBy(func(createReq models.CreateOutgoingDocRequest) bool {
 			require.Equal(t, nomenclatureID, createReq.NomenclatureID)
 			require.Equal(t, idempotencyKey, createReq.IdempotencyKey)
 			require.Equal(t, models.DocumentTypeLetter, createReq.DocumentTypeID)
-			require.Equal(t, recipientOrgID, createReq.RecipientOrgID)
+			require.Equal(t, "ООО Получатель", createReq.RecipientOrgName)
 			require.Equal(t, deps.user.ID, createReq.CreatedBy)
 			require.Equal(t, "OUT-12", createReq.OutgoingNumber)
 			require.Equal(t, "Outgoing letter content", createReq.Content)
@@ -178,7 +174,6 @@ func TestOutgoingLetterCommandHandler_Register(t *testing.T) {
 		)
 		req := validOutgoingLetterRegisterRequest(uuid.New(), uuid.New())
 		req.OutgoingDate = "03.06.2026"
-		deps.refRepo.On("FindOrCreateOrganization", "ООО Получатель").Return(&models.Organization{ID: uuid.New(), Name: "ООО Получатель"}, nil).Once()
 
 		result, err := deps.handler.Register(req)
 
@@ -187,31 +182,13 @@ func TestOutgoingLetterCommandHandler_Register(t *testing.T) {
 		assert.Nil(t, result)
 	})
 
-	t.Run("propagates recipient organization errors", func(t *testing.T) {
-		expectedErr := errors.New("reference unavailable")
-		deps := setupOutgoingLetterCommandHandler(
-			t,
-			allowDocumentActions(models.DocumentKindOutgoingLetter, "register"),
-		)
-		req := validOutgoingLetterRegisterRequest(uuid.New(), uuid.New())
-		deps.refRepo.On("FindOrCreateOrganization", "ООО Получатель").Return((*models.Organization)(nil), expectedErr).Once()
-
-		result, err := deps.handler.Register(req)
-
-		require.ErrorIs(t, err, expectedErr)
-		assert.Contains(t, err.Error(), "ошибка организации получателя")
-		assert.Nil(t, result)
-	})
-
 	t.Run("propagates atomic repository error", func(t *testing.T) {
 		expectedErr := errors.New("create failed")
-		recipientOrgID := uuid.New()
 		deps := setupOutgoingLetterCommandHandler(
 			t,
 			allowDocumentActions(models.DocumentKindOutgoingLetter, "register"),
 		)
 		req := validOutgoingLetterRegisterRequest(uuid.New(), uuid.New())
-		deps.refRepo.On("FindOrCreateOrganization", "ООО Получатель").Return(&models.Organization{ID: recipientOrgID, Name: "ООО Получатель"}, nil).Once()
 		deps.repo.On("CreateWithJournal", mock.Anything, "CREATE", "Документ зарегистрирован. Рег. номер: %s").Return(nil, expectedErr).Once()
 
 		result, err := deps.handler.Register(req)
@@ -247,11 +224,10 @@ func TestOutgoingLetterCommandHandler_Update(t *testing.T) {
 			SenderExecutor:       "Новый исполнитель",
 		}
 
-		deps.refRepo.On("FindOrCreateOrganization", "АО Новый получатель").Return(&models.Organization{ID: recipientOrgID, Name: "АО Новый получатель"}, nil).Once()
 		deps.repo.On("UpdateWithOutbox", mock.MatchedBy(func(updateReq models.UpdateOutgoingDocRequest) bool {
 			require.Equal(t, documentID, updateReq.ID)
 			require.Equal(t, models.DocumentTypeLetter, updateReq.DocumentTypeID)
-			require.Equal(t, recipientOrgID, updateReq.RecipientOrgID)
+			require.Equal(t, "АО Новый получатель", updateReq.RecipientOrgName)
 			require.Equal(t, "Updated outgoing content", updateReq.Content)
 			require.Equal(t, 4, updateReq.PagesCount)
 			require.Equal(t, 2, updateReq.AttachmentPagesCount)
@@ -336,32 +312,6 @@ func TestOutgoingLetterCommandHandler_Update(t *testing.T) {
 		assert.Nil(t, result)
 	})
 
-	t.Run("propagates recipient organization errors", func(t *testing.T) {
-		documentID := uuid.New()
-		expectedErr := errors.New("reference unavailable")
-		deps := setupOutgoingLetterCommandHandler(
-			t,
-			allowDocumentActions(models.DocumentKindOutgoingLetter, "control_deadlines", "register"),
-		)
-		*deps.docRepo = documentAccessDocumentStore{
-			docs: map[uuid.UUID]models.Document{
-				documentID: documentAccessDoc(documentID, models.DocumentKindOutgoingLetter),
-			},
-		}
-		deps.refRepo.On("FindOrCreateOrganization", "АО Новый получатель").Return((*models.Organization)(nil), expectedErr).Once()
-
-		result, err := deps.handler.Update(dto.OutgoingLetterUpdateRequest{
-			ID:               documentID.String(),
-			DocumentTypeID:   models.DocumentTypeLetter,
-			RecipientOrgName: "АО Новый получатель",
-			PagesCount:       1,
-		})
-
-		require.ErrorIs(t, err, expectedErr)
-		assert.Contains(t, err.Error(), "ошибка организации получателя")
-		assert.Nil(t, result)
-	})
-
 	t.Run("rejects invalid outgoing date", func(t *testing.T) {
 		documentID := uuid.New()
 		deps := setupOutgoingLetterCommandHandler(
@@ -373,7 +323,6 @@ func TestOutgoingLetterCommandHandler_Update(t *testing.T) {
 				documentID: documentAccessDoc(documentID, models.DocumentKindOutgoingLetter),
 			},
 		}
-		deps.refRepo.On("FindOrCreateOrganization", "АО Новый получатель").Return(&models.Organization{ID: uuid.New(), Name: "АО Новый получатель"}, nil).Once()
 
 		result, err := deps.handler.Update(dto.OutgoingLetterUpdateRequest{
 			ID:               documentID.String(),
@@ -400,7 +349,6 @@ func TestOutgoingLetterCommandHandler_Update(t *testing.T) {
 				documentID: documentAccessDoc(documentID, models.DocumentKindOutgoingLetter),
 			},
 		}
-		deps.refRepo.On("FindOrCreateOrganization", "АО Новый получатель").Return(&models.Organization{ID: uuid.New(), Name: "АО Новый получатель"}, nil).Once()
 		deps.repo.On("UpdateWithOutbox", mock.Anything, journalUpdateEffects(documentID, deps.user.ID, "outgoing")).Return(nil, expectedErr).Once()
 
 		result, err := deps.handler.Update(dto.OutgoingLetterUpdateRequest{

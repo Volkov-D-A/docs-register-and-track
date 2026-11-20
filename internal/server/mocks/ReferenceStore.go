@@ -13,36 +13,6 @@ type ReferenceStore struct {
 	mock.Mock
 }
 
-// FindOrCreateOrganization provides a mock function with given fields: name
-func (_m *ReferenceStore) FindOrCreateOrganization(name string) (*models.Organization, error) {
-	ret := _m.Called(name)
-
-	if len(ret) == 0 {
-		panic("no return value specified for FindOrCreateOrganization")
-	}
-
-	var r0 *models.Organization
-	var r1 error
-	if rf, ok := ret.Get(0).(func(string) (*models.Organization, error)); ok {
-		return rf(name)
-	}
-	if rf, ok := ret.Get(0).(func(string) *models.Organization); ok {
-		r0 = rf(name)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*models.Organization)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(string) error); ok {
-		r1 = rf(name)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
 // FindOrCreateResolutionExecutor provides a mock function with given fields: name
 func (_m *ReferenceStore) FindOrCreateResolutionExecutor(name string) (*models.ResolutionExecutor, error) {
 	ret := _m.Called(name)

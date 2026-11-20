@@ -72,8 +72,8 @@ func TestOutboxRepositoryClaimPending(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).
 		WithArgs(10).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts"}).
-			AddRow(id, models.OutboxEventUserEvent, "key", `{"request":{}}`, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts", "processing_started_at"}).
+			AddRow(id, models.OutboxEventUserEvent, "key", `{"request":{}}`, 1, time.Now()))
 	mock.ExpectCommit()
 
 	events, err := repo.ClaimPending(10)
@@ -90,10 +90,13 @@ func TestOutboxRepositoryMarkFailedAndRequeue(t *testing.T) {
 	defer db.Close()
 	repo := NewOutboxRepository(database.Wrap(db))
 	id := uuid.New()
+	claim := models.OutboxEvent{ID: id, Attempts: 10, ClaimedAt: time.Now()}
 	mock.ExpectExec(`UPDATE event_outbox.*failed_at = CASE`).
-		WithArgs(id, 10, 10, 3600.0, "unavailable").
+		WithArgs(id, 10, 10, 3600.0, "unavailable", claim.ClaimedAt).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	require.NoError(t, repo.MarkFailed(id, 10, time.Hour, 10, "unavailable"))
+	updated, err := repo.MarkFailed(claim, time.Hour, 10, "unavailable")
+	require.NoError(t, err)
+	require.True(t, updated)
 	mock.ExpectExec(`UPDATE event_outbox.*failed_at = NULL`).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
 	require.NoError(t, repo.Requeue(id))
 	require.NoError(t, mock.ExpectationsWereMet())

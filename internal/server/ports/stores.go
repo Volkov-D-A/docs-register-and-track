@@ -49,9 +49,8 @@ type OutgoingDocStore interface {
 	GetByIDs(ids []uuid.UUID) ([]models.OutgoingDocument, error)
 }
 
-// ReferenceStore — интерфейс для работы со справочниками организаций и исполнителей резолюции в хранилище.
+// ReferenceStore — интерфейс справочника исполнителей резолюции.
 type ReferenceStore interface {
-	FindOrCreateOrganization(name string) (*models.Organization, error)
 	FindOrCreateResolutionExecutor(name string) (*models.ResolutionExecutor, error)
 }
 

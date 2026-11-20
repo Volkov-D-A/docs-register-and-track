@@ -108,4 +108,43 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 	require.Zero(t, organizations)
 	require.Zero(t, executors)
 	require.Equal(t, 5, effects)
+
+	first := resolve("/api/v1/references/organizations/resolve", "Concurrent merge A")
+	second := resolve("/api/v1/references/organizations/resolve", "Concurrent merge B")
+	type mergeResult struct {
+		target   string
+		response *httptest.ResponseRecorder
+	}
+	start := make(chan struct{})
+	merges := make(chan mergeResult, 2)
+	for _, pair := range [][2]string{{first, second}, {second, first}} {
+		go func(source, target string) {
+			<-start
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/references/organizations/"+source+"/merge", strings.NewReader(`{"targetId":"`+target+`"}`))
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			api.Handler().ServeHTTP(response, request)
+			merges <- mergeResult{target, response}
+		}(pair[0], pair[1])
+	}
+	close(start)
+	var survivor string
+	codes := make([]int, 0, 2)
+	for range 2 {
+		result := <-merges
+		codes = append(codes, result.response.Code)
+		if result.response.Code == http.StatusNoContent {
+			survivor = result.target
+		} else {
+			require.Contains(t, result.response.Body.String(), "организация не найдена")
+		}
+	}
+	require.ElementsMatch(t, []int{http.StatusNoContent, http.StatusBadRequest}, codes)
+	remaining, err := references.GetAllOrganizations()
+	require.NoError(t, err)
+	require.Len(t, remaining, 1)
+	require.Equal(t, survivor, remaining[0].ID.String())
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE payload->>'Action' = 'ORG_MERGE'`).Scan(&effects))
+	require.Equal(t, 2, effects)
+
 }

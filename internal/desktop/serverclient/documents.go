@@ -71,12 +71,19 @@ func (c *Client) UpdateDocument(ctx context.Context, kindCode string, request an
 	if err != nil {
 		return nil, err
 	}
-	key := uuid.NewString()
+	key, err := commandIdempotencyKey(request)
+	if err != nil {
+		return nil, err
+	}
 	return c.doDocumentCommand(ctx, http.MethodPatch, "/api/v1/documents/"+url.PathEscape(kindCode)+"/"+url.PathEscape(id), request, http.StatusOK, key, kindCode)
 }
 
 func (c *Client) CreateAdminDocumentDraft(ctx context.Context, kindCode string, request dto.AdminDraftCreateRequest) (any, error) {
-	return c.doDocumentCommand(ctx, http.MethodPost, "/api/v1/documents/"+url.PathEscape(kindCode)+"/admin-drafts", request, http.StatusCreated, uuid.NewString(), kindCode)
+	key, err := commandIdempotencyKey(request)
+	if err != nil {
+		return nil, err
+	}
+	return c.doDocumentCommand(ctx, http.MethodPost, "/api/v1/documents/"+url.PathEscape(kindCode)+"/admin-drafts", request, http.StatusCreated, key, kindCode)
 }
 
 func commandIdempotencyKey(request any) (string, error) {

@@ -117,7 +117,33 @@ func (r *NomenclatureRepository) UpdateWithOutbox(id uuid.UUID, name, index stri
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE nomenclature SET name = $1, index = $2, year = $3, kind_code = $4, separator = $5, numbering_mode = $6, is_active = $7 WHERE id = $8`, name, index, year, kindCode, separator, numberingMode, isActive, id); err != nil {
+	// Document registration locks the same case before allocating a number.
+	var currentYear int
+	var currentKind string
+	err = tx.QueryRow(`SELECT year, kind_code FROM nomenclature WHERE id = $1 FOR UPDATE`, id).Scan(&currentYear, &currentKind)
+	if err == sql.ErrNoRows {
+		return nil, models.NewNotFound("дело номенклатуры не найдено")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock nomenclature: %w", err)
+	}
+	if year != currentYear || kindCode != currentKind {
+		var used bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM documents WHERE nomenclature_id = $1)`, id).Scan(&used); err != nil {
+			return nil, fmt.Errorf("failed to check nomenclature use: %w", err)
+		}
+		if used {
+			return nil, models.NewConflict("нельзя изменить год или вид дела с зарегистрированными документами")
+		}
+	}
+
+	item := &models.Nomenclature{}
+	err = tx.QueryRow(`UPDATE nomenclature SET name = $1, index = $2, year = $3, kind_code = $4, separator = $5, numbering_mode = $6, is_active = $7 WHERE id = $8
+		RETURNING id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active`, name, index, year, kindCode, separator, numberingMode, isActive, id).Scan(
+		&item.ID, &item.Name, &item.Index, &item.Year,
+		&item.KindCode, &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
+	)
+	if err != nil {
 		return nil, fmt.Errorf("failed to update nomenclature: %w", err)
 	}
 	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
@@ -126,7 +152,7 @@ func (r *NomenclatureRepository) UpdateWithOutbox(id uuid.UUID, name, index stri
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return r.GetByID(id)
+	return item, nil
 }
 
 // DeleteWithOutbox removes the item and persists audit effects atomically.
@@ -136,8 +162,16 @@ func (r *NomenclatureRepository) DeleteWithOutbox(id uuid.UUID, effects []models
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM nomenclature WHERE id = $1`, id); err != nil {
+	result, err := tx.Exec(`DELETE FROM nomenclature WHERE id = $1`, id)
+	if err != nil {
 		return fmt.Errorf("failed to delete nomenclature: %w", err)
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read nomenclature deletion result: %w", err)
+	}
+	if deleted == 0 {
+		return models.NewNotFound("дело номенклатуры не найдено")
 	}
 	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
 		return err

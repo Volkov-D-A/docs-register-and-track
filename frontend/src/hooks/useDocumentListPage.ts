@@ -107,7 +107,16 @@ export const useDocumentListPage = <TFilter,>({
         }
     }, [invalidateLatestRequest, isAuthenticated]);
 
-    useDocumentListRefresh(kindCode, load, enabled && isAuthenticated);
+    const invalidateAccess = useCallback(() => {
+        invalidateLatestRequest();
+        setData([]);
+        setHasMore(false);
+        setNextCursor('');
+        setViewDocId('');
+        setViewModalOpen(false);
+    }, [invalidateLatestRequest]);
+
+    useDocumentListRefresh(kindCode, load, enabled && isAuthenticated, invalidateAccess);
 
     const setPage = useCallback((nextPage: number) => {
         if (nextPage === 1) {
@@ -122,6 +131,13 @@ export const useDocumentListPage = <TFilter,>({
         setPageSize(nextPageSize);
         setPage(1);
     }, [setPage]);
+
+    const setDocumentSearch = useCallback((nextSearch: string) => {
+        if (nextSearch === search) return;
+        invalidateLatestRequest();
+        setSearch(nextSearch);
+        setPage(1);
+    }, [invalidateLatestRequest, search, setPage]);
 
     const goToNextPage = useCallback(() => {
         if (!hasMore || !nextCursor) return;
@@ -141,7 +157,7 @@ export const useDocumentListPage = <TFilter,>({
         search,
         setPage,
         setPageSize: setDocumentPageSize,
-        setSearch,
+        setSearch: setDocumentSearch,
         hasMore,
         canGoBack: cursorIndex > 0,
         goToNextPage,

@@ -15,10 +15,9 @@ import (
 
 // OutgoingLetterCommandHandler инкапсулирует write-операции по исходящим письмам.
 type OutgoingLetterCommandHandler struct {
-	repo    ports.OutgoingDocStore
-	refRepo ports.ReferenceStore
-	auth    ports.DocumentCommandPrincipal
-	access  *DocumentAccessService
+	repo   ports.OutgoingDocStore
+	auth   ports.DocumentCommandPrincipal
+	access *DocumentAccessService
 }
 
 // Kind возвращает системный вид документа, поддерживаемый handler'ом.
@@ -29,15 +28,13 @@ func (h *OutgoingLetterCommandHandler) Kind() models.DocumentKind {
 // NewOutgoingLetterCommandHandler создает handler команд исходящих писем.
 func NewOutgoingLetterCommandHandler(
 	repo ports.OutgoingDocStore,
-	refRepo ports.ReferenceStore,
 	auth ports.DocumentCommandPrincipal,
 	access *DocumentAccessService,
 ) *OutgoingLetterCommandHandler {
 	return &OutgoingLetterCommandHandler{
-		repo:    repo,
-		refRepo: refRepo,
-		auth:    auth,
-		access:  access,
+		repo:   repo,
+		auth:   auth,
+		access: access,
 	}
 }
 
@@ -81,11 +78,6 @@ func (h *OutgoingLetterCommandHandler) Register(req dto.OutgoingLetterRegisterRe
 		return nil, err
 	}
 
-	recipientOrg, err := h.refRepo.FindOrCreateOrganization(req.RecipientOrgName)
-	if err != nil {
-		return nil, fmt.Errorf("ошибка организации получателя: %w", err)
-	}
-
 	outgoingNumber := strings.TrimSpace(req.RegistrationNumber)
 	outDate, err := time.Parse("2006-01-02", req.OutgoingDate)
 	if err != nil {
@@ -103,7 +95,7 @@ func (h *OutgoingLetterCommandHandler) Register(req dto.OutgoingLetterRegisterRe
 		IdempotencyKey:       idempotencyKey,
 		AdminNumberOverride:  adminOverride,
 		DocumentTypeID:       docTypeID,
-		RecipientOrgID:       recipientOrg.ID,
+		RecipientOrgName:     req.RecipientOrgName,
 		CreatedBy:            createdBy,
 		OutgoingNumber:       outgoingNumber,
 		OutgoingDate:         outDate,
@@ -169,17 +161,12 @@ func (h *OutgoingLetterCommandHandler) CreateAdminDraft(req dto.AdminDraftCreate
 	if err != nil {
 		return nil, err
 	}
-	recipientOrg, err := h.refRepo.FindOrCreateOrganization(adminDraftPlaceholder)
-	if err != nil {
-		return nil, fmt.Errorf("ошибка организации получателя: %w", err)
-	}
-
 	createReq := models.CreateOutgoingDocRequest{
 		NomenclatureID:       nomID,
 		IdempotencyKey:       idempotencyKey,
 		AdminNumberOverride:  adminOverride,
 		DocumentTypeID:       models.DocumentTypeLetter,
-		RecipientOrgID:       recipientOrg.ID,
+		RecipientOrgName:     adminDraftPlaceholder,
 		CreatedBy:            createdBy,
 		OutgoingDate:         registrationDate,
 		Content:              adminDraftPlaceholder,
@@ -231,11 +218,6 @@ func (h *OutgoingLetterCommandHandler) Update(req dto.OutgoingLetterUpdateReques
 		return nil, err
 	}
 
-	recipientOrg, err := h.refRepo.FindOrCreateOrganization(req.RecipientOrgName)
-	if err != nil {
-		return nil, fmt.Errorf("ошибка организации получателя: %w", err)
-	}
-
 	outDate, err := time.Parse("2006-01-02", req.OutgoingDate)
 	if err != nil {
 		return nil, models.NewBadRequest("неверный формат даты исходящего документа")
@@ -247,7 +229,7 @@ func (h *OutgoingLetterCommandHandler) Update(req dto.OutgoingLetterUpdateReques
 		IdempotencyKey:       idempotencyKey,
 		CommandHash:          commandHash,
 		DocumentTypeID:       docTypeID,
-		RecipientOrgID:       recipientOrg.ID,
+		RecipientOrgName:     req.RecipientOrgName,
 		OutgoingDate:         outDate,
 		Content:              req.Content,
 		PagesCount:           req.PagesCount,

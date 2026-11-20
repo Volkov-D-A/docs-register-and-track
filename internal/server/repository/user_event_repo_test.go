@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"regexp"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestUserEventRepository_CreateFromOutboxDoesNotReloadEvent(t *testing.T) {
 	mock.ExpectExec(`INSERT INTO user_events`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err = NewUserEventRepository(database.Wrap(db)).CreateFromOutbox(request, "assignment:created:user-event")
+	err = NewUserEventRepository(database.Wrap(db)).CreateFromOutbox(context.Background(), request, "assignment:created:user-event")
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -45,7 +46,7 @@ func TestUserEventRepository_GetList(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*) FROM user_events e JOIN documents d ON d.id=e.document_id WHERE e.recipient_user_id = $1 AND " + documentReadPredicate("$1", "d"))).
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(11))
 
 	listQuery := `SELECT
 			e.id,
@@ -56,7 +57,7 @@ func TestUserEventRepository_GetList(t *testing.T) {
 		FROM user_events e
 		LEFT JOIN documents d ON d.id = e.document_id
 		WHERE e.recipient_user_id = $1 AND ` + documentReadPredicate("$1", "d") + `
-		ORDER BY e.created_at DESC
+		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT $2 OFFSET $3`
 	mock.ExpectQuery(regexp.QuoteMeta(listQuery)).
 		WithArgs(userID, 10, 10).
@@ -77,7 +78,7 @@ func TestUserEventRepository_GetList(t *testing.T) {
 	result, err := repo.GetList(userID, models.UserEventFilter{Page: 2, PageSize: 10})
 	require.NoError(t, err)
 	require.NotNil(t, result)
-	assert.Equal(t, 1, result.TotalCount)
+	assert.Equal(t, 11, result.TotalCount)
 	assert.Equal(t, 2, result.Page)
 	require.Len(t, result.Items, 1)
 	assert.Equal(t, "deadline_control_complete", result.Items[0].EventType)

@@ -1,8 +1,9 @@
 package config
 
 import (
-	"github.com/stretchr/testify/assert"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestDatabaseConfigConnectionString(t *testing.T) {
@@ -11,11 +12,11 @@ func TestDatabaseConfigConnectionString(t *testing.T) {
 		Host:     "localhost",
 		Port:     5432,
 		User:     "testuser",
-		Password: "testpassword",
+		Password: `test pass'with\slash`,
 		DBName:   "testdb",
 		SSLMode:  "disable",
 	}
 
-	expected := "host=localhost port=5432 user=testuser password=testpassword dbname=testdb sslmode=disable connect_timeout=10 statement_timeout=30000 lock_timeout=5000"
+	expected := `host='localhost' port=5432 user='testuser' password='test pass\'with\\slash' dbname='testdb' sslmode='disable' connect_timeout=10 statement_timeout=30000 lock_timeout=5000`
 	assert.Equal(t, expected, dbCfg.ConnectionString())
 }

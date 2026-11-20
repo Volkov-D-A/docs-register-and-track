@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -59,11 +60,22 @@ func TestReferenceRepository_FindOrCreateOrganization(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("lookup failed", func(t *testing.T) {
+		lookupErr := errors.New("lookup unavailable")
+		mock.ExpectQuery(`SELECT id, name FROM organizations WHERE name = \$1`).
+			WithArgs(name).WillReturnError(lookupErr)
+
+		item, err := repo.FindOrCreateOrganization(name)
+		require.ErrorIs(t, err, lookupErr)
+		require.Nil(t, item)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("create new", func(t *testing.T) {
 		mock.ExpectQuery(`SELECT id, name FROM organizations WHERE name = \$1`).
 			WithArgs(name).WillReturnError(sql.ErrNoRows)
 
-		mock.ExpectQuery(`INSERT INTO organizations \(name\) VALUES \(\$1\) RETURNING id`).
+		mock.ExpectQuery(`INSERT INTO organizations \(name\) VALUES \(\$1\) ON CONFLICT \(name\) DO UPDATE SET name = EXCLUDED.name RETURNING id`).
 			WithArgs(name).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 
 		org, err := repo.FindOrCreateOrganization(name)
@@ -139,6 +151,17 @@ func TestReferenceRepository_FindOrCreateResolutionExecutor(t *testing.T) {
 		require.NotNil(t, item)
 		assert.Equal(t, id, item.ID)
 		assert.Equal(t, name, item.Name)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("lookup failed", func(t *testing.T) {
+		lookupErr := errors.New("lookup unavailable")
+		mock.ExpectQuery(`SELECT id, name FROM resolution_executors WHERE name = \$1`).
+			WithArgs(name).WillReturnError(lookupErr)
+
+		item, err := repo.FindOrCreateResolutionExecutor(name)
+		require.ErrorIs(t, err, lookupErr)
+		require.Nil(t, item)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 

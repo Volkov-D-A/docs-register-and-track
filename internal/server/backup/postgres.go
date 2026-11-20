@@ -49,8 +49,7 @@ func (p PostgreSQL) command(ctx context.Context, tool string, args ...string) (*
 	return cmd, cleanup, nil
 }
 func (p PostgreSQL) Open(ctx context.Context) (*sql.DB, error) {
-	dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s connect_timeout=10", quotePG(p.Config.Host), p.Config.Port, quotePG(p.Config.User), quotePG(p.Config.Password), quotePG(p.Config.DBName), quotePG(p.Config.SSLMode))
-	db, err := sql.Open("postgres", dsn)
+	db, err := sql.Open("postgres", p.Config.ConnectionParameters())
 	if err != nil {
 		return nil, err
 	}
@@ -59,9 +58,6 @@ func (p PostgreSQL) Open(ctx context.Context) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
-}
-func quotePG(s string) string {
-	return "'" + strings.NewReplacer("\\", "\\\\", "'", "\\'").Replace(s) + "'"
 }
 func (p PostgreSQL) Dump(ctx context.Context, file string, maxBytes int64) error {
 	db, err := p.Open(ctx)

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestAdminAuditLogRepository_CreateFromOutboxTreatsDuplicateAsDelivered(t *t
 		WithArgs(req.UserID, req.UserName, req.Action, req.Details, "audit:retry:1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	require.NoError(t, repo.CreateFromOutbox(req, "audit:retry:1"))
+	require.NoError(t, repo.CreateFromOutbox(context.Background(), req, "audit:retry:1"))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

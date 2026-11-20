@@ -87,6 +87,7 @@ func TestOutgoingDocumentRepository_Create(t *testing.T) {
 		OutgoingNumber: "ИСХ-001",
 		OutgoingDate:   now,
 		DocumentTypeID: models.DocumentTypeLetter,
+		RecipientOrgID: uuid.New(),
 		Content:        "Текст",
 	}
 
@@ -123,7 +124,7 @@ func TestOutgoingDocumentRepository_Create(t *testing.T) {
 	}).AddRow(
 		docID, uuid.New(), "01-01", "ИСХ-001", now,
 		models.DocumentTypeLetter, "Текст", 0, 0, "", "",
-		uuid.New(), "", "", "", now, now,
+		req.RecipientOrgID, "", "", "", now, now,
 	)
 
 	mock.ExpectQuery(expectedQuery).WithArgs(docID, models.DocumentKindOutgoingLetter).WillReturnRows(rows)
@@ -451,6 +452,7 @@ func TestOutgoingDocumentRepository_Update(t *testing.T) {
 	req := models.UpdateOutgoingDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 		ID:             docID,
 		DocumentTypeID: models.DocumentTypeLetter,
+		RecipientOrgID: uuid.New(),
 		Content:        "Обновленный текст",
 	}
 
@@ -499,13 +501,18 @@ func TestOutgoingDocumentRepositoryUpdateWithOutboxRollsBackOnEnqueueFailure(t *
 	defer db.Close()
 	repo := NewOutgoingDocumentRepository(database.Wrap(db))
 	repo.SetOutbox(NewOutboxRepository(database.Wrap(db)))
-	req := models.UpdateOutgoingDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(), ID: uuid.New(), DocumentTypeID: models.DocumentTypeLetter, Content: "новый текст"}
+	req := models.UpdateOutgoingDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(), ID: uuid.New(), DocumentTypeID: models.DocumentTypeLetter, Content: "новый текст", RecipientOrgName: "Новый получатель"}
 	event := models.OutboxEvent{EventType: models.OutboxEventJournal, DeduplicationKey: "outgoing:" + req.ID.String() + ":update", Payload: `{}`}
 
 	mock.ExpectBegin()
 	expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindOutgoingLetter), req.IdempotencyKey, req.CommandHash)
 	mock.ExpectExec(`UPDATE documents SET`).WithArgs(req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.OutgoingDate, req.ID, models.DocumentKindOutgoingLetter).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(`UPDATE outgoing_document_details SET`).WithArgs(req.SenderSignatory, req.SenderExecutor, req.RecipientOrgID, req.Addressee, req.ID).WillReturnResult(sqlmock.NewResult(1, 1))
+	recipientID := uuid.New()
+	mock.ExpectQuery(`SELECT id, name FROM organizations WHERE name = \$1`).WithArgs(req.RecipientOrgName).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
+	mock.ExpectQuery(`INSERT INTO organizations`).WithArgs(req.RecipientOrgName).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(recipientID))
+	mock.ExpectExec(`UPDATE outgoing_document_details SET`).WithArgs(req.SenderSignatory, req.SenderExecutor, recipientID, req.Addressee, req.ID).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(event.EventType, event.DeduplicationKey, event.Payload).WillReturnError(assert.AnError)
 	mock.ExpectRollback()
 
@@ -579,6 +586,7 @@ func TestOutgoingDocumentRepository_UpdateErrors(t *testing.T) {
 			ID:             uuid.New(),
 			DocumentTypeID: models.DocumentTypeLetter,
 			Content:        "Текст",
+			RecipientOrgID: uuid.New(),
 		}
 
 		mock.ExpectBegin()

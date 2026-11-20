@@ -3,6 +3,7 @@ package serverclient
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 
@@ -69,36 +70,68 @@ func TestDocumentQueryClientValidatesInputBeforeRequest(t *testing.T) {
 }
 
 func TestDocumentCommandClientUsesIdempotencyHeaders(t *testing.T) {
-	key := uuid.NewString()
 	documentID := uuid.NewString()
-	requestNumber := 0
-	client := userClientWithToken(t, func(r *http.Request) (*http.Response, error) {
-		requestNumber++
-		assert.NotEmpty(t, r.Header.Get("Idempotency-Key"))
-		switch requestNumber {
-		case 1:
-			assert.Equal(t, key, r.Header.Get("Idempotency-Key"))
-			assert.Equal(t, "/api/v1/documents/incoming_letter", r.URL.Path)
-			return response(http.StatusCreated, `{"id":"`+documentID+`"}`), nil
-		case 2:
-			assert.Equal(t, "/api/v1/documents/incoming_letter/"+documentID, r.URL.Path)
-			return response(http.StatusOK, `{"id":"`+documentID+`"}`), nil
-		case 3:
-			assert.Equal(t, "/api/v1/documents/incoming_letter/admin-drafts", r.URL.Path)
-			return response(http.StatusCreated, `{"id":"`+documentID+`"}`), nil
-		default:
-			t.Fatalf("unexpected request %d", requestNumber)
-			return nil, nil
-		}
-	})
+	ctx := context.Background()
+	const base = "/api/v1/documents/incoming_letter"
+	for _, operation := range []struct {
+		name, method, path string
+		status             int
+		call               func(*Client, string) (any, error)
+		wantBody           func(string) string
+	}{
+		{"register", http.MethodPost, base, http.StatusCreated, func(client *Client, key string) (any, error) {
+			return client.RegisterDocument(ctx, "incoming_letter", map[string]any{"idempotencyKey": key, "content": "register this"})
+		}, func(key string) string {
+			return `{"idempotencyKey":"` + key + `","content":"register this"}`
+		}},
+		{"update", http.MethodPatch, base + "/" + documentID, http.StatusOK, func(client *Client, key string) (any, error) {
+			return client.UpdateDocument(ctx, "incoming_letter", dto.IncomingLetterUpdateRequest{ID: documentID, IdempotencyKey: key, Content: "updated text", PagesCount: 5})
+		}, func(key string) string {
+			return `{"id":"` + documentID + `","idempotencyKey":"` + key + `","documentTypeId":"","correspondents":null,"content":"updated text",
+				"pagesCount":5,"attachmentPagesCount":0,"senderSignatory":"","resolution":"","resolutionAuthor":"","resolutionExecutors":""}`
+		}},
+		{"draft", http.MethodPost, base + "/admin-drafts", http.StatusCreated, func(client *Client, key string) (any, error) {
+			return client.CreateAdminDocumentDraft(ctx, "incoming_letter", dto.AdminDraftCreateRequest{
+				NomenclatureID: documentID, IdempotencyKey: key, RegistrationDate: "2026-11-20",
+				AdminNumberOverride: &dto.AdminNumberOverrideRequest{Mode: "literal", Number: 7, Suffix: "а"},
+			})
+		}, func(key string) string {
+			return `{"nomenclatureId":"` + documentID + `","idempotencyKey":"` + key + `","registrationDate":"2026-11-20",
+				"adminNumberOverride":{"mode":"literal","number":7,"suffix":"а"}}`
+		}},
+	} {
+		t.Run(operation.name, func(t *testing.T) {
+			firstKey, newKey := uuid.NewString(), uuid.NewString()
+			wantKeys := []string{firstKey, firstKey, newKey}
+			requestNumber := 0
+			client := userClientWithToken(t, func(r *http.Request) (*http.Response, error) {
+				assert.Equal(t, operation.method, r.Method)
+				assert.Equal(t, operation.path, r.URL.Path)
+				assert.Equal(t, "Bearer session-token", r.Header.Get("Authorization"))
+				require.Less(t, requestNumber, len(wantKeys))
+				key := wantKeys[requestNumber]
+				assert.Equal(t, key, r.Header.Get("Idempotency-Key"))
+				body, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				assert.JSONEq(t, operation.wantBody(key), string(body))
+				requestNumber++
+				if requestNumber == 1 {
+					return nil, io.ErrUnexpectedEOF
+				}
+				return response(operation.status, `{"id":"`+documentID+`"}`), nil
+			})
+			_, err := operation.call(client, firstKey)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			_, err = operation.call(client, firstKey)
+			require.NoError(t, err)
+			_, err = operation.call(client, newKey)
+			require.NoError(t, err)
 
-	_, err := client.RegisterDocument(context.Background(), "incoming_letter", map[string]any{"idempotencyKey": key})
-	require.NoError(t, err)
-	_, err = client.UpdateDocument(context.Background(), "incoming_letter", map[string]any{"id": documentID})
-	require.NoError(t, err)
-	_, err = client.CreateAdminDocumentDraft(context.Background(), "incoming_letter", dto.AdminDraftCreateRequest{NomenclatureID: uuid.NewString()})
-	require.NoError(t, err)
-	assert.Equal(t, 3, requestNumber)
+			_, err = operation.call(client, "")
+			require.Error(t, err)
+			require.Equal(t, len(wantKeys), requestNumber)
+		})
+	}
 }
 
 func TestDocumentSearchClientUsesAuthenticatedTypedEndpoint(t *testing.T) {

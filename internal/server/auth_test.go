@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,4 +227,46 @@ func TestChangePasswordUsesBearerSessionAndInvalidatesOldCredentials(t *testing.
 	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
 	assert.False(t, security.VerifyPassword(user.PasswordHash, "Passw0rd!"))
 	assert.True(t, security.VerifyPassword(user.PasswordHash, "NewPassw0rd!"))
+}
+
+type unavailableAuthSettings struct{}
+
+func (unavailableAuthSettings) Get(string) (*models.SystemSetting, error) {
+	return nil, errors.New("password policy read failed")
+}
+
+func TestAuthenticationStopsWhenPasswordPolicyIsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		path  string
+		body  string
+		basic bool
+	}{
+		{"/api/v1/auth/login", `{"login":"admin","password":"Passw0rd!"}`, false},
+		{"/api/v1/auth/change-required-password", `{"login":"admin","oldPassword":"Passw0rd!","newPassword":"NewPassw0rd!"}`, false},
+		{"/api/v1/admin/migrations/apply", "", true},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			api, migrations, lifecycle, audit := testManagementAPI(t)
+			user := api.users.(fakeAdminUsers).user
+			api.authUsers = &fakeAuthUsers{user: user}
+			api.authSettings = unavailableAuthSettings{}
+			sessions := &fakeAuthSessions{}
+			api.sessions = sessions
+			oldHash := user.PasswordHash
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			if tc.basic {
+				req.SetBasicAuth("admin", "Passw0rd!")
+			}
+			res := httptest.NewRecorder()
+			api.Handler().ServeHTTP(res, req)
+			require.Equal(t, http.StatusServiceUnavailable, res.Code, res.Body.String())
+			require.Contains(t, res.Body.String(), `"code":"password_policy_unavailable"`)
+			require.NotContains(t, res.Body.String(), "password policy read failed")
+			require.Nil(t, sessions.session)
+			require.Equal(t, oldHash, user.PasswordHash)
+			require.Zero(t, migrations.applyCalls)
+			require.Zero(t, lifecycle.prepareCalls)
+			require.Empty(t, audit.actions)
+		})
+	}
 }
