@@ -38,6 +38,7 @@ services:
       context: .
       dockerfile: build/server/Dockerfile
       args:
+        POSTGRES_VERSION: ${POSTGRES_VERSION}
         VERSION: ${DOCFLOW_LOCAL_VERSION:-}
         BUILD_IDENTITY: ${DOCFLOW_LOCAL_IDENTITY:-}
         LOCAL_BUILD: "1"

@@ -50,12 +50,14 @@ func TestUserEventRepository_GetList(t *testing.T) {
 
 	listQuery := `SELECT
 			e.id,
-			e.document_id, e.document_kind, e.document_number,
+			e.document_id,
+			COALESCE(NULLIF(e.document_kind, ''), d.kind),
+			COALESCE(NULLIF(e.document_number, ''), d.registration_number),
 			e.entity_type, e.event_type,
 			e.title, e.message,
 			e.created_at, e.read_at, d.registration_date
 		FROM user_events e
-		LEFT JOIN documents d ON d.id = e.document_id
+		JOIN documents d ON d.id = e.document_id
 		WHERE e.recipient_user_id = $1 AND ` + documentReadPredicate("$1", "d") + `
 		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT $2 OFFSET $3`

@@ -22,6 +22,32 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
 )
 
+func openAuthIntegrationSession(t *testing.T, handler http.Handler, login, password string) string {
+	t.Helper()
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, authIntegrationLoginRequest(t, login, password))
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	var session loginResponse
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&session))
+	require.NotEmpty(t, session.AccessToken)
+	return session.AccessToken
+}
+
+func authIntegrationLoginRequest(t *testing.T, login, password string) *http.Request {
+	t.Helper()
+	body, err := json.Marshal(loginRequest{Login: login, Password: password})
+	require.NoError(t, err)
+	return httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(body))
+}
+
+func authIntegrationSessionStatus(handler http.Handler, token string) int {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	return res.Code
+}
+
 func TestServerAuthSessionLifecycleIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
 	db := database.Wrap(sqlDB)
@@ -36,22 +62,17 @@ func TestServerAuthSessionLifecycleIntegration(t *testing.T) {
 
 	cfg := validConfig()
 	api := newIntegrationManagementAPI(t, &App{db: db, cfg: cfg})
-	login := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"login":"session-integration","password":"Passw0rd!"}`))
-	loginResult := httptest.NewRecorder()
-	api.Handler().ServeHTTP(loginResult, login)
-	require.Equal(t, http.StatusOK, loginResult.Code, loginResult.Body.String())
-	var response struct {
-		AccessToken string `json:"accessToken"`
-	}
-	require.NoError(t, json.NewDecoder(loginResult.Body).Decode(&response))
-	require.NotEmpty(t, response.AccessToken)
+	handler := api.Handler()
+	token := openAuthIntegrationSession(t, handler, "session-integration", "Passw0rd!")
+	otherToken := openAuthIntegrationSession(t, handler, "session-integration", "Passw0rd!")
+	require.NotEqual(t, token, otherToken)
 
 	var activeSessions int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM server_sessions WHERE user_id = $1 AND revoked_at IS NULL`, userID).Scan(&activeSessions))
-	assert.Equal(t, 1, activeSessions)
+	require.Equal(t, 2, activeSessions)
 
 	sessions := repository.NewServerSessionRepository(db)
-	tokenHash := sha256.Sum256([]byte(response.AccessToken))
+	tokenHash := sha256.Sum256([]byte(token))
 	now := time.Now().UTC()
 	active, err := sessions.GetActiveByTokenHash(tokenHash[:], now)
 	require.NoError(t, err)
@@ -68,12 +89,14 @@ func TestServerAuthSessionLifecycleIntegration(t *testing.T) {
 	assert.Nil(t, missing)
 
 	logout := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
-	logout.Header.Set("Authorization", "Bearer "+response.AccessToken)
+	logout.Header.Set("Authorization", "Bearer "+token)
 	logoutResult := httptest.NewRecorder()
-	api.Handler().ServeHTTP(logoutResult, logout)
+	handler.ServeHTTP(logoutResult, logout)
 	require.Equal(t, http.StatusNoContent, logoutResult.Code)
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM server_sessions WHERE user_id = $1 AND revoked_at IS NULL`, userID).Scan(&activeSessions))
-	assert.Zero(t, activeSessions)
+	require.Equal(t, 1, activeSessions)
+	require.Equal(t, http.StatusOK, authIntegrationSessionStatus(handler, otherToken))
+	require.Equal(t, http.StatusUnauthorized, authIntegrationSessionStatus(handler, token))
 	revoked, err := sessions.GetActiveByTokenHash(tokenHash[:], time.Now().UTC())
 	require.NoError(t, err)
 	assert.Nil(t, revoked)
@@ -84,37 +107,42 @@ func TestServerPasswordChangeRevokesAllSessionsIntegration(t *testing.T) {
 	db := database.Wrap(sqlDB)
 	passwordHash, err := security.HashPassword("Passw0rd!")
 	require.NoError(t, err)
-	userID := uuid.New()
+	userID, otherID := uuid.New(), uuid.New()
 	_, err = db.Exec(`
 		INSERT INTO users (id, login, password_hash, last_name, first_name, no_patronymic, is_active, password_change_required)
-		VALUES ($1, 'password-change-integration', $2, 'Password', 'Change Integration', TRUE, TRUE, FALSE)
-	`, userID, passwordHash)
+		VALUES ($1, 'password-change-integration', $3, 'Password', 'Change Integration', TRUE, TRUE, FALSE),
+		       ($2, 'password-change-control', $3, 'Control', 'Account', TRUE, TRUE, FALSE)
+	`, userID, otherID, passwordHash)
+	require.NoError(t, err)
+
+	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id, permission) VALUES ($1, 'admin')`, otherID)
 	require.NoError(t, err)
 
 	api := newIntegrationManagementAPI(t, &App{db: db, cfg: validConfig()})
-	login := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"login":"password-change-integration","password":"Passw0rd!"}`))
-	loginResult := httptest.NewRecorder()
-	api.Handler().ServeHTTP(loginResult, login)
-	require.Equal(t, http.StatusOK, loginResult.Code, loginResult.Body.String())
-	var response struct {
-		AccessToken string `json:"accessToken"`
-	}
-	require.NoError(t, json.NewDecoder(loginResult.Body).Decode(&response))
+	handler := api.Handler()
+	token := openAuthIntegrationSession(t, handler, "password-change-integration", "Passw0rd!")
+	secondToken := openAuthIntegrationSession(t, handler, "password-change-integration", "Passw0rd!")
+	controlToken := openAuthIntegrationSession(t, handler, "password-change-control", "Passw0rd!")
+	require.NotEqual(t, token, secondToken)
 
 	change := httptest.NewRequest(http.MethodPost, "/api/v1/auth/change-password", bytes.NewBufferString(`{"oldPassword":"Passw0rd!","newPassword":"NewPassw0rd!"}`))
-	change.Header.Set("Authorization", "Bearer "+response.AccessToken)
+	change.Header.Set("Authorization", "Bearer "+token)
 	changeResult := httptest.NewRecorder()
-	api.Handler().ServeHTTP(changeResult, change)
+	handler.ServeHTTP(changeResult, change)
 	require.Equal(t, http.StatusNoContent, changeResult.Code, changeResult.Body.String())
 
 	var activeSessions int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM server_sessions WHERE user_id = $1 AND revoked_at IS NULL`, userID).Scan(&activeSessions))
 	assert.Zero(t, activeSessions)
-	me := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
-	me.Header.Set("Authorization", "Bearer "+response.AccessToken)
-	meResult := httptest.NewRecorder()
-	api.Handler().ServeHTTP(meResult, me)
-	assert.Equal(t, http.StatusUnauthorized, meResult.Code)
+	require.Equal(t, http.StatusUnauthorized, authIntegrationSessionStatus(handler, token))
+	require.Equal(t, http.StatusUnauthorized, authIntegrationSessionStatus(handler, secondToken))
+	require.Equal(t, http.StatusOK, authIntegrationSessionStatus(handler, controlToken))
+
+	oldLogin := httptest.NewRecorder()
+	handler.ServeHTTP(oldLogin, authIntegrationLoginRequest(t, "password-change-integration", "Passw0rd!"))
+	require.Equal(t, http.StatusUnauthorized, oldLogin.Code, oldLogin.Body.String())
+	newToken := openAuthIntegrationSession(t, handler, "password-change-integration", "NewPassw0rd!")
+	require.Equal(t, http.StatusOK, authIntegrationSessionStatus(handler, newToken))
 }
 
 // Repeated locks must each produce an audit entry through the production HTTP path.

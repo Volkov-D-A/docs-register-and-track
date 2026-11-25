@@ -3,7 +3,10 @@
 
 GO_PACKAGES = . ./cmd/... ./internal/... ./tools/...
 INTEGRATION_COMPOSE = docker compose --env-file $(if $(wildcard .env),.env,/dev/null) -p docflow-integration -f testing/compose/integration.yaml
-INTEGRATION_DSN = postgres://docflow_integration:docflow_integration@127.0.0.1:55432/docflow_test_outbox?sslmode=disable
+export DOCFLOW_TEST_POSTGRES_PORT ?= 55432
+DOCFLOW_TEST_BACKUP_POSTGRES_PORT ?= 55433
+INTEGRATION_COVER_PACKAGES = ./internal/...
+INTEGRATION_DSN = postgres://docflow_integration:docflow_integration@127.0.0.1:$(or $(strip $(DOCFLOW_TEST_POSTGRES_PORT)),55432)/docflow_test_outbox?sslmode=disable
 PERFORMANCE_DIR = build/performance
 PERFORMANCE_DOCUMENTS ?= 10000
 PERFORMANCE_PAGE_SIZE ?= 50
@@ -36,17 +39,26 @@ _check-integration-env:
 integration-test: _check-integration-env
 	@set -eu; \
 		pg_tools=$$(mktemp -d); \
-		cleanup() { rm -f "$$pg_tools/pg_dump" "$$pg_tools/pg_restore"; rmdir "$$pg_tools"; $(INTEGRATION_COMPOSE) down -v --remove-orphans; }; \
+		stack_started=0; \
+		cleanup() { rm -f "$$pg_tools/integration-go-coverage.out" "$$pg_tools/integration-go-coverage.out.provenance" "$$pg_tools/pg_dump" "$$pg_tools/pg_restore"; rmdir "$$pg_tools"; if [ "$$stack_started" = 1 ]; then $(INTEGRATION_COMPOSE) down -v --remove-orphans; fi; }; \
 		trap cleanup EXIT INT TERM; \
+		evidence=build/release-evidence; \
+		mkdir -p "$$evidence"; \
+		rm -f "$$evidence/integration-go-coverage.out" "$$evidence/integration-go-coverage.out.provenance" "$$evidence/integration-combined-coverage.out" "$$evidence/integration-combined-coverage.out.provenance"; \
+		run_id=$$(basename "$$pg_tools"); \
+		source=$$(DOCFLOW_LOCAL_BUILD=1 GOCACHE=$(GOCACHE) go run ./tools/buildmeta identity); \
+		stack_started=1; \
 		$(INTEGRATION_COMPOSE) up -d --build --wait; \
 		pg_container=$$($(INTEGRATION_COMPOSE) ps -q postgres); \
 		test -n "$$pg_container"; \
 		ln -s "$(CURDIR)/testing/scripts/integration-pg-tool.sh" "$$pg_tools/pg_dump"; \
 		ln -s "$(CURDIR)/testing/scripts/integration-pg-tool.sh" "$$pg_tools/pg_restore"; \
-		mkdir -p build/release-evidence; \
-		PATH="$$pg_tools:$$PATH" DOCFLOW_INTEGRATION_PG_CONTAINER="$$pg_container" DOCFLOW_INTEGRATION_DSN='$(INTEGRATION_DSN)' GOCACHE=$(GOCACHE) go test ./internal/... -run Integration -count=1 -p=1 -coverprofile=build/release-evidence/integration-go-coverage.out; \
-		GOCACHE=$(GOCACHE) bash testing/scripts/backup-integration.sh; \
-		python3 tools/merge-go-coverage.py build/release-evidence/integration-combined-coverage.out build/release-evidence/integration-go-coverage.out build/release-evidence/backup-integration/server-coverage.out
+		PATH="$$pg_tools:$$PATH" DOCFLOW_INTEGRATION_PG_CONTAINER="$$pg_container" DOCFLOW_INTEGRATION_DSN='$(INTEGRATION_DSN)' GOCACHE=$(GOCACHE) go test ./internal/... -run Integration -count=1 -p=1 -covermode=set -coverpkg=$(INTEGRATION_COVER_PACKAGES) -coverprofile="$$pg_tools/integration-go-coverage.out"; \
+		test "$$source" = "$$(DOCFLOW_LOCAL_BUILD=1 GOCACHE=$(GOCACHE) go run ./tools/buildmeta identity)"; \
+		python3 tools/merge-go-coverage.py stamp "$$run_id" "$$source" "$$pg_tools/integration-go-coverage.out"; \
+		mv "$$pg_tools/integration-go-coverage.out" "$$pg_tools/integration-go-coverage.out.provenance" "$$evidence/"; \
+		DOCFLOW_INTEGRATION_RUN_ID="$$run_id" DOCFLOW_TEST_POSTGRES_PORT='$(DOCFLOW_TEST_BACKUP_POSTGRES_PORT)' GOCACHE=$(GOCACHE) bash testing/scripts/backup-integration.sh; \
+		python3 tools/merge-go-coverage.py merge "$$run_id" "$$source" build/release-evidence/integration-combined-coverage.out build/release-evidence/integration-go-coverage.out build/release-evidence/backup-integration/server-coverage.out
 
 # Generates a local baseline only. It intentionally has no pass/fail latency
 # threshold because Docker and developer hardware are not stable benchmark hosts.

@@ -23,14 +23,14 @@ func TestStatisticsAdapterPreservesReportFiltersAndTimeout(t *testing.T) {
 	want := &models.DocumentStatisticsReport{Total: 7}
 	service := NewStatisticsService(statisticsClientStub{report: func(ctx context.Context, start, end, group, kind, nomenclature, user string) (*models.DocumentStatisticsReport, error) {
 		requestContext = ctx
-		require.Equal(t, []string{"2026-01-01", "2026-09-13", "user", "incoming_letter", "nomenclature", "user"}, []string{start, end, group, kind, nomenclature, user})
+		require.Equal(t, []string{"2026-01-01", "2026-09-13", "user", "incoming_letter", "nomenclature-1", "registrar-2"}, []string{start, end, group, kind, nomenclature, user})
 		deadline, ok := ctx.Deadline()
 		require.True(t, ok)
 		require.WithinDuration(t, time.Now().Add(2*time.Minute), deadline, time.Second)
 		require.NoError(t, ctx.Err())
 		return want, nil
 	}})
-	result, err := service.GetDocumentReport("2026-01-01", "2026-09-13", "user", "incoming_letter", "nomenclature", "user")
+	result, err := service.GetDocumentReport("2026-01-01", "2026-09-13", "user", "incoming_letter", "nomenclature-1", "registrar-2")
 	require.NoError(t, err)
 	require.Same(t, want, result)
 	require.ErrorIs(t, requestContext.Err(), context.Canceled)

@@ -1,6 +1,7 @@
 package integrationdb_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -18,17 +19,32 @@ func TestEmbeddedMigrationsLifecycleIntegration(t *testing.T) {
 	if !status.UpToDate || !status.Compatible || status.AvailableCount == 0 || status.LatestAvailableVersion == 0 {
 		t.Fatalf("unexpected migrated status: %+v", status)
 	}
-	for step := 0; step < status.AvailableCount; step++ {
+	latest := status.LatestAvailableVersion
+	steps := status.AvailableCount
+	for step := 0; step < steps; step++ {
 		if err := db.RollbackMigration(database.DefaultMigrationsPath); err != nil {
 			t.Fatalf("rollback embedded migration step %d: %v", step, err)
 		}
+		previousVersion := status.CurrentVersion
+		status, err = db.GetMigrationStatus(database.DefaultMigrationsPath)
+		if err != nil || status == nil || status.Dirty || status.UpToDate || status.CurrentVersion >= previousVersion {
+			t.Fatalf("unexpected status after rollback step %d: status=%+v err=%v", step, status, err)
+		}
+	}
+	initialized, err := db.IsApplicationSchemaInitialized(context.Background())
+	if err != nil || initialized || status.CurrentVersion != 0 {
+		t.Fatalf("expected empty application schema after rollback: initialized=%t status=%+v err=%v", initialized, status, err)
 	}
 	if err := db.RunMigrations(database.DefaultMigrationsPath); err != nil {
 		t.Fatalf("reapply embedded migrations: %v", err)
 	}
 	status, err = db.GetMigrationStatus(database.DefaultMigrationsPath)
-	if err != nil || !status.UpToDate || !status.Compatible {
+	if err != nil || !status.UpToDate || !status.Compatible || status.Dirty || status.CurrentVersion != latest {
 		t.Fatalf("migration status after reapply: status=%+v err=%v", status, err)
+	}
+	initialized, err = db.IsApplicationSchemaInitialized(context.Background())
+	if err != nil || !initialized {
+		t.Fatalf("expected initialized application schema after reapply: initialized=%t err=%v", initialized, err)
 	}
 }
 

@@ -56,7 +56,7 @@ func (api *managementAPI) listNomenclature(w http.ResponseWriter, r *http.Reques
 }
 
 func (api *managementAPI) listActiveNomenclature(w http.ResponseWriter, r *http.Request) {
-	items, err := api.nomenclature.GetActiveByKind(strings.TrimSpace(r.URL.Query().Get("kindCode")), time.Now().Year())
+	items, err := api.nomenclature.GetActiveByKind(strings.TrimSpace(r.URL.Query().Get("kindCode")), time.Now().In(models.OrganizationLocation()).Year())
 	if err != nil {
 		writeUserError(w, err)
 		return

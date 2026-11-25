@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -78,7 +79,7 @@ func TestNomenclatureReadAPIRequiresSession(t *testing.T) {
 	api.Handler().ServeHTTP(activeResponse, active)
 	require.Equal(t, http.StatusOK, activeResponse.Code, activeResponse.Body.String())
 	assert.Equal(t, "active", store.method)
-	assert.Equal(t, time.Now().Year(), store.year)
+	assert.Equal(t, time.Now().In(models.OrganizationLocation()).Year(), store.year)
 }
 
 func TestNomenclatureMutationAPIRequiresAdminAndPersistsAudit(t *testing.T) {
@@ -138,4 +139,24 @@ func TestNomenclatureMutationAPIRejectsNonAdmin(t *testing.T) {
 			assert.Empty(t, store.method)
 		})
 	}
+}
+
+func TestActiveNomenclatureUsesOrganizationNewYear(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		api, _, token := authenticatedUserAPI(t, nil)
+		store := &fakeNomenclatureManagementStore{}
+		api.nomenclature = store
+		newYear := time.Date(2001, 1, 1, 0, 0, 0, 0, models.OrganizationLocation())
+		time.Sleep(time.Until(newYear) - time.Second)
+		handler := api.Handler()
+		for _, year := range []int{2000, 2001} {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/nomenclature/active?kindCode=incoming_letter", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, req)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			require.Equal(t, year, store.year)
+			time.Sleep(time.Second)
+		}
+	})
 }

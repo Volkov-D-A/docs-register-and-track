@@ -286,5 +286,11 @@ func HealthCheck(ctx context.Context, cfg *config.Config) error {
 		return fmt.Errorf("database schema is not ready")
 	}
 
+	if cfg.Backup.Directory != "" {
+		if err := backup.CheckDumpVersion(ctx, db.SQLDB()); err != nil {
+			return fmt.Errorf("check PostgreSQL backup tools: %w", err)
+		}
+	}
+
 	return nil
 }

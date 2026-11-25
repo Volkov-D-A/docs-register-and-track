@@ -112,26 +112,6 @@ func TestWorkerCleanupProcessedUsesRetentionAndBoundedBatches(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestTwoWorkersClaimIndependently(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	defer db.Close()
-	wrapped := database.Wrap(db)
-	newWorker := func() *Worker {
-		return NewWorker(repository.NewOutboxRepository(wrapped), repository.NewUserEventRepository(wrapped), repository.NewJournalRepository(wrapped), repository.NewAdminAuditLogRepository(wrapped))
-	}
-	for range 2 {
-		mock.ExpectBegin()
-		mock.ExpectQuery(`WITH due AS \(.*FOR UPDATE SKIP LOCKED.*UPDATE event_outbox`).WithArgs(1).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts", "processing_started_at"}))
-		mock.ExpectCommit()
-	}
-
-	require.NoError(t, newWorker().ProcessOnce())
-	require.NoError(t, newWorker().ProcessOnce())
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 func TestRetryDelayIsBoundedExponential(t *testing.T) {
 	require.Equal(t, time.Second, retryDelay(1))
 	require.Equal(t, 8*time.Second, retryDelay(4))

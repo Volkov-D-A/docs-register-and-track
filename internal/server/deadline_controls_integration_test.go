@@ -11,6 +11,7 @@ import (
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/outbox"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/repository"
 	serverservices "github.com/Volkov-D-A/docs-register-and-track/internal/server/services"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
@@ -266,6 +267,24 @@ func TestDeadlineSeriesStopsForUnavailableCoExecutorIntegration(t *testing.T) {
 	require.Equal(t, 1, series.CurrentIteration)
 	_, err = f.service(1).ResumeSeries(ctx, series.ID, models.DeadlineSeriesActionRequest{Version: series.Version, ExpectedNextDueDate: "2026-10-11"})
 	require.Error(t, err)
+
+	db := database.Wrap(f.db)
+	events := repository.NewUserEventRepository(db)
+	worker := outbox.NewWorker(repository.NewOutboxRepository(db), events, repository.NewJournalRepository(db), repository.NewAdminAuditLogRepository(db))
+	require.NoError(t, worker.ProcessOnce())
+	page, err := events.GetList(f.users[0], models.UserEventFilter{})
+	require.NoError(t, err)
+	var stopped []models.UserEvent
+	for _, event := range page.Items {
+		if event.EventType == "deadline_series_stopped" {
+			stopped = append(stopped, event)
+		}
+	}
+	require.Len(t, stopped, 1)
+	require.Equal(t, f.docs[0], stopped[0].DocumentID)
+	require.Equal(t, "incoming_letter", stopped[0].DocumentKind)
+	require.Equal(t, "0", stopped[0].DocumentNumber)
+
 }
 
 func isDeadlineConflict(err error) bool {
@@ -472,4 +491,53 @@ func TestDeadlineSeriesPreviewAndQueueFiltersIntegration(t *testing.T) {
 	queue, err = svc.List(ctx, models.DeadlineControlFilter{ManageOnly: true, SeriesStoppedOnly: true})
 	require.NoError(t, err)
 	require.Zero(t, queue.Total)
+}
+
+func TestDeadlineSeriesCalendarExhaustionCommitsCompletionIntegration(t *testing.T) {
+	f := newDeadlineFixture(t)
+	ctx := context.Background()
+	service := f.service(0)
+	req := models.DeadlineSeriesRequest{
+		Control:    f.request(),
+		Recurrence: models.DeadlineRecurrence{IntervalUnit: "day", IntervalValue: 1, DayRule: "same_day"},
+	}
+	req.Control.DueDate = "9999-12-31"
+	_, err := service.CreateSeries(ctx, req)
+	require.ErrorIs(t, err, models.ErrDeadlineCalendarExhausted)
+
+	req.Control.DueDate = "9999-12-30"
+	series, err := service.CreateSeries(ctx, req)
+	require.NoError(t, err)
+	current, err := f.repo.GetControl(ctx, series.CurrentControlID)
+	require.NoError(t, err)
+	_, err = service.Complete(ctx, current.ID, models.CompleteDeadlineRequest{Version: current.Version})
+	require.NoError(t, err)
+
+	series, err = service.GetSeries(ctx, series.ID)
+	require.NoError(t, err)
+	current, err = f.repo.GetControl(ctx, series.CurrentControlID)
+	require.NoError(t, err)
+	require.Equal(t, "9999-12-31", current.PlannedDueDate)
+	req.Version = series.Version
+	_, err = service.UpdateSeries(ctx, series.ID, req)
+	require.ErrorIs(t, err, models.ErrDeadlineCalendarExhausted)
+
+	_, err = service.Complete(ctx, current.ID, models.CompleteDeadlineRequest{Version: current.Version})
+	require.NoError(t, err)
+	persisted, err := f.repo.GetControl(ctx, current.ID)
+	require.NoError(t, err)
+	require.Equal(t, models.DeadlineCompleted, persisted.Status)
+	require.Equal(t, f.users[0].String(), persisted.CompletedBy)
+	series, err = service.GetSeries(ctx, series.ID)
+	require.NoError(t, err)
+	require.False(t, series.Active)
+	require.Equal(t, models.ErrDeadlineCalendarExhausted.SafeMessage(), series.StopReason)
+	require.Equal(t, 2, series.CurrentIteration)
+	var auditCount int
+	require.NoError(t, f.db.QueryRow(`SELECT count(*) FROM event_outbox
+		WHERE deduplication_key IN ($1, $2)`,
+		fmt.Sprintf("deadline:%s:%d:DEADLINE_CONTROL_COMPLETE:journal", persisted.ID, persisted.Version),
+		fmt.Sprintf("deadline:%s:%d:DEADLINE_SERIES_AUTO_STOP:journal", series.ID, series.Version),
+	).Scan(&auditCount))
+	require.Equal(t, 2, auditCount)
 }

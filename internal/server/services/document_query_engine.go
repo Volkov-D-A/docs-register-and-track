@@ -90,8 +90,8 @@ func (s *DocumentQueryEngine) Search(request dto.DocumentSearchRequest) (*dto.Do
 	if request.Page <= 0 {
 		request.Page = 1
 	}
-	if request.Page > 10000 {
-		return nil, models.NewBadRequest("Слишком большой номер страницы")
+	if err := models.ValidatePageNumber(request.Page); err != nil {
+		return nil, err
 	}
 	if request.PageSize <= 0 {
 		request.PageSize = 20

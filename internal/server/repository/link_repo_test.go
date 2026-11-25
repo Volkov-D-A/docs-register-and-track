@@ -247,7 +247,7 @@ func TestLinkRepository_GetGraph(t *testing.T) {
 	ctx := context.Background()
 	rootID := uuid.New()
 
-	query := `WITH RECURSIVE doc_graph AS \(.*ds\.kind AS source_type.*l\.source_document_id AS source_id.*dt\.kind AS target_type.*l\.target_document_id AS target_id.*source_document_id = \$1 OR target_document_id = \$1.*SELECT DISTINCT.*source_type, source_id, target_type, target_id, link_type.*FROM doc_graph`
+	query := `WITH RECURSIVE reachable\(id\) AS \(.*SELECT \$1::uuid.*UNION.*CROSS JOIN LATERAL.*SELECT l\.id, ds\.kind, l\.source_document_id, dt\.kind, l\.target_document_id, l\.link_type.*FROM reachable`
 
 	rows := sqlmock.NewRows([]string{
 		"id", "source_type", "source_id", "target_type", "target_id",

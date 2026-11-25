@@ -26,6 +26,9 @@ func (s *AdminAuditLogService) GetAll(page, pageSize int) (*dto.AdminAuditLogPag
 		return nil, err
 	}
 
+	if err := models.ValidatePageNumber(page); err != nil {
+		return nil, err
+	}
 	if page < 1 {
 		page = 1
 	}

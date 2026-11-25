@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -248,18 +249,31 @@ func (s *DeadlineControlService) Complete(ctx context.Context, id string, req mo
 				if err != nil {
 					return err
 				}
-				if !eligible {
+				stopReason := "Исполнитель или соисполнитель недоступен для назначения"
+				if eligible {
+					nextDate, nextErr := series.Recurrence.Next(c.PlannedDueDate)
+					switch {
+					case errors.Is(nextErr, models.ErrDeadlineCalendarExhausted):
+						stopReason = models.ErrDeadlineCalendarExhausted.SafeMessage()
+					case nextErr != nil:
+						return nextErr
+					default:
+						stopReason = ""
+						if err = s.advanceSeries(tx, actor, series, nextDate); err != nil {
+							return err
+						}
+					}
+				}
+				if stopReason != "" {
 					previous := *series
 					series.Active = false
-					series.StopReason = "Исполнитель или соисполнитель недоступен для назначения"
+					series.StopReason = stopReason
 					if err = tx.SaveSeries(series, false); err != nil {
 						return err
 					}
 					if err = emitDeadlineSeriesChange(tx, actor, "DEADLINE_SERIES_AUTO_STOP", &previous, series); err != nil {
 						return err
 					}
-				} else if err = s.advanceSeries(tx, actor, series, c); err != nil {
-					return err
 				}
 			}
 		}
@@ -346,6 +360,9 @@ func (s *DeadlineControlService) CreateSeries(ctx context.Context, req models.De
 	if !req.Recurrence.Matches(req.Control.DueDate) {
 		return nil, models.NewBadRequest("первый срок не соответствует календарному правилу")
 	}
+	if _, err := req.Recurrence.Next(req.Control.DueDate); err != nil {
+		return nil, err
+	}
 	c := newDeadlineControl(actor, req.Control)
 	series := &models.DocumentDeadlineSeries{ID: uuid.NewString(), DocumentID: c.DocumentID, CreatedBy: actor.String(), ExecutorID: c.ExecutorID, CoExecutorIDs: append([]string{}, c.CoExecutorIDs...), Subject: c.Subject, Recurrence: req.Recurrence, FirstDueDate: c.DueDate, Active: true, CurrentControlID: c.ID, CurrentIteration: 1}
 	c.SeriesID = series.ID
@@ -422,6 +439,15 @@ func (s *DeadlineControlService) UpdateSeries(ctx context.Context, id string, re
 		if err = requireEligibleDeadlineExecutors(tx, executorIDs(req.Control.ExecutorID, req.Control.CoExecutorIDs)); err != nil {
 			return err
 		}
+		if series.Active {
+			control, err := tx.GetControl(series.CurrentControlID)
+			if err != nil {
+				return err
+			}
+			if _, err := req.Recurrence.Next(control.PlannedDueDate); err != nil {
+				return err
+			}
+		}
 		before := *series
 		series.ExecutorID = req.Control.ExecutorID
 		series.CoExecutorIDs = append([]string{}, req.Control.CoExecutorIDs...)
@@ -494,7 +520,7 @@ func (s *DeadlineControlService) changeSeriesActivity(ctx context.Context, id st
 				return models.NewConflict("подтвердите рассчитанный срок после перечитывания серии")
 			}
 			if c.Status != models.DeadlineActive {
-				if err = s.advanceSeries(tx, actor, series, c); err != nil {
+				if err = s.advanceSeries(tx, actor, series, expected); err != nil {
 					return err
 				}
 			} else {
@@ -510,21 +536,17 @@ func (s *DeadlineControlService) changeSeriesActivity(ctx context.Context, id st
 	})
 	return result, err
 }
-func (s *DeadlineControlService) advanceSeries(tx ports.DeadlineTransaction, actor uuid.UUID, series *models.DocumentDeadlineSeries, previous *models.DocumentDeadlineControl) error {
-	nextDate, err := series.Recurrence.Next(previous.PlannedDueDate)
-	if err != nil {
-		return err
-	}
+func (s *DeadlineControlService) advanceSeries(tx ports.DeadlineTransaction, actor uuid.UUID, series *models.DocumentDeadlineSeries, nextDate string) error {
 	c := newDeadlineControl(actor, models.DeadlineControlRequest{DocumentID: series.DocumentID, ExecutorID: series.ExecutorID, CoExecutorIDs: series.CoExecutorIDs, Subject: series.Subject, DueDate: nextDate})
 	c.SeriesID = series.ID
 	c.Iteration = series.CurrentIteration + 1
 	c.PlannedDueDate = nextDate
-	if err = tx.SaveControl(c, true); err != nil {
+	if err := tx.SaveControl(c, true); err != nil {
 		return err
 	}
 	series.CurrentControlID = c.ID
 	series.CurrentIteration = c.Iteration
-	if err = tx.SaveSeries(series, false); err != nil {
+	if err := tx.SaveSeries(series, false); err != nil {
 		return err
 	}
 	return emitDeadlineChange(tx, actor, "DEADLINE_CONTROL_CREATE", nil, c, "")
@@ -593,8 +615,12 @@ func emitDeadlineSeriesChange(tx ports.DeadlineTransaction, actor uuid.UUID, act
 		if err != nil {
 			return err
 		}
+		control, err := tx.GetControl(after.CurrentControlID)
+		if err != nil {
+			return err
+		}
 		for _, id := range recipients {
-			event, err := effects.NewUserEventOutboxEvent(fmt.Sprintf("deadline-series:%s:%d:user:%s", after.ID, after.Version, id), models.CreateUserEventRequest{RecipientUserID: id, DocumentID: uuid.MustParse(after.DocumentID), EntityType: "deadline_series", EventType: "deadline_series_stopped", Title: "Регулярный контроль остановлен", Message: after.StopReason})
+			event, err := effects.NewUserEventOutboxEvent(fmt.Sprintf("deadline-series:%s:%d:user:%s", after.ID, after.Version, id), models.CreateUserEventRequest{RecipientUserID: id, DocumentID: uuid.MustParse(after.DocumentID), DocumentKind: control.DocumentKind, DocumentNumber: control.DocumentNumber, EntityType: "deadline_series", EventType: "deadline_series_stopped", Title: "Регулярный контроль остановлен", Message: after.StopReason})
 			if err != nil {
 				return err
 			}

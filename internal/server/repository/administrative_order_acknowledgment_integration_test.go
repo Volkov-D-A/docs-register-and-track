@@ -2,6 +2,7 @@ package repository
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -61,4 +62,48 @@ func TestAdministrativeOrderAcknowledgmentRepeatedMarkerIntegration(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, people, page.Items[0].AcknowledgmentPeople)
+
+	// Hold the document row so an update starts before the later duplicate is marked.
+	unmarkedID, markedID := uuid.New(), uuid.New()
+	execSQL(t, sqlDB, `INSERT INTO administrative_order_acknowledgment_people (id, document_id, full_name, position)
+		VALUES ($1, $2, 'Duplicate', 2), ($3, $2, 'Duplicate', 3)`, unmarkedID, documentID, markedID)
+	gate, err := sqlDB.Begin()
+	require.NoError(t, err)
+	defer gate.Rollback()
+	var lockedID uuid.UUID
+	require.NoError(t, gate.QueryRow(`SELECT id FROM documents WHERE id = $1 FOR UPDATE`, documentID).Scan(&lockedID))
+	update := models.UpdateAdministrativeOrderDocRequest{
+		ID: documentID, ActorID: firstMarker, IdempotencyKey: uuid.New(), CommandHash: "concurrent-edit",
+		OrderDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Title: "Edited order", IsActive: true,
+		AcknowledgmentFullNames: []string{"Person", "Duplicate"},
+	}
+	edited := make(chan error, 1)
+	go func() {
+		_, err := repo.UpdateWithOutbox(update, nil)
+		edited <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := sqlDB.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+			AND wait_event_type = 'Lock' AND query LIKE '%UPDATE documents SET%')`).Scan(&waiting)
+		return err == nil && waiting
+	}, 3*time.Second, 10*time.Millisecond)
+
+	markEvent := models.OutboxEvent{EventType: models.OutboxEventJournal, DeduplicationKey: "acknowledge:" + markedID.String(), Payload: `{"marker":"second"}`}
+	marked, err := repo.MarkAcknowledgmentPersonWithOutbox(markedID, secondMarker, []models.OutboxEvent{markEvent})
+	require.NoError(t, err)
+	require.NotNil(t, marked)
+	require.NotNil(t, marked.AcknowledgedAt)
+	require.NoError(t, gate.Commit())
+	require.NoError(t, <-edited)
+
+	people, err = repo.GetAcknowledgmentPeople(documentID)
+	require.NoError(t, err)
+	require.Len(t, people, 2)
+	require.Equal(t, personID, people[0].ID)
+	require.Equal(t, markedID, people[1].ID)
+	require.Equal(t, marked.AcknowledgedAt, people[1].AcknowledgedAt)
+	require.Equal(t, &secondMarker, people[1].AcknowledgedBy)
+	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM event_outbox WHERE deduplication_key = $1`, []any{markEvent.DeduplicationKey}, 1)
+
 }

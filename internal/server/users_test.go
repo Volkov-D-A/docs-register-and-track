@@ -54,6 +54,7 @@ type fakeUserManagementStore struct {
 	updated       models.UpdateUserRequest
 	resetID       uuid.UUID
 	resetPassword string
+	resetErr      error
 	effects       []models.OutboxEvent
 }
 
@@ -79,7 +80,7 @@ func (s *fakeUserManagementStore) UpdateWithOutbox(req models.UpdateUserRequest,
 }
 func (s *fakeUserManagementStore) ResetPasswordWithOutbox(id uuid.UUID, password string, effects []models.OutboxEvent) error {
 	s.resetID, s.resetPassword, s.effects = id, password, effects
-	return nil
+	return s.resetErr
 }
 func (s *fakeUserManagementStore) UpdateProfileWithOutbox(id uuid.UUID, req models.UpdateProfileRequest, effects []models.OutboxEvent) error {
 	for i := range s.users {
@@ -219,6 +220,17 @@ func TestUserAPIResetReturnsPasswordOnlyInSuccessfulResponse(t *testing.T) {
 	require.Len(t, store.effects, 1)
 	assert.NotContains(t, store.effects[0].Payload, store.resetPassword)
 	assert.Contains(t, response.Body.String(), store.resetPassword)
+
+	store.resetErr = models.NewInternal("password reset failed", nil)
+	failed := httptest.NewRecorder()
+	retry := httptest.NewRequest(http.MethodPost, req.URL.Path, nil)
+	retry.Header.Set("Authorization", "Bearer "+token)
+	api.Handler().ServeHTTP(failed, retry)
+	require.Equal(t, http.StatusInternalServerError, failed.Code)
+	require.NotEmpty(t, store.resetPassword)
+	assert.NotContains(t, failed.Body.String(), store.resetPassword)
+	assert.NotContains(t, failed.Body.String(), "temporaryPassword")
+
 }
 
 func TestUserWritesNormalizeNameAndRejectMissingPatronymic(t *testing.T) {

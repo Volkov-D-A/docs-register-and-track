@@ -4,6 +4,7 @@ import { useAuthStore } from '../../src/store/useAuthStore';
 import { useDraftLinkStore } from '../../src/store/useDraftLinkStore';
 import { useRegisterDocumentStore } from '../../src/store/useRegisterDocumentStore';
 import { cachedSummary, loadAccessSummary, resetCurrentAccessSummaryCache } from '../../src/store/accessSummaryCache';
+import { getAppErrorCode } from '../../src/utils/appError';
 import { useSessionEvents } from '../../src/hooks/useSessionEvents';
 import { serverclient, dto } from '../../wailsjs/go/models';
 
@@ -146,10 +147,19 @@ describe('session invalidation', () => {
     });
 
     test('wrong password keeps the current session', async () => {
-        api.ChangePassword.mockRejectedValue(new Error('wrong password'));
-        await expect(useAuthStore.getState().changePassword('old', 'new')).rejects.toThrow();
-        expect(useAuthStore.getState().isAuthenticated).toBe(true);
-        expect(useAuthStore.getState().isLoading).toBe(false);
+        const requestId = '435a3c95-0024-4907-b2df-de1b5b5c31bc';
+        const rejection = JSON.stringify({
+            code: 'VALIDATION_ERROR', status: 400, message: 'неверный текущий пароль', requestId,
+        });
+        api.ChangePassword.mockRejectedValue(rejection);
+        const thrown = await useAuthStore.getState().changePassword('old', 'new').catch((error: unknown) => error);
+        expect(thrown).toBe(rejection);
+        expect(getAppErrorCode(thrown)).toBe('VALIDATION_ERROR');
+        expect(api.GetSessionState).toHaveBeenCalledOnce();
+        expect(useAuthStore.getState()).toMatchObject({
+            user, isAuthenticated: true, sessionRevision: 1, isLoading: false,
+            error: `неверный текущий пароль. Исправьте данные и повторите действие. Код обращения: ${requestId}.`,
+        });
     });
 
     test('old profile result cannot change the new session user', async () => {

@@ -25,8 +25,16 @@ func (r *ReferenceRepository) execWithOutbox(query string, args []interface{}, e
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(query, args...); err != nil {
+	result, err := tx.Exec(query, args...)
+	if err != nil {
 		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read reference mutation result: %w", err)
+	}
+	if affected == 0 {
+		return models.NewNotFound("запись справочника не найдена")
 	}
 	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
 		return err

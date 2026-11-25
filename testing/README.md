@@ -19,7 +19,11 @@ make storage-smoke-test
 `make integration-test` сначала запускает пакетные Go-тесты с именем `Integration`
 на PostgreSQL с совместимыми pg_dump/pg_restore, затем проверяет backup/restore через инструментированный
 сервер и Samba. Профили этих интеграционных сценариев и их объединение сохраняются
-в `build/release-evidence/`; обычные unit-тесты в этот профиль не входят.
+в `build/release-evidence/`. Пакетные сценарии измеряют код `./internal/...`,
+включая вызовы из HTTP-обработчиков в сервисы и репозитории. Обычные unit-тесты
+в профиль не входят. Порт основного стека задаёт `DOCFLOW_TEST_POSTGRES_PORT`
+(55432 по умолчанию), порт стека резервирования — `DOCFLOW_TEST_BACKUP_POSTGRES_PORT`
+(55433 по умолчанию).
 Для ручной работы с первым
 стеком доступны `make integration-db-up` и `make integration-db-down`.
 

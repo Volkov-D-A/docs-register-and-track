@@ -1,14 +1,31 @@
 #!/usr/bin/env python3
 """Merge Go statement coverage profiles produced with mode=set."""
 
+import hashlib
+import json
 import sys
 from pathlib import Path
 
 
-def merge(paths: list[Path]) -> list[str]:
+def metadata_path(profile: Path) -> Path:
+    return profile.with_name(profile.name + ".provenance")
+
+
+def metadata(run_id: str, identity: str, content: bytes) -> dict[str, str]:
+    return {"run": run_id, "source": identity, "sha256": hashlib.sha256(content).hexdigest()}
+
+
+def stamp(run_id: str, identity: str, profile: Path) -> None:
+    metadata_path(profile).write_text(json.dumps(metadata(run_id, identity, profile.read_bytes())) + "\n")
+
+
+def merge(paths: list[Path], run_id: str, identity: str) -> list[str]:
     blocks: dict[str, tuple[int, int]] = {}
     for path in paths:
-        lines = path.read_text().splitlines()
+        content = path.read_bytes()
+        if json.loads(metadata_path(path).read_text()) != metadata(run_id, identity, content):
+            raise ValueError(f"{path}: coverage does not match the current run and source snapshot")
+        lines = content.decode().splitlines()
         if not lines or lines[0] != "mode: set":
             raise ValueError(f"{path}: expected mode: set coverage profile")
         for line in lines[1:]:
@@ -22,7 +39,18 @@ def merge(paths: list[Path]) -> list[str]:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4:
-        raise SystemExit("usage: merge-go-coverage.py OUTPUT INPUT INPUT...")
-    output = Path(sys.argv[1])
-    output.write_text("\n".join(merge([Path(value) for value in sys.argv[2:]])) + "\n")
+    args = sys.argv[1:]
+    try:
+        if len(args) == 4 and args[0] == "stamp":
+            _, run_id, identity, profile = args
+            stamp(run_id, identity, Path(profile))
+        elif len(args) >= 6 and args[0] == "merge":
+            _, run_id, identity, output, *profiles = args
+            output_path = Path(output)
+            lines = merge([Path(profile) for profile in profiles], run_id, identity)
+            output_path.write_text("\n".join(lines) + "\n")
+            stamp(run_id, identity, output_path)
+        else:
+            raise SystemExit("usage: merge-go-coverage.py stamp RUN SOURCE INPUT | merge RUN SOURCE OUTPUT INPUT INPUT...")
+    except (OSError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc

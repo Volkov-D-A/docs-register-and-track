@@ -9,6 +9,7 @@ services:
       context: .
       dockerfile: build/server/Dockerfile
       args:
+        POSTGRES_VERSION: ${POSTGRES_VERSION}
         VERSION: ${DOCFLOW_SMOKE_VERSION:?Set smoke version}
         BUILD_IDENTITY: ${DOCFLOW_SMOKE_BUILD_IDENTITY:?Set smoke build identity}
         LOCAL_BUILD: "1"

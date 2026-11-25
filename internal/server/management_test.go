@@ -21,7 +21,16 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/security"
 )
 
+type migrationTrace []string
+
+func (trace *migrationTrace) record(step string) {
+	if trace != nil {
+		*trace = append(*trace, step)
+	}
+}
+
 type fakeManagementMigrations struct {
+	trace         *migrationTrace
 	status        dto.MigrationStatus
 	statusErr     error
 	applyErr      error
@@ -31,6 +40,7 @@ type fakeManagementMigrations struct {
 }
 
 func (m *fakeManagementMigrations) RunMigrations(string) error {
+	m.trace.record("apply")
 	m.applyCalls++
 	return m.applyErr
 }
@@ -38,11 +48,13 @@ func (m *fakeManagementMigrations) GetMigrationStatus(string) (*dto.MigrationSta
 	return &m.status, m.statusErr
 }
 func (m *fakeManagementMigrations) RollbackMigration(string) error {
+	m.trace.record("rollback")
 	m.rollbackCalls++
 	return m.rollbackErr
 }
 
 type fakeManagementLifecycle struct {
+	trace        *migrationTrace
 	prepareCalls int
 	complete     []bool
 	readyErr     error
@@ -50,10 +62,16 @@ type fakeManagementLifecycle struct {
 
 func (l *fakeManagementLifecycle) CheckReady() error { return l.readyErr }
 func (l *fakeManagementLifecycle) PrepareRollback() error {
+	l.trace.record("prepare")
 	l.prepareCalls++
 	return nil
 }
 func (l *fakeManagementLifecycle) CompleteRollback(success bool) {
+	if success {
+		l.trace.record("maintenance")
+	} else {
+		l.trace.record("reconcile")
+	}
 	l.complete = append(l.complete, success)
 }
 
@@ -202,8 +220,22 @@ func TestRequestLoggingRecordsLowCardinalityHTTPMetrics(t *testing.T) {
 	assert.Zero(t, gauges["http.in_flight"])
 }
 
+func traceMigration(api *managementAPI, migrations *fakeManagementMigrations, lifecycle *fakeManagementLifecycle, leaseAvailable bool) *migrationTrace {
+	trace := &migrationTrace{}
+	migrations.trace, lifecycle.trace = trace, trace
+	api.acquireLease = func(context.Context) (func(), bool, error) {
+		trace.record("acquire")
+		if !leaseAvailable {
+			return nil, false, nil
+		}
+		return func() { trace.record("release") }, true, nil
+	}
+	return trace
+}
+
 func TestManagementAPIApplyAuthenticatesAdminAndReconcilesWorker(t *testing.T) {
 	api, migrations, lifecycle, audit := testManagementAPI(t)
+	trace := traceMigration(api, migrations, lifecycle, true)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/migrations/apply", nil)
 	req.SetBasicAuth("admin", "Passw0rd!")
 	res := httptest.NewRecorder()
@@ -215,6 +247,7 @@ func TestManagementAPIApplyAuthenticatesAdminAndReconcilesWorker(t *testing.T) {
 	assert.Equal(t, 1, lifecycle.prepareCalls)
 	assert.Equal(t, []bool{false}, lifecycle.complete)
 	assert.Equal(t, []string{"MIGRATION_RUN"}, audit.actions)
+	assert.Equal(t, migrationTrace{"prepare", "acquire", "apply", "release", "reconcile"}, *trace)
 }
 
 func TestManagementAPIApplyRejectsInvalidCredentials(t *testing.T) {
@@ -295,6 +328,7 @@ func TestManagementAPIReadinessReportsMaintenance(t *testing.T) {
 
 func TestManagementAPIRollbackKeepsWorkerInMaintenance(t *testing.T) {
 	api, migrations, lifecycle, audit := testManagementAPI(t)
+	trace := traceMigration(api, migrations, lifecycle, true)
 	body := strings.NewReader(`{"backupCompleted":true,"backupReference":"backup-42","acknowledgedDataLoss":true,"confirmation":"ОТКАТ МИГРАЦИИ"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/migrations/rollback", body)
 	req.SetBasicAuth("admin", "Passw0rd!")
@@ -306,6 +340,39 @@ func TestManagementAPIRollbackKeepsWorkerInMaintenance(t *testing.T) {
 	assert.Equal(t, 1, migrations.rollbackCalls)
 	assert.Equal(t, []bool{true}, lifecycle.complete)
 	assert.Equal(t, []string{"MIGRATION_ROLLBACK_REQUESTED", "MIGRATION_ROLLBACK"}, audit.actions)
+	assert.Equal(t, migrationTrace{"prepare", "acquire", "rollback", "release", "maintenance"}, *trace)
+}
+
+func TestManagementAPIMigrationFailuresReconcileWorker(t *testing.T) {
+	for _, operation := range []string{"apply", "rollback"} {
+		for _, leaseAvailable := range []bool{true, false} {
+			name := operation + "/migration error"
+			if !leaseAvailable {
+				name = operation + "/lease unavailable"
+			}
+			t.Run(name, func(t *testing.T) {
+				api, migrations, lifecycle, _ := testManagementAPI(t)
+				trace := traceMigration(api, migrations, lifecycle, leaseAvailable)
+				migrations.applyErr = errors.New("apply failed")
+				migrations.rollbackErr = errors.New("rollback failed")
+				body := strings.NewReader(`{"backupCompleted":true,"backupReference":"backup-42","acknowledgedDataLoss":true,"confirmation":"ОТКАТ МИГРАЦИИ"}`)
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/migrations/"+operation, body)
+				req.SetBasicAuth("admin", "Passw0rd!")
+				res := httptest.NewRecorder()
+
+				api.Handler().ServeHTTP(res, req)
+
+				require.Equal(t, http.StatusConflict, res.Code, res.Body.String())
+				if leaseAvailable {
+					assert.Equal(t, migrationTrace{"prepare", "acquire", operation, "release", "reconcile"}, *trace)
+					assert.Contains(t, res.Body.String(), "migration_"+operation+"_failed")
+				} else {
+					assert.Equal(t, migrationTrace{"prepare", "acquire", "reconcile"}, *trace)
+					assert.Contains(t, res.Body.String(), "migration_lock_busy")
+				}
+			})
+		}
+	}
 }
 
 func TestRemoteHostIgnoresEphemeralPort(t *testing.T) {

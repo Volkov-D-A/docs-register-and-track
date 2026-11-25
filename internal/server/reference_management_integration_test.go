@@ -101,6 +101,19 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 	requestNoContent(http.MethodPatch, "/api/v1/references/resolution-executors/"+executorID, `{"name":"Chief Executor"}`)
 	requestNoContent(http.MethodDelete, "/api/v1/references/resolution-executors/"+executorID, "")
 
+	for _, path := range []string{
+		"/api/v1/references/organizations/" + targetID,
+		"/api/v1/references/resolution-executors/" + executorID,
+	} {
+		for _, method := range []string{http.MethodPatch, http.MethodDelete} {
+			request := httptest.NewRequest(method, path, strings.NewReader(`{"name":"Missing entry"}`))
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			api.Handler().ServeHTTP(response, request)
+			require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+		}
+	}
+
 	var organizations, executors, effects int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM organizations`).Scan(&organizations))
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM resolution_executors`).Scan(&executors))

@@ -393,9 +393,6 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 			},
 		}
 
-		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1`).
-			WithArgs(docID).
-			WillReturnRows(administrativeOrderAcknowledgmentPeopleRows(docID, now))
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
 		mock.ExpectExec(`UPDATE documents SET`).
@@ -412,15 +409,15 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 				req.ID,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectExec(`DELETE FROM administrative_order_acknowledgment_people WHERE document_id = \$1`).
+		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1.*FOR UPDATE OF p`).
 			WithArgs(docID).
-			WillReturnResult(sqlmock.NewResult(0, 2))
+			WillReturnRows(administrativeOrderAcknowledgmentPeopleRows(docID, now))
+		mock.ExpectExec(`UPDATE administrative_order_acknowledgment_people SET full_name`).
+			WithArgs("Иванов И.И.", 1, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`INSERT INTO administrative_order_acknowledgment_people`).
-			WithArgs(docID, "Иванов И.И.", sqlmock.AnyArg(), sqlmock.AnyArg(), 1).
-			WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectExec(`INSERT INTO administrative_order_acknowledgment_people`).
-			WithArgs(docID, "Сидоров С.С.", nil, nil, 2).
-			WillReturnResult(sqlmock.NewResult(2, 1))
+			WithArgs(docID, "Сидоров С.С.", 2).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`DELETE FROM administrative_order_acknowledgment_people WHERE id = ANY`).
+			WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDocumentCommandCompletion(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash, docID)
 		mock.ExpectCommit()
 		mock.ExpectQuery(`SELECT(.*)d\.registration_number(.*)WHERE d.id = \$1 AND d.kind = \$2`).
@@ -455,9 +452,6 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 			AcknowledgmentFullNames: []string{"Петров П.П."},
 		}
 
-		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1`).
-			WithArgs(docID).
-			WillReturnRows(administrativeOrderAcknowledgmentPeopleRows(docID, now))
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
 		mock.ExpectExec(`UPDATE documents SET`).
@@ -474,6 +468,9 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 				req.ID,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1.*FOR UPDATE OF p`).
+			WithArgs(docID).
+			WillReturnRows(administrativeOrderAcknowledgmentPeopleRows(docID, now))
 		mock.ExpectRollback()
 
 		doc, err := repo.UpdateWithOutbox(req, nil)
@@ -489,25 +486,6 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 }
 
 func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
-	t.Run("existing people load error", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		require.NoError(t, err)
-		defer db.Close()
-
-		repo := NewAdministrativeOrderRepository(database.Wrap(db))
-		docID := uuid.New()
-		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1`).
-			WithArgs(docID).
-			WillReturnError(sql.ErrConnDone)
-
-		doc, err := repo.UpdateWithOutbox(models.UpdateAdministrativeOrderDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(), ID: docID}, nil)
-
-		require.Error(t, err)
-		assert.Nil(t, doc)
-		assert.Contains(t, err.Error(), "failed to get administrative order acknowledgment people")
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
 	t.Run("begin transaction error", func(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
@@ -515,12 +493,6 @@ func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
 
 		repo := NewAdministrativeOrderRepository(database.Wrap(db))
 		docID := uuid.New()
-		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1`).
-			WithArgs(docID).
-			WillReturnRows(sqlmock.NewRows([]string{
-				"id", "document_id", "full_name", "acknowledged_at", "acknowledged_by",
-				"acknowledged_by_name",
-			}))
 		mock.ExpectBegin().WillReturnError(sql.ErrConnDone)
 
 		doc, err := repo.UpdateWithOutbox(models.UpdateAdministrativeOrderDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(), ID: docID}, nil)
@@ -544,12 +516,6 @@ func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
 			IsActive:  true,
 		}
 
-		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1`).
-			WithArgs(req.ID).
-			WillReturnRows(sqlmock.NewRows([]string{
-				"id", "document_id", "full_name", "acknowledged_at", "acknowledged_by",
-				"acknowledged_by_name",
-			}))
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
 		mock.ExpectExec(`UPDATE documents SET`).
@@ -579,12 +545,6 @@ func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
 			IsActive:            true,
 		}
 
-		mock.ExpectQuery(`SELECT(.*)FROM administrative_order_acknowledgment_people p(.*)WHERE p.document_id = \$1`).
-			WithArgs(req.ID).
-			WillReturnRows(sqlmock.NewRows([]string{
-				"id", "document_id", "full_name", "acknowledged_at", "acknowledged_by",
-				"acknowledged_by_name",
-			}))
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
 		mock.ExpectExec(`UPDATE documents SET`).
@@ -662,14 +622,11 @@ func TestAdministrativeOrderRepository_Create(t *testing.T) {
 			req.IsActive,
 			req.CancelledAt,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectExec(`DELETE FROM administrative_order_acknowledgment_people WHERE document_id = \$1`).
-			WithArgs(docID).
-			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`INSERT INTO administrative_order_acknowledgment_people`).
-			WithArgs(docID, "Иванов И.И.", nil, nil, 1).
+			WithArgs(docID, "Иванов И.И.", 1).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectExec(`INSERT INTO administrative_order_acknowledgment_people`).
-			WithArgs(docID, "Петров П.П.", nil, nil, 2).
+			WithArgs(docID, "Петров П.П.", 2).
 			WillReturnResult(sqlmock.NewResult(2, 1))
 		mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(models.OutboxEventJournal, "administrative-order:"+docID.String()+":create:journal", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDocumentCommandCompletion(mock, req.CreatedBy, "documents.register:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash, docID)

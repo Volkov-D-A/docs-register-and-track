@@ -51,13 +51,34 @@ func TestGraphCardReadersLoadOnlyUsedAssociationsIntegration(t *testing.T) {
 	execSQL(t, sqlDB, `INSERT INTO document_correspondent_registrations (document_id, registration_number, registration_date, correspondent_org_id, position) VALUES ($1, 'CORR/2', '2026-09-01', $2, 2)`, incomingID, secondOrgID)
 	execSQL(t, sqlDB, `INSERT INTO administrative_order_acknowledgment_people (document_id, full_name) VALUES ($1, 'Unused person')`, orderID)
 
-	incoming, err := NewIncomingDocumentRepository(db).GetByIDs([]uuid.UUID{incomingID})
+	secondIncomingID, excludedIncomingID := uuid.New(), uuid.New()
+	for i, id := range []uuid.UUID{secondIncomingID, excludedIncomingID} {
+		number := []string{"GI/2", "GI/3"}[i]
+		execSQL(t, sqlDB, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by)
+			SELECT $1, kind, nomenclature_id, $2, registration_date, document_type, content, created_by FROM documents WHERE id = $3`, id, number, incomingID)
+		execSQL(t, sqlDB, `INSERT INTO incoming_document_details (document_id, sender_signatory) VALUES ($1, 'Signer')`, id)
+		execSQL(t, sqlDB, `INSERT INTO document_correspondent_registrations (document_id, registration_number, registration_date, correspondent_org_id)
+			VALUES ($1, $2, '2026-09-01', $3)`, id, number, secondOrgID)
+	}
+
+	incoming, err := NewIncomingDocumentRepository(db).GetByIDs([]uuid.UUID{secondIncomingID, incomingID})
 	require.NoError(t, err)
-	require.Len(t, incoming, 1)
-	require.Equal(t, "GI/1", incoming[0].IncomingNumber)
-	require.Len(t, incoming[0].Correspondents, 1)
-	require.Equal(t, "First correspondent", incoming[0].Correspondents[0].CorrespondentName)
-	require.Nil(t, incoming[0].Resolution)
+	require.Len(t, incoming, 2)
+	type cardAssociation struct {
+		documentNumber    string
+		correspondentName string
+	}
+	actual := make(map[uuid.UUID]cardAssociation)
+	for _, card := range incoming {
+		require.Len(t, card.Correspondents, 1)
+		require.Nil(t, card.Resolution)
+		correspondent := card.Correspondents[0]
+		actual[card.ID] = cardAssociation{card.IncomingNumber, correspondent.CorrespondentName}
+	}
+	require.Equal(t, map[uuid.UUID]cardAssociation{
+		incomingID:       {"GI/1", "First correspondent"},
+		secondIncomingID: {"GI/2", "Second correspondent"},
+	}, actual)
 	fullIncoming, err := NewIncomingDocumentRepository(db).GetByID(incomingID)
 	require.NoError(t, err)
 	require.Len(t, fullIncoming.Correspondents, 2, "the full card must retain all correspondents")

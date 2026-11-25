@@ -1,6 +1,9 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { useOrganizationDay } from '../../src/hooks/useOrganizationDay';
+import { useNomenclaturesForKind } from '../../src/hooks/useNomenclaturesForKind';
+import NomenclatureTab from '../../src/features/settings/NomenclatureTab';
+import { deferred, installWailsMock, renderWithApp } from '../componentTestUtils';
 
 afterEach(() => vi.useRealTimers());
 test('organization day changes at midnight in Yekaterinburg, without a minute interval', () => {
@@ -28,4 +31,31 @@ test('resume catches up after sleep and reschedules the next midnight', () => {
     act(() => vi.advanceTimersByTime(14 * 60 * 60 * 1000));
     expect(result.current).toBe('2027-01-03');
     unmount();
+});
+
+test('settings and registration refresh nomenclature at the organization New Year', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T18:59:59Z'));
+    const previousYear = deferred<{ id: string; name: string }[]>();
+    const getAll = vi.fn().mockReturnValueOnce(previousYear.promise).mockResolvedValue([{ id: 'new', name: 'Дело нового года' }]);
+    const getActive = vi.fn().mockResolvedValue([]);
+    installWailsMock({ NomenclatureService: { GetAll: getAll, GetActiveForKind: getActive } });
+    const settings = renderWithApp(<NomenclatureTab />);
+    const registration = renderHook(() => useNomenclaturesForKind('incoming_letter'));
+    try {
+        await act(async () => { await vi.dynamicImportSettled(); });
+        expect(getAll).toHaveBeenLastCalledWith(2026, '');
+        expect(getActive).toHaveBeenCalledExactlyOnceWith('incoming_letter');
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+        await act(async () => { await vi.dynamicImportSettled(); });
+        expect(getAll).toHaveBeenLastCalledWith(2027, '');
+        expect(getActive).toHaveBeenCalledTimes(2);
+        expect(screen.getByText('Дело нового года')).toBeInTheDocument();
+        await act(async () => previousYear.resolve([{ id: 'old', name: 'Прошлогоднее дело' }]));
+        expect(screen.queryByText('Прошлогоднее дело')).not.toBeInTheDocument();
+    } finally {
+        registration.unmount();
+        settings.unmount();
+    }
 });

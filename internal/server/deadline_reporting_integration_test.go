@@ -17,7 +17,8 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	f := newDeadlineFixture(t)
 	ctx := context.Background()
 	wrapped := database.Wrap(f.db)
-	_, err := f.db.Exec(`UPDATE documents SET registration_date='2026-09-15' WHERE id=$1`, f.docs[0])
+	var nomenclatureID string
+	err := f.db.QueryRow(`UPDATE documents SET registration_date='2026-09-15' WHERE id=$1 RETURNING nomenclature_id::text`, f.docs[0]).Scan(&nomenclatureID)
 	require.NoError(t, err)
 	for _, executed := range []string{"2026-10-09", "2026-10-12"} {
 		req := f.request()
@@ -30,20 +31,12 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 		_, err = f.service(0).Complete(ctx, c.ID, models.CompleteDeadlineRequest{Version: c.Version, ExecutedOn: executed})
 		require.NoError(t, err)
 	}
-	_, err = f.db.Exec(`INSERT INTO document_deadline_controls(id,document_id,created_by,executor_id,subject,due_date) VALUES($1,$2,$3,$4,'Hidden','2026-10-10')`, uuid.New(), f.docs[3], f.users[0], f.users[4])
+	_, err = f.db.Exec(`INSERT INTO document_deadline_controls(id,document_id,created_by,executor_id,subject,due_date,created_at,status,executed_on,completed_at,completed_by)
+		VALUES($1,$2,$3,$4,'Hidden','2026-10-10','2026-10-01T20:30:00Z','completed','2026-11-13','2026-11-13T08:00:00Z',$3)`, uuid.New(), f.docs[3], f.users[0], f.users[4])
 	require.NoError(t, err)
 	stats := repository.NewStatisticsRepository(wrapped).ForUser(f.users[0])
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(1, 0, 0)
-	total, err := stats.GetDocumentTotalByYear(start, end)
-	require.NoError(t, err)
-	require.Equal(t, 1, total)
-	_, err = stats.GetMonthlyDocumentCountsByKind(start, end)
-	require.NoError(t, err)
-	_, err = stats.GetMonthlyDocumentCountsByRegistrar(start, end)
-	require.NoError(t, err)
-	_, err = stats.GetDocumentReport(start, end, "nomenclature", "", "", "")
-	require.NoError(t, err)
 	monthly, err := stats.GetDeadlineMonthlyOverview(start, end)
 	require.NoError(t, err)
 	require.Equal(t, 2, monthly[9].Total)
@@ -52,8 +45,6 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, executor, 1)
 	require.Equal(t, "Внешний исполнитель", executor[0].CategoryName)
-	_, err = stats.GetDeadlineOverdueRating(start, end)
-	require.NoError(t, err)
 	states, err := stats.GetDeadlineStatusCounts()
 	require.NoError(t, err)
 	require.Len(t, states, 1)
@@ -63,15 +54,11 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, report, 1)
 	require.Equal(t, 1, report[0].Count)
-	people, err := stats.GetExecutorOptions()
-	require.NoError(t, err)
-	require.Len(t, people, 1)
-	require.Equal(t, f.external, people[0].Value)
 	empty := repository.NewStatisticsRepository(wrapped).ForUser(f.users[3])
-	total, err = empty.GetDocumentTotalByYear(start, end)
+	total, err := empty.GetDocumentTotalByYear(start, end)
 	require.NoError(t, err)
 	require.Zero(t, total)
-	people, err = empty.GetExecutorOptions()
+	people, err := empty.GetExecutorOptions()
 	require.NoError(t, err)
 	require.Empty(t, people)
 	reports := services.NewReportingService(repository.NewReportingRepository(wrapped).ForUser(f.users[0]))
@@ -101,17 +88,79 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Summary.UniqueDocuments)
 	require.Equal(t, 1, result.Summary.Incoming)
-	// The whole linked graph contributes; removal revokes every aggregate and filter.
+	hiddenOrg := uuid.New()
+	_, err = f.db.Exec(`INSERT INTO organizations(id,name) VALUES($1,'Linked organization')`, hiddenOrg)
+	require.NoError(t, err)
+	_, err = f.db.Exec(`INSERT INTO outgoing_document_details(document_id,sender_signatory,sender_executor,recipient_org_id,addressee)
+		VALUES($1,'Signer','Executor',$2,'Addressee')`, f.docs[3], hiddenOrg)
+	require.NoError(t, err)
+	filteredRequest := models.ReportRequest{
+		Template: "organizations", StartDate: "2026-09-01", EndDate: "2026-10-31",
+		OrganizationID: hiddenOrg.String(),
+	}
+	checkScope := func(t *testing.T, linked bool) {
+		t.Helper()
+		wantKinds := []models.StatisticsSeriesPoint{{Month: 9, CategoryKey: "incoming_letter", Value: 1}}
+		wantRegistrars := []models.StatisticsSeriesPoint{{Month: 9, CategoryKey: f.users[0].String(), CategoryName: "Test User", Value: 1}}
+		wantRating := []models.StatisticsReportRow{{Key: f.external, Name: "Внешний исполнитель", Count: 1}}
+		wantExecutors := []models.StatisticsOption{{Value: f.external, Label: "Внешний исполнитель"}}
+		if linked {
+			wantKinds = append(wantKinds, models.StatisticsSeriesPoint{Month: 10, CategoryKey: "outgoing_letter", Value: 1})
+			wantRegistrars = append(wantRegistrars, models.StatisticsSeriesPoint{Month: 10, CategoryKey: f.users[0].String(), CategoryName: "Test User", Value: 1})
+			wantRating = append(wantRating, models.StatisticsReportRow{Key: f.users[4].String(), Name: "Test User", Count: 1})
+			wantExecutors = append(wantExecutors, models.StatisticsOption{Value: f.users[4].String(), Label: "Test User"})
+		}
+		total, err := stats.GetDocumentTotalByYear(start, end)
+		require.NoError(t, err)
+		require.Equal(t, len(wantKinds), total)
+		kinds, err := stats.GetMonthlyDocumentCountsByKind(start, end)
+		require.NoError(t, err)
+		require.Equal(t, wantKinds, kinds)
+		registrars, err := stats.GetMonthlyDocumentCountsByRegistrar(start, end)
+		require.NoError(t, err)
+		require.Equal(t, wantRegistrars, registrars)
+		documents, err := stats.GetDocumentReport(start, end, "nomenclature", "", "", "")
+		require.NoError(t, err)
+		require.Equal(t, []models.StatisticsReportRow{{Key: nomenclatureID, Name: "deadline - Test (2026)", Count: len(wantKinds)}}, documents)
+		rating, err := stats.GetDeadlineOverdueRating(start, end)
+		require.NoError(t, err)
+		require.ElementsMatch(t, wantRating, rating)
+		filters, err := reports.FilterOptions()
+		require.NoError(t, err)
+		require.ElementsMatch(t, wantExecutors, filters.Executors)
+
+		unfilteredRequest := filteredRequest
+		unfilteredRequest.OrganizationID = ""
+		unfiltered, err := reports.Run(ctx, unfilteredRequest)
+		require.NoError(t, err)
+		require.Equal(t, len(wantKinds), unfiltered.Summary.UniqueDocuments)
+		require.Equal(t, 1, unfiltered.Summary.Incoming)
+		require.Equal(t, len(wantKinds)-1, unfiltered.Summary.Outgoing)
+
+		filtered, err := reports.Run(ctx, filteredRequest)
+		linkedOption := models.StatisticsOption{Value: filteredRequest.OrganizationID, Label: "Linked organization"}
+		if linked {
+			require.NoError(t, err)
+			require.Contains(t, filters.Organizations, linkedOption)
+			require.Equal(t, 1, filtered.Summary.UniqueDocuments)
+			require.Equal(t, 1, filtered.Summary.Outgoing)
+			require.Len(t, filtered.Rows, 1)
+			require.Equal(t, linkedOption.Value, filtered.Rows[0].Key)
+			require.Equal(t, linkedOption.Label, filtered.Rows[0].Name)
+			require.Equal(t, 1, filtered.Rows[0].Outgoing)
+		} else {
+			require.NotContains(t, filters.Organizations, linkedOption)
+			require.EqualError(t, err, "VALIDATION_ERROR: недоступное значение фильтра")
+			require.Nil(t, filtered)
+		}
+	}
+	t.Run("before linking", func(t *testing.T) { checkScope(t, false) })
 	_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, f.docs[0], f.docs[3], f.users[0])
 	require.NoError(t, err)
-	people, err = stats.GetExecutorOptions()
-	require.NoError(t, err)
-	require.Len(t, people, 2)
+	t.Run("while linked", func(t *testing.T) { checkScope(t, true) })
 	_, err = f.db.Exec(`DELETE FROM document_links WHERE source_document_id=$1 AND target_document_id=$2`, f.docs[0], f.docs[3])
 	require.NoError(t, err)
-	people, err = stats.GetExecutorOptions()
-	require.NoError(t, err)
-	require.Len(t, people, 1)
+	t.Run("after unlinking", func(t *testing.T) { checkScope(t, false) })
 	options, err := services.NewReportingService(repository.NewReportingRepository(wrapped).ForUser(f.users[3])).FilterOptions()
 	require.NoError(t, err)
 	require.Empty(t, options.Executors)

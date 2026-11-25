@@ -87,3 +87,19 @@ func TestMaintenanceResponseRetainsMeaning(t *testing.T) {
 	assert.Equal(t, 503, appErr.StatusCode())
 	assert.NotContains(t, err.Error(), "private")
 }
+
+func TestLoginRateLimitPreservesCodeStatusAndRequestID(t *testing.T) {
+	id := uuid.NewString()
+	client := sessionTestClient(t)
+	client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, "/api/v1/auth/login", req.URL.Path)
+		return sessionResponse(http.StatusTooManyRequests, fmt.Sprintf(`{"code":"authentication_rate_limited","requestId":%q}`, id)), nil
+	})
+
+	_, err := client.Login(context.Background(), "ivanov", "test-password")
+	appErr, ok := models.AsAppError(err)
+	require.True(t, ok)
+	require.Equal(t, http.StatusTooManyRequests, appErr.StatusCode())
+	require.Equal(t, "AUTHENTICATION_RATE_LIMITED", appErr.SafeKind())
+	require.Equal(t, id, models.ErrorRequestID(err))
+}

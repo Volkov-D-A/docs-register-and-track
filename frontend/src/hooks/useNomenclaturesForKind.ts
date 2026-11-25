@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
+import { useOrganizationDay } from './useOrganizationDay';
 
 export const useNomenclaturesForKind = (kindCode: string, errorLabel = 'Failed to load refs') => {
+    const year = useOrganizationDay().slice(0, 4);
     const [nomenclatures, setNomenclatures] = useState<any[]>([]);
 
     useEffect(() => {
         let isMounted = true;
+        setNomenclatures([]);
 
         const load = async () => {
             try {
@@ -23,7 +26,7 @@ export const useNomenclaturesForKind = (kindCode: string, errorLabel = 'Failed t
         return () => {
             isMounted = false;
         };
-    }, [errorLabel, kindCode]);
+    }, [errorLabel, kindCode, year]);
 
     return nomenclatures;
 };

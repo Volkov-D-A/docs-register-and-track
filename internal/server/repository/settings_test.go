@@ -48,27 +48,34 @@ func TestSettingsRepository_Get(t *testing.T) {
 }
 
 func TestSettingsRepository_GetAll(t *testing.T) {
-	// Получение списка всех системных настроек
-	db, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	defer db.Close()
+	for _, scenario := range []string{"ordered key-value pairs", "empty result", "second row fails"} {
+		t.Run(scenario, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			repo := NewSettingsRepository(database.Wrap(db))
+			rows := sqlmock.NewRows([]string{"key", "value"})
+			expected := []models.SystemSetting{}
+			if scenario != "empty result" {
+				expected = []models.SystemSetting{{Key: "key1", Value: "val1"}, {Key: "key2", Value: "val2"}}
+				rows.AddRow("key1", "val1").AddRow("key2", "val2")
+			}
+			if scenario == "second row fails" {
+				rows.RowError(1, sql.ErrConnDone)
+			}
+			mock.ExpectQuery(`SELECT key, value FROM system_settings ORDER BY key`).WillReturnRows(rows).RowsWillBeClosed()
 
-	repo := NewSettingsRepository(database.Wrap(db))
-
-	query := `SELECT key, value FROM system_settings ORDER BY key`
-
-	rows := sqlmock.NewRows([]string{"key", "value"}).
-		AddRow("key1", "val1").
-		AddRow("key2", "val2")
-
-	mock.ExpectQuery(query).WillReturnRows(rows)
-
-	settings, err := repo.GetAll()
-	require.NoError(t, err)
-	require.Len(t, settings, 2)
-	assert.Equal(t, "key1", settings[0].Key)
-	assert.Equal(t, "key2", settings[1].Key)
-	require.NoError(t, mock.ExpectationsWereMet())
+			settings, err := repo.GetAll()
+			if scenario == "second row fails" {
+				require.ErrorIs(t, err, sql.ErrConnDone)
+				require.Nil(t, settings)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, expected, settings)
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestSettingsRepository_Update(t *testing.T) {

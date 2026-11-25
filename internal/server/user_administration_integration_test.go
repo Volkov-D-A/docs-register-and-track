@@ -34,9 +34,15 @@ func TestUserAdministrationAPIPersistsAccessWithAuditIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO users (id, login, password_hash, last_name, first_name, no_patronymic, is_active, is_document_participant, department_id, password_change_required) VALUES
 		($1, 'access-admin', $3, 'Access', 'Admin', TRUE, TRUE, FALSE, NULL, FALSE),
-		($2, 'access-target', 'hash', 'Access', 'Target', TRUE, TRUE, TRUE, $4, FALSE)`, adminID, targetID, hash, departmentID)
+		($2, 'access-target', $3, 'Access', 'Target', TRUE, TRUE, TRUE, $4, FALSE)`, adminID, targetID, hash, departmentID)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO user_system_permissions (user_id, permission, is_allowed) VALUES ($1, $2, TRUE)`, adminID, models.SystemPermissionAdmin)
+	require.NoError(t, err)
+
+	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id, permission, is_allowed) VALUES ($1, 'admin', TRUE)`, targetID)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO document_permissions(kind_code, subject_type, subject_key, action, is_allowed)
+		VALUES ('outgoing_letter', 'user', $1, 'register', TRUE), ('incoming_letter', 'user', $1, 'control_deadlines', FALSE)`, targetID.String())
 	require.NoError(t, err)
 
 	api := &managementAPI{
@@ -59,22 +65,41 @@ func TestUserAdministrationAPIPersistsAccessWithAuditIntegration(t *testing.T) {
 	api.Handler().ServeHTTP(profileResult, profileRequest)
 	require.Equal(t, http.StatusOK, profileResult.Code, profileResult.Body.String())
 
+	handler := api.Handler()
+	targetToken := openAuthIntegrationSession(t, handler, "access-target", "AdminPassw0rd!")
+	listUsers := func() int {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
+		req.Header.Set("Authorization", "Bearer "+targetToken)
+		result := httptest.NewRecorder()
+		handler.ServeHTTP(result, req)
+		return result.Code
+	}
+	require.Equal(t, http.StatusOK, listUsers())
+
 	accessRequest := httptest.NewRequest(http.MethodPut, "/api/v1/users/"+targetID.String()+"/access-profile", strings.NewReader(`{"systemPermissions":[{"permission":"references","isAllowed":true}],"permissions":[{"kindCode":"incoming_letter","action":"register","isAllowed":true}]}`))
 	accessRequest.Header.Set("Authorization", "Bearer "+loginBody.AccessToken)
 	accessResult := httptest.NewRecorder()
 	api.Handler().ServeHTTP(accessResult, accessRequest)
 	require.Equal(t, http.StatusNoContent, accessResult.Code, accessResult.Body.String())
 
-	var systemRules, documentRules, effects int
+	require.Equal(t, http.StatusForbidden, listUsers())
+	require.Equal(t, http.StatusOK, authIntegrationSessionStatus(handler, targetToken))
+
+	var systemRules, documentRules, affected string
+	var effects int
 	var profileLogin string
 	require.NoError(t, db.QueryRow(`SELECT login FROM users WHERE id=$1`, adminID).Scan(&profileLogin))
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM user_system_permissions WHERE user_id=$1 AND permission='references' AND is_allowed=TRUE`, targetID).Scan(&systemRules))
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM document_permissions WHERE subject_type='user' AND subject_key=$1 AND kind_code='incoming_letter' AND action='register' AND is_allowed=TRUE`, targetID.String()).Scan(&documentRules))
+	require.NoError(t, db.QueryRow(`SELECT COALESCE(jsonb_agg(jsonb_build_array(permission, is_allowed)), '[]') FROM user_system_permissions WHERE user_id=$1`, targetID).Scan(&systemRules))
+	require.JSONEq(t, `[["references", true]]`, systemRules)
+	require.NoError(t, db.QueryRow(`SELECT COALESCE(jsonb_agg(jsonb_build_array(kind_code, action, is_allowed)), '[]')
+		FROM document_permissions WHERE subject_type='user' AND subject_key=$1`, targetID.String()).Scan(&documentRules))
+	require.JSONEq(t, `[["incoming_letter", "register", true]]`, documentRules)
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM event_outbox WHERE processed_at IS NULL AND event_type=$1`, models.OutboxEventAudit).Scan(&effects))
-	require.Equal(t, 1, systemRules)
-	require.Equal(t, 1, documentRules)
 	require.Equal(t, "access-admin-renamed", profileLogin)
 	require.Equal(t, 2, effects)
+	require.NoError(t, db.QueryRow(`SELECT payload->'AffectedUserIDs' FROM event_outbox
+		WHERE event_type=$1 AND payload->>'Action'='USER_ACCESS_UPDATE' AND payload->>'UserID'=$2`, models.OutboxEventAudit, adminID.String()).Scan(&affected))
+	require.JSONEq(t, `["`+targetID.String()+`"]`, affected)
 }
 
 func TestDepartmentAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {

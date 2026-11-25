@@ -57,6 +57,13 @@ func TestAdminOperationsRequireAdminAndUseRequestPrincipal(t *testing.T) {
 	assert.Equal(t, 20, audit.pageSize)
 	assert.NotEqual(t, uuid.Nil, auditPrincipal)
 
+	oversized := httptest.NewRequest(http.MethodGet, "/api/v1/admin/audit?page=999999999999999999999", nil)
+	oversized.Header.Set("Authorization", "Bearer "+token)
+	oversizedResponse := httptest.NewRecorder()
+	api.Handler().ServeHTTP(oversizedResponse, oversized)
+	require.Equal(t, http.StatusBadRequest, oversizedResponse.Code, oversizedResponse.Body.String())
+	assert.Equal(t, 2, audit.page)
+
 	id := uuid.NewString()
 	requeue := httptest.NewRequest(http.MethodPost, "/api/v1/admin/outbox/"+id+"/requeue", nil)
 	requeue.Header.Set("Authorization", "Bearer "+token)

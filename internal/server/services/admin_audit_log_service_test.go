@@ -1,6 +1,8 @@
 package services
 
 import (
+	"math"
+	"net/http"
 	"testing"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
@@ -50,4 +52,20 @@ func TestAdminAuditLogService_GetAll_ForbiddenWithoutAdminRole(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, models.ErrForbidden, err)
 	assert.Nil(t, result)
+}
+
+func TestAdminAuditLogServicePageLimit(t *testing.T) {
+	service := setupAdminAuditLogServiceWithRoles(t, []string{models.SystemPermissionAdmin})
+	result, err := service.GetAll(10_000, 100)
+	require.NoError(t, err)
+	require.Equal(t, 10_000, result.Page)
+
+	service.repo = nil
+	for _, page := range []int{10_001, math.MaxInt} {
+		result, err := service.GetAll(page, 100)
+		require.Nil(t, result)
+		appErr, ok := models.AsAppError(err)
+		require.True(t, ok)
+		require.Equal(t, http.StatusBadRequest, appErr.StatusCode())
+	}
 }

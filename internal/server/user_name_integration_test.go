@@ -6,13 +6,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/repository"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/security"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -94,4 +97,112 @@ func TestUserNameSetupAndProfileIntegration(t *testing.T) {
 	require.Error(t, err)
 	_, err = db.Exec(`UPDATE users SET last_name=$1 WHERE id=$2`, strings.Repeat("Я", 101), admin.ID)
 	require.Error(t, err)
+	otherID := uuid.New()
+	_, err = db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic)
+		VALUES ($1,'taken-login',$2,'Другой','Пользователь',TRUE)`, otherID, admin.PasswordHash)
+	require.NoError(t, err)
+	renamed := request(http.MethodPatch, "/api/v1/profile", `{"login":"renamed-admin","lastName":"Иванов","firstName":"Иван","noPatronymic":true}`, session.AccessToken)
+	require.Equal(t, http.StatusOK, renamed.Code, renamed.Body.String())
+	var renamedUser dto.User
+	require.NoError(t, json.NewDecoder(renamed.Body).Decode(&renamedUser))
+	require.Equal(t, "renamed-admin", renamedUser.Login)
+
+	conflict := request(http.MethodPatch, "/api/v1/profile", `{"login":"taken-login","lastName":"Новое","firstName":"Имя","noPatronymic":true}`, session.AccessToken)
+	require.Equal(t, http.StatusConflict, conflict.Code, conflict.Body.String())
+	stored, err := users.GetByID(admin.ID)
+	require.NoError(t, err)
+	require.Equal(t, &renamedUser, dto.MapUser(stored))
+	me := request(http.MethodGet, "/api/v1/auth/me", "", session.AccessToken)
+	require.Equal(t, http.StatusOK, me.Code, me.Body.String())
+	var current dto.User
+	require.NoError(t, json.NewDecoder(me.Body).Decode(&current))
+	require.Equal(t, renamedUser, current)
+	oldLogin := request(http.MethodPost, "/api/v1/auth/login", `{"login":"admin","password":"AdminPassw0rd!"}`, "")
+	require.Equal(t, http.StatusUnauthorized, oldLogin.Code, oldLogin.Body.String())
+	newLogin := request(http.MethodPost, "/api/v1/auth/login", `{"login":"renamed-admin","password":"AdminPassw0rd!"}`, "")
+	require.Equal(t, http.StatusOK, newLogin.Code, newLogin.Body.String())
+
+}
+
+type concurrentSetupStore struct {
+	*repository.UserRepository
+	ready   chan<- struct{}
+	release <-chan struct{}
+}
+
+func (s concurrentSetupStore) CreateInitialAdmin(hash string, request models.InitialSetupRequest) error {
+	s.ready <- struct{}{}
+	<-s.release
+	return s.UserRepository.CreateInitialAdmin(hash, request)
+}
+
+func TestConcurrentInitialSetupIntegration(t *testing.T) {
+	db := database.Wrap(integrationdb.Open(t))
+	users := repository.NewUserRepository(db)
+	ready, release := make(chan struct{}, 2), make(chan struct{})
+	api := &managementAPI{initialSetup: concurrentSetupStore{UserRepository: users, ready: ready, release: release}}
+	handler := api.Handler()
+	requests := []struct{ body, name, password string }{
+		{`{"password":"FirstAdmin1!","lastName":"Иванов","firstName":"Иван","noPatronymic":true}`, "Иванов Иван", "FirstAdmin1!"},
+		{`{"password":"SecondAdmin2!","lastName":"Петрова","firstName":"Анна","patronymic":"Петровна"}`, "Петрова Анна Петровна", "SecondAdmin2!"},
+	}
+	type result struct {
+		index int
+		code  int
+		body  string
+	}
+	results := make(chan result, len(requests))
+	func() {
+		defer close(release)
+		for i, input := range requests {
+			go func() {
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(input.body)))
+				results <- result{i, response.Code, response.Body.String()}
+			}()
+		}
+		// Both requests must pass the HTTP precheck before either writes to PostgreSQL.
+		timeout := time.NewTimer(5 * time.Second)
+		defer timeout.Stop()
+		for range requests {
+			select {
+			case <-ready:
+			case <-timeout.C:
+				t.Fatal("both requests did not reach the setup transaction")
+			}
+		}
+	}()
+
+	var codes []int
+	winner := -1
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	for range requests {
+		select {
+		case response := <-results:
+			require.Contains(t, []int{http.StatusNoContent, http.StatusConflict}, response.code, response.body)
+			codes = append(codes, response.code)
+			if response.code == http.StatusNoContent {
+				winner = response.index
+			}
+		case <-timeout.C:
+			t.Fatal("setup requests did not finish")
+		}
+	}
+	require.ElementsMatch(t, []int{http.StatusNoContent, http.StatusConflict}, codes)
+	count, err := users.CountUsers()
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	admin, err := users.GetByLogin("admin")
+	require.NoError(t, err)
+	require.NotNil(t, admin)
+	require.True(t, admin.IsActive)
+	require.Contains(t, admin.SystemPermissions, models.SystemPermissionAdmin)
+	require.Equal(t, requests[winner].name, admin.FullName())
+	require.True(t, security.VerifyPassword(admin.PasswordHash, requests[winner].password))
+
+	status := httptest.NewRecorder()
+	handler.ServeHTTP(status, httptest.NewRequest(http.MethodGet, "/api/v1/auth/setup-required", nil))
+	require.Equal(t, http.StatusOK, status.Code)
+	require.JSONEq(t, `{"required":false}`, status.Body.String())
 }

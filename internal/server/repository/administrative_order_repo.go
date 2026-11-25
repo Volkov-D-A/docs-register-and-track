@@ -3,8 +3,8 @@ package repository
 import (
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -295,11 +295,6 @@ func (r *AdministrativeOrderRepository) CreateWithJournal(req models.CreateAdmin
 }
 
 func (r *AdministrativeOrderRepository) UpdateWithOutbox(req models.UpdateAdministrativeOrderDocRequest, effects []models.OutboxEvent) (*models.AdministrativeOrderDocument, error) {
-	existingPeople, err := r.GetAcknowledgmentPeople(req.ID)
-	if err != nil {
-		return nil, err
-	}
-
 	tx, err := r.db.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
@@ -340,6 +335,11 @@ func (r *AdministrativeOrderRepository) UpdateWithOutbox(req models.UpdateAdmini
 		return nil, fmt.Errorf("failed to update administrative order details: %w", err)
 	}
 
+	// Lock the same rows updated by acknowledgment before reconciling the list.
+	existingPeople, err := getAdministrativeOrderAcknowledgmentPeople(tx, req.ID, " FOR UPDATE OF p")
+	if err != nil {
+		return nil, err
+	}
 	if err := replaceAdministrativeOrderAcknowledgmentPeopleTx(tx, req.ID, req.AcknowledgmentFullNames, existingPeople); err != nil {
 		return nil, err
 	}
@@ -409,7 +409,13 @@ func (r *AdministrativeOrderRepository) GetAcknowledgmentPersonByID(id uuid.UUID
 
 // GetAcknowledgmentPeople возвращает лист ознакомления приказа.
 func (r *AdministrativeOrderRepository) GetAcknowledgmentPeople(documentID uuid.UUID) ([]models.AdministrativeOrderAcknowledgmentPerson, error) {
-	rows, err := r.db.Query(`
+	return getAdministrativeOrderAcknowledgmentPeople(r.db, documentID, "")
+}
+
+func getAdministrativeOrderAcknowledgmentPeople(db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, documentID uuid.UUID, lockClause string) ([]models.AdministrativeOrderAcknowledgmentPerson, error) {
+	rows, err := db.Query(`
 		SELECT
 			p.id, p.document_id, p.full_name, p.acknowledged_at, p.acknowledged_by,
 			COALESCE(NULLIF(u.full_name, ''), u.login, '') AS acknowledged_by_name
@@ -417,7 +423,7 @@ func (r *AdministrativeOrderRepository) GetAcknowledgmentPeople(documentID uuid.
 		LEFT JOIN users u ON u.id = p.acknowledged_by
 		WHERE p.document_id = $1
 		ORDER BY p.position, p.created_at, p.full_name
-	`, documentID)
+	`+lockClause, documentID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get administrative order acknowledgment people: %w", err)
 	}
@@ -546,8 +552,11 @@ func replaceAdministrativeOrderAcknowledgmentPeopleTx(
 		nameCounts[key]--
 	}
 
-	if _, err := tx.Exec(`DELETE FROM administrative_order_acknowledgment_people WHERE document_id = $1`, documentID); err != nil {
-		return fmt.Errorf("failed to clear administrative order acknowledgment people: %w", err)
+	// When names are duplicated, assign marked rows first so shortening the list keeps their marks.
+	for _, items := range preserved {
+		sort.SliceStable(items, func(i, j int) bool {
+			return items[i].AcknowledgedAt != nil && items[j].AcknowledgedAt == nil
+		})
 	}
 
 	position := 1
@@ -556,8 +565,6 @@ func replaceAdministrativeOrderAcknowledgmentPeopleTx(
 		if name == "" {
 			continue
 		}
-		var acknowledgedAt *time.Time
-		var acknowledgedBy *uuid.UUID
 		key := strings.ToLower(name)
 		if items := preserved[key]; len(items) > 0 {
 			item := items[0]
@@ -565,19 +572,27 @@ func replaceAdministrativeOrderAcknowledgmentPeopleTx(
 			if item.AcknowledgedAt != nil {
 				name = item.FullName
 			}
-			acknowledgedAt = item.AcknowledgedAt
-			acknowledgedBy = item.AcknowledgedBy
-		}
-
-		if _, err := tx.Exec(`
-			INSERT INTO administrative_order_acknowledgment_people (
-				document_id, full_name, acknowledged_at, acknowledged_by, position
-			) VALUES ($1, $2, $3, $4, $5)
-		`, documentID, name, acknowledgedAt, acknowledgedBy, position); err != nil {
+			if _, err := tx.Exec(`UPDATE administrative_order_acknowledgment_people SET full_name = $1, position = $2 WHERE id = $3`,
+				name, position, item.ID); err != nil {
+				return fmt.Errorf("failed to update administrative order acknowledgment person: %w", err)
+			}
+		} else if _, err := tx.Exec(`INSERT INTO administrative_order_acknowledgment_people (document_id, full_name, position) VALUES ($1, $2, $3)`,
+			documentID, name, position); err != nil {
 			return fmt.Errorf("failed to insert administrative order acknowledgment person: %w", err)
 		}
 		position++
 	}
 
+	var removed []uuid.UUID
+	for _, items := range preserved {
+		for _, item := range items {
+			removed = append(removed, item.ID)
+		}
+	}
+	if len(removed) > 0 {
+		if _, err := tx.Exec(`DELETE FROM administrative_order_acknowledgment_people WHERE id = ANY($1)`, pq.Array(removed)); err != nil {
+			return fmt.Errorf("failed to remove administrative order acknowledgment people: %w", err)
+		}
+	}
 	return nil
 }

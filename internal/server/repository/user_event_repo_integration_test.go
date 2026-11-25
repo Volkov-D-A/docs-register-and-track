@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"math"
 	"testing"
 	"time"
 
@@ -22,7 +21,8 @@ func TestUserEventOutboxInsertIntegration(t *testing.T) {
 	request := models.CreateUserEventRequest{
 		RecipientUserID: userID,
 		DocumentID:      documentID,
-		DocumentKind:    string(models.DocumentKindIncomingLetter),
+		DocumentKind:    string(models.DocumentKindOutgoingLetter),
+		DocumentNumber:  "IT/1",
 		EntityType:      "deadline_control",
 		EventType:       "deadline_control_create",
 		Title:           "Новое поручение",
@@ -46,6 +46,9 @@ func TestUserEventOutboxInsertIntegration(t *testing.T) {
 		t.Fatalf("visible events=%+v err=%v", listed, err)
 	}
 
+	require.Equal(t, request.DocumentKind, listed.Items[0].DocumentKind)
+	require.Equal(t, request.DocumentNumber, listed.Items[0].DocumentNumber)
+
 	if listed.Items[0].DocumentDate == nil || listed.Items[0].DocumentDate.Format("2006-01-02") != "2026-09-24" {
 		t.Fatalf("document date=%v, want 2026-09-24", listed.Items[0].DocumentDate)
 	}
@@ -60,6 +63,23 @@ func TestUserEventOutboxInsertIntegration(t *testing.T) {
 	if err != nil || unread != 0 {
 		t.Fatalf("unread count=%d err=%v, want 0", unread, err)
 	}
+
+	legacy := request
+	legacy.DocumentKind, legacy.DocumentNumber = "", ""
+	legacy.EventType = "deadline_series_stopped"
+	require.NoError(t, repo.CreateFromOutbox(context.Background(), legacy, "legacy-series-stop"))
+	// A later numbering change must not replace the snapshot on an existing event.
+	execSQL(t, sqlDB, `UPDATE documents SET registration_number = 'IT/2' WHERE id = $1`, documentID)
+	listed, err = repo.GetList(userID, models.UserEventFilter{})
+	require.NoError(t, err)
+	require.Len(t, listed.Items, 2)
+	byType := map[string]models.UserEvent{}
+	for _, item := range listed.Items {
+		byType[item.EventType] = item
+	}
+	require.Equal(t, "outgoing_letter", byType["deadline_series_stopped"].DocumentKind)
+	require.Equal(t, "IT/2", byType["deadline_series_stopped"].DocumentNumber)
+	require.Equal(t, "IT/1", byType[request.EventType].DocumentNumber)
 
 	var unusedColumns int
 	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM information_schema.columns
@@ -98,7 +118,7 @@ func TestUserEventPaginationWithEqualTimestampsIntegration(t *testing.T) {
 		}
 	}
 
-	result, err := repo.GetList(userID, models.UserEventFilter{Page: math.MaxInt, PageSize: 100})
+	result, err := repo.GetList(userID, models.UserEventFilter{Page: 10_000, PageSize: 100})
 	require.NoError(t, err)
 	require.Equal(t, len(ids), result.TotalCount)
 	require.NotNil(t, result.Items)

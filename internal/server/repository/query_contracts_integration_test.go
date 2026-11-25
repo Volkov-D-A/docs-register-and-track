@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -138,31 +139,31 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 	user, root := seedIntegrationDocument(t, sqlDB)
 	nom := uuid.New()
 	execSQL(t, sqlDB, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode) VALUES ($1, 'Graph', 'GR', 2026, 'outgoing_letter', '/', 'index_and_number')`, nom)
-	ids := []uuid.UUID{root, uuid.New(), uuid.New(), uuid.New()}
+	ids := make([]uuid.UUID, 11)
+	ids[0] = root
 	for i := 1; i < len(ids); i++ {
-		execSQL(t, sqlDB, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ($1, 'outgoing_letter', $2, $3, CURRENT_DATE, $4, 'graph', 1, $5)`, ids[i], nom, "GR/"+string(rune('0'+i)), models.DocumentTypeLetter, user)
+		ids[i] = uuid.New()
+		execSQL(t, sqlDB, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by)
+			VALUES ($1, 'outgoing_letter', $2, $3, CURRENT_DATE, $4, 'graph', 1, $5)`, ids[i], nom, fmt.Sprintf("GR/%d", i), models.DocumentTypeLetter, user)
 	}
 	links := NewLinkRepository(db)
 	links.SetOutbox(NewOutboxRepository(db))
-	for _, pair := range [][2]int{{0, 1}, {1, 2}, {2, 0}, {2, 3}} {
-		if err := links.CreateWithOutbox(context.Background(), &models.DocumentLink{ID: uuid.New(), SourceID: ids[pair[0]], TargetID: ids[pair[1]], LinkType: "related", CreatedBy: user}, nil); err != nil {
-			t.Fatalf("create graph edge: %v", err)
+	want := make(map[uuid.UUID][2]uuid.UUID)
+	for _, pair := range [][2]int{{0, 1}, {2, 1}, {2, 0}, {2, 3}, {3, 4}, {5, 4}, {5, 6}, {6, 7}, {7, 8}, {9, 10}} {
+		edge := models.DocumentLink{ID: uuid.New(), SourceID: ids[pair[0]], TargetID: ids[pair[1]], LinkType: "related", CreatedBy: user}
+		require.NoError(t, links.CreateWithOutbox(context.Background(), &edge, nil))
+		if pair[0] != 9 {
+			want[edge.ID] = [2]uuid.UUID{edge.SourceID, edge.TargetID}
 		}
 	}
 	graph, err := links.GetGraph(context.Background(), root)
-	if err != nil {
-		t.Fatalf("get graph: %v", err)
-	}
-	seen := map[uuid.UUID]struct{}{}
+	require.NoError(t, err)
+	require.Len(t, graph, len(want))
 	for _, edge := range graph {
-		if _, ok := seen[edge.ID]; ok {
-			t.Fatalf("duplicate graph edge %s", edge.ID)
-		}
-		seen[edge.ID] = struct{}{}
+		require.Equal(t, want[edge.ID], [2]uuid.UUID{edge.SourceID, edge.TargetID})
+		delete(want, edge.ID)
 	}
-	if len(graph) != 4 {
-		t.Fatalf("graph edges=%d, want 4", len(graph))
-	}
+	require.Empty(t, want)
 
 	outbox := NewOutboxRepository(db)
 	event := models.OutboxEvent{EventType: models.OutboxEventJournal, DeduplicationKey: "lifecycle", Payload: `{}`}

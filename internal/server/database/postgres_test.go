@@ -147,71 +147,66 @@ func addMigrateInitExpectations(mock sqlmock.Sqlmock) {
 }
 
 func TestDB_RunMigrations(t *testing.T) {
-	// Тестирование функции применения миграций
-	dbMock, mock, db := setupMockDB(t)
-	defer dbMock.Close()
-
-	// Сценарий: директория с миграциями не найдена (должна быть явная ошибка)
 	t.Run("dir not found", func(t *testing.T) {
-		err := db.RunMigrations("non_existent_dir_123")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "not found")
+		sqlDB, mock, db := setupMockDB(t)
+		defer sqlDB.Close()
+		require.ErrorContains(t, db.RunMigrations("non_existent_dir_123"), "not found")
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	// Сценарий: передан файл вместо директории (должна быть ошибка)
 	t.Run("not a dir", func(t *testing.T) {
+		sqlDB, mock, db := setupMockDB(t)
+		defer sqlDB.Close()
 		tmpFile := filepath.Join(t.TempDir(), "file.txt")
-		os.WriteFile(tmpFile, []byte("data"), 0644)
-		err := db.RunMigrations(tmpFile)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "is not a directory")
+		require.NoError(t, os.WriteFile(tmpFile, []byte("data"), 0600))
+		require.ErrorContains(t, db.RunMigrations(tmpFile), "is not a directory")
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	// Сценарий: ошибка в самом процессе инстанцирования драйвера миграций
-	t.Run("driver creation or migrate instance fails", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		// Since we don't mock the complex golang-migrate queries here, it will fail
-		// during driver instantiation or migrations, which still gives coverage.
-		err := db.RunMigrations(tmpDir)
-		assert.Error(t, err)
-	})
-
-	// Сценарий: успешное применение миграций (на уровне моков)
-	t.Run("success (mocked driver)", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		os.WriteFile(filepath.Join(tmpDir, "000001_init.up.sql"), []byte("CREATE TABLE test (id int);"), 0644)
-
-		// Just provide a generic mock that allows some queries to pass. We don't care if it fully succeeds.
-		mock.ExpectQuery(`(?i)SELECT CURRENT_DATABASE\(\)`).WillReturnRows(sqlmock.NewRows([]string{"current_database"}).AddRow("testdb"))
-		err := db.RunMigrations(tmpDir)
-		assert.Error(t, err) // We expect error because we are not fully mocking golang-migrate
+	t.Run("schema lookup fails during compatibility check", func(t *testing.T) {
+		assertMigrationSchemaLookupFailure(t, (*DB).RunMigrations)
 	})
 }
 
 func TestDB_GetMigrationStatus(t *testing.T) {
-	// Тестирование функции получения статуса применения миграций
 	t.Run("dir not found", func(t *testing.T) {
-		dbMock, _, db := setupMockDB(t)
-		defer dbMock.Close()
+		sqlDB, mock, db := setupMockDB(t)
+		defer sqlDB.Close()
 		status, err := db.GetMigrationStatus("non_existent_dir_123")
-		require.Error(t, err)
+		require.ErrorContains(t, err, "not found")
 		require.Nil(t, status)
-		assert.Contains(t, err.Error(), "not found")
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("success", func(t *testing.T) {
-		dbMock, mock, db := setupMockDB(t)
-		defer dbMock.Close()
-		tmpDir := t.TempDir()
-		os.WriteFile(filepath.Join(tmpDir, "000001_init.up.sql"), []byte("CREATE TABLE test (id int);"), 0644)
-		os.WriteFile(filepath.Join(tmpDir, "000001_init.down.sql"), []byte("DROP TABLE test;"), 0644)
-		os.WriteFile(filepath.Join(tmpDir, "000002_add_col.up.sql"), []byte("ALTER TABLE test ADD col int;"), 0644)
-
-		mock.ExpectQuery(`(?i)SELECT CURRENT_DATABASE\(\)`).WillReturnRows(sqlmock.NewRows([]string{"current_database"}).AddRow("testdb"))
-		status, err := db.GetMigrationStatus(tmpDir)
-		require.Error(t, err) // Expected to fail due to partial mock
+	t.Run("querying version fails after driver initialization", func(t *testing.T) {
+		sqlDB, mock, db := setupMockDB(t)
+		defer sqlDB.Close()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "000001_init.up.sql"), []byte("CREATE TABLE test (id int);"), 0600))
+		addMigrateInitExpectations(mock)
+		mock.ExpectQuery(`SELECT version, dirty FROM .*schema_migrations`).WillReturnError(sql.ErrConnDone)
+		status, err := db.GetMigrationStatus(dir)
+		require.ErrorContains(t, err, "failed to get migration version")
+		require.ErrorContains(t, err, sql.ErrConnDone.Error())
 		require.Nil(t, status)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+func assertMigrationSchemaLookupFailure(t *testing.T, operation func(*DB, string) error) {
+	t.Helper()
+	sqlDB, mock, db := setupMockDB(t)
+	defer sqlDB.Close()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "000001_init.up.sql"), []byte("CREATE TABLE test (id int);"), 0600))
+	mock.ExpectQuery(`(?i)SELECT CURRENT_DATABASE\(\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"current_database"}).AddRow("testdb"))
+	mock.ExpectQuery(`(?i)SELECT CURRENT_SCHEMA\(\)`).WillReturnError(sql.ErrConnDone)
+
+	err := operation(db, dir)
+	require.ErrorContains(t, err, "failed to create migration driver")
+	require.ErrorContains(t, err, sql.ErrConnDone.Error())
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestDB_MigratorCloseKeepsSharedDatabaseOpen(t *testing.T) {
@@ -365,24 +360,7 @@ func TestApplyMigrationCompatibility(t *testing.T) {
 }
 
 func TestDB_RollbackMigration(t *testing.T) {
-	// Тестирование функции отката последней миграции
-	t.Run("driver creation fails", func(t *testing.T) {
-		dbMock, _, db := setupMockDB(t)
-		defer dbMock.Close()
-		tmpDir := t.TempDir()
-		err := db.RollbackMigration(tmpDir)
-		assert.Error(t, err)
-	})
-
-	t.Run("success", func(t *testing.T) {
-		dbMock, mock, db := setupMockDB(t)
-		defer dbMock.Close()
-		tmpDir := t.TempDir()
-		os.WriteFile(filepath.Join(tmpDir, "000001_init.up.sql"), []byte("CREATE TABLE test (id int);"), 0644)
-
-		mock.ExpectQuery(`(?i)SELECT CURRENT_DATABASE\(\)`).WillReturnRows(sqlmock.NewRows([]string{"current_database"}).AddRow("testdb"))
-
-		err := db.RollbackMigration(tmpDir)
-		require.Error(t, err) // Failed properly on incomplete mocks
+	t.Run("schema lookup fails during compatibility check", func(t *testing.T) {
+		assertMigrationSchemaLookupFailure(t, (*DB).RollbackMigration)
 	})
 }

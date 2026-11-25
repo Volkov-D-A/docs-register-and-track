@@ -53,7 +53,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	}
 	require.NoError(t, json.NewDecoder(loginResult.Body).Decode(&loginBody))
 	token := loginBody.AccessToken
-	year := time.Now().Year()
+	year := time.Now().In(models.OrganizationLocation()).Year()
 
 	createBody := fmt.Sprintf(`{"name":"Incoming","index":"01-01","year":%d,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number","startNumber":0}`, year)
 	create := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(createBody))

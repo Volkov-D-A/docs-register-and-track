@@ -1,3 +1,5 @@
+ARG POSTGRES_VERSION=18.3
+
 FROM --platform=$BUILDPLATFORM golang:1.27.1 AS build
 
 ARG TARGETOS=linux
@@ -20,7 +22,7 @@ RUN test "$(go run ./cmd/docflow-server version)" = "$VERSION" \
          CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "$flags" -o /out/docflow-server ./cmd/docflow-server; \
        fi
 
-FROM postgres:18.3-alpine
+FROM postgres:${POSTGRES_VERSION}-alpine
 
 ARG VERSION=dev
 ARG BUILD_IDENTITY

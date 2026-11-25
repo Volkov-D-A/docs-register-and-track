@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
 )
 
 func TestServerSessionRepositoryLifecycle(t *testing.T) {
@@ -59,4 +60,36 @@ func TestServerSessionRepositoryActivity(t *testing.T) {
 	assert.Equal(t, 5, sessions)
 	assert.Equal(t, 3, users)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestServerSessionRepositoryActivityBoundariesIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	activeSince := now.Add(-15 * time.Minute)
+	multiTokenUser := insertIntegrationUser(t, db, "activity-multiple-tokens")
+	boundaryUser := insertIntegrationUser(t, db, "activity-boundary")
+	inactiveUser := insertIntegrationUser(t, db, "activity-old")
+	revokedUser := insertIntegrationUser(t, db, "activity-revoked")
+	expiredUser := insertIntegrationUser(t, db, "activity-expired")
+	for _, session := range []struct {
+		user      uuid.UUID
+		seen      time.Time
+		expires   time.Time
+		revokedAt *time.Time
+	}{
+		{multiTokenUser, now, now.Add(time.Hour), nil},
+		{multiTokenUser, now.Add(-time.Minute), now.Add(time.Hour), nil},
+		{boundaryUser, activeSince, now.Add(time.Hour), nil},
+		{inactiveUser, activeSince.Add(-time.Second), now.Add(time.Hour), nil},
+		{revokedUser, now, now.Add(time.Hour), &now},
+		{expiredUser, now, now, nil},
+	} {
+		execSQL(t, db, `INSERT INTO server_sessions(user_id, token_hash, last_seen_at, expires_at, revoked_at)
+			VALUES ($1, $2, $3, $4, $5)`, session.user, []byte(uuid.NewString()), session.seen, session.expires, session.revokedAt)
+	}
+
+	sessions, users, err := NewServerSessionRepository(database.Wrap(db)).Activity(now, activeSince)
+	require.NoError(t, err)
+	require.Equal(t, 4, sessions)
+	require.Equal(t, 2, users)
 }

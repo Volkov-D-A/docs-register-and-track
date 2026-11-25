@@ -204,48 +204,24 @@ func (r *LinkRepository) GetByDocumentID(ctx context.Context, docID uuid.UUID) (
 // GetGraph — получить связанный граф документов с помощью рекурсивного CTE.
 // Находит все документы, связанные с rootID, обходя оба направления
 func (r *LinkRepository) GetGraph(ctx context.Context, rootID uuid.UUID) ([]models.DocumentLink, error) {
-	// Рекурсивный CTE для поиска всех связанных документов
+	// UNION visits each document once, including when the component contains cycles.
 	query := `
-		WITH RECURSIVE doc_graph AS (
-			-- Base case: direct links to/from the root document
-			SELECT 
-				l.id,
-				ds.kind AS source_type,
-				l.source_document_id AS source_id,
-				dt.kind AS target_type,
-				l.target_document_id AS target_id,
-				l.link_type,
-				1 as depth
-			FROM document_links l
-			JOIN documents ds ON ds.id = l.source_document_id
-			JOIN documents dt ON dt.id = l.target_document_id
-			WHERE source_document_id = $1 OR target_document_id = $1
-			
+		WITH RECURSIVE reachable(id) AS (
+			SELECT $1::uuid
 			UNION
-			
-			-- Recursive step: find links connected to documents in the graph
-			SELECT 
-				l.id,
-				ds.kind AS source_type,
-				l.source_document_id AS source_id,
-				dt.kind AS target_type,
-				l.target_document_id AS target_id,
-				l.link_type,
-				g.depth + 1
-			FROM document_links l
-			JOIN documents ds ON ds.id = l.source_document_id
-			JOIN documents dt ON dt.id = l.target_document_id
-			JOIN doc_graph g ON (
-				l.source_document_id = g.target_id OR
-				l.target_document_id = g.source_id OR
-				l.source_document_id = g.source_id OR
-				l.target_document_id = g.target_id
-			)
-			WHERE g.depth < 5 AND l.id != g.id -- Limit depth to prevent infinite loops (though usually DAG)
+			SELECT neighbor.id
+			FROM reachable r
+			CROSS JOIN LATERAL (
+				SELECT target_document_id AS id FROM document_links WHERE source_document_id = r.id
+				UNION ALL
+				SELECT source_document_id AS id FROM document_links WHERE target_document_id = r.id
+			) neighbor
 		)
-		SELECT DISTINCT 
-			id, source_type, source_id, target_type, target_id, link_type
-		FROM doc_graph
+		SELECT l.id, ds.kind, l.source_document_id, dt.kind, l.target_document_id, l.link_type
+		FROM reachable r
+		JOIN document_links l ON l.source_document_id = r.id
+		JOIN documents ds ON ds.id = l.source_document_id
+		JOIN documents dt ON dt.id = l.target_document_id
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, rootID)

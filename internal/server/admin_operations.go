@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -26,7 +27,16 @@ func parsePositiveInt(value string, fallback int) int {
 }
 
 func (api *managementAPI) getAdminAuditLog(w http.ResponseWriter, r *http.Request) {
-	result, err := api.adminAudit(authenticatedFromContext(r.Context()).User).GetAll(parsePositiveInt(r.URL.Query().Get("page"), 1), parsePositiveInt(r.URL.Query().Get("pageSize"), 50))
+	query := r.URL.Query()
+	page, parseErr := strconv.ParseInt(query.Get("page"), 10, strconv.IntSize)
+	if page > 0 && errors.Is(parseErr, strconv.ErrRange) {
+		writeUserError(w, models.NewBadRequest("Слишком большой номер страницы"))
+		return
+	}
+	if parseErr != nil || page < 1 {
+		page = 1
+	}
+	result, err := api.adminAudit(authenticatedFromContext(r.Context()).User).GetAll(int(page), parsePositiveInt(query.Get("pageSize"), 50))
 	if err != nil {
 		writeUserError(w, err)
 		return

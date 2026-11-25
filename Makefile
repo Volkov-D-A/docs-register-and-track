@@ -75,7 +75,7 @@ docker-server-push: _check-docker _check-docflow-server-version _build-compiler
 	@set -eu; \
 	 identity="$$(build/bin/docflow-go identity)"; \
 	 tag="$(DOCFLOW_SERVER_VERSION).$$(printf '%s' "$$identity" | cut -d: -f1)-$$(printf '%s' "$$identity" | cut -d: -f2)"; \
-	 docker build --platform $(DOCKER_PLATFORM) --build-arg VERSION=$(DOCFLOW_SERVER_VERSION) --build-arg BUILD_IDENTITY="$$identity" --build-arg LOCAL_BUILD=0 -f build/server/Dockerfile -t $(DOCKERHUB_IMAGE):$$tag .; \
+	 docker build --platform $(DOCKER_PLATFORM) --build-arg POSTGRES_VERSION="$(or $(strip $(POSTGRES_VERSION)),18.3)" --build-arg VERSION=$(DOCFLOW_SERVER_VERSION) --build-arg BUILD_IDENTITY="$$identity" --build-arg LOCAL_BUILD=0 -f build/server/Dockerfile -t $(DOCKERHUB_IMAGE):$$tag .; \
 	 test "$$identity" = "$$(build/bin/docflow-go identity)" || { echo 'Sources changed during image build; publication cancelled' >&2; exit 1; }; \
 	 docker push $(DOCKERHUB_IMAGE):$$tag; \
 	 docker tag $(DOCKERHUB_IMAGE):$$tag $(DOCKERHUB_IMAGE):latest; \

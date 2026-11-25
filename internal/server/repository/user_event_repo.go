@@ -42,6 +42,9 @@ const userEventInsertQuery = `
 
 // GetList возвращает список событий пользователя.
 func (r *UserEventRepository) GetList(userID uuid.UUID, filter models.UserEventFilter) (*models.PagedResult[models.UserEvent], error) {
+	if err := models.ValidatePageNumber(filter.Page); err != nil {
+		return nil, err
+	}
 	if filter.Page < 1 {
 		filter.Page = 1
 	}
@@ -70,12 +73,14 @@ func (r *UserEventRepository) GetList(userID uuid.UUID, filter models.UserEventF
 	query := fmt.Sprintf(`
 		SELECT
 			e.id,
-			e.document_id, e.document_kind, e.document_number,
+			e.document_id,
+			COALESCE(NULLIF(e.document_kind, ''), d.kind),
+			COALESCE(NULLIF(e.document_number, ''), d.registration_number),
 			e.entity_type, e.event_type,
 			e.title, e.message,
 			e.created_at, e.read_at, d.registration_date
 		FROM user_events e
-		LEFT JOIN documents d ON d.id = e.document_id
+		JOIN documents d ON d.id = e.document_id
 		%s
 		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT $2 OFFSET $3

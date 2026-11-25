@@ -136,6 +136,7 @@ func TestSessionEventsRevalidateSessionBeforeDelivery(t *testing.T) {
 
 func TestSessionEventsDeliverOnlyReadableDocumentChanges(t *testing.T) {
 	documentID := uuid.New()
+	deniedID := uuid.New()
 	user := &models.User{ID: uuid.New(), IsActive: true}
 	hash := sha256.Sum256([]byte("secret"))
 	sessions := &fakeAuthSessions{hash: hash[:], session: &models.ServerSession{UserID: user.ID}}
@@ -153,6 +154,7 @@ func TestSessionEventsDeliverOnlyReadableDocumentChanges(t *testing.T) {
 	writer.onFlush = func() {
 		flushes++
 		if flushes == 1 {
+			api.events.PublishChange(liveevents.Change{DocumentID: deniedID.String(), Resource: "controls"})
 			api.events.PublishChange(liveevents.Change{DocumentID: documentID.String(), Resource: "controls"})
 		} else {
 			cancel()
@@ -164,6 +166,8 @@ func TestSessionEventsDeliverOnlyReadableDocumentChanges(t *testing.T) {
 	require.Contains(t, recorder.Body.String(), `event: document-changed`)
 	require.Contains(t, recorder.Body.String(), `"documentId":"`+documentID.String()+`"`)
 	require.Contains(t, recorder.Body.String(), `"resource":"controls"`)
+	require.NotContains(t, recorder.Body.String(), deniedID.String())
+	require.Equal(t, 1, strings.Count(recorder.Body.String(), "event: document-changed\n"))
 	require.NotContains(t, recorder.Body.String(), user.ID.String())
 }
 
@@ -199,9 +203,31 @@ func TestDocumentChangesFilterAccessAndIncludeRevokedRecipients(t *testing.T) {
 }
 
 func TestDocumentChangesCloseStreamOnReadPolicyFailure(t *testing.T) {
-	api := &managementAPI{eventAccess: func(*models.User) eventDocumentAccess { return eventAccessStub{err: context.DeadlineExceeded} }}
-	_, err := api.readableChanges(&models.User{}, []liveevents.Change{{DocumentID: uuid.NewString(), Resource: "document"}})
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	user := &models.User{ID: uuid.New(), IsActive: true}
+	hash := sha256.Sum256([]byte("secret"))
+	sessions := &fakeAuthSessions{hash: hash[:], session: &models.ServerSession{UserID: user.ID}}
+	api := &managementAPI{events: &liveevents.Bus{}, authUsers: &fakeAuthUsers{user: user}, sessions: sessions}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer secret")
+	recorder := httptest.NewRecorder()
+	policyCalls := 0
+	api.eventAccess = func(*models.User) eventDocumentAccess {
+		policyCalls++
+		api.events.Publish("user:" + user.ID.String())
+		return eventAccessStub{err: context.DeadlineExceeded}
+	}
+	writer := &eventTestWriter{ResponseRecorder: recorder, onFlush: func() {
+		if policyCalls == 0 {
+			api.events.PublishChange(liveevents.Change{DocumentID: uuid.NewString(), Resource: "document"})
+		}
+	}}
+	api.Handler().ServeHTTP(writer, req)
+	require.NoError(t, ctx.Err(), "handler must return before the request times out")
+	require.Equal(t, 1, policyCalls)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, "event: resync\ndata: null\n\n", recorder.Body.String())
 }
 
 func TestVisibilityChangesInvalidateWholeGraphWithoutDocumentMetadata(t *testing.T) {

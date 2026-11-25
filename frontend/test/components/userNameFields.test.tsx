@@ -55,6 +55,30 @@ test('initial administrator form sends separate names with no editable login', a
     await waitFor(() => expect(setup).toHaveBeenCalledWith({ password: 'AdminPassw0rd!', lastName: 'Иванов', firstName: 'Иван', patronymic: '', noPatronymic: true }));
 });
 
+test.each([
+    ['AUTHENTICATION_RATE_LIMITED', 429, 'Слишком много попыток входа. Подождите и попробуйте войти позже.'],
+    ['INVALID_CREDENTIALS', 401, 'Неверный логин или пароль. Проверьте данные и попробуйте снова.'],
+    ['USER_LOCKED', 403, 'Учетная запись заблокирована после 5 неверных попыток входа. Обратитесь к администратору для повторной активации.'],
+] as const)('login shows the message for %s', async (code, status, expected) => {
+    const { useAuthStore } = await import('../../src/store/useAuthStore');
+    const previous = useAuthStore.getState();
+    const requestId = '435a3c95-0024-4907-b2df-de1b5b5c31bc';
+    const login = vi.fn().mockRejectedValue(JSON.stringify({ code, status, message: 'строка сервера', requestId }));
+    installWailsMock({ AuthService: { NeedsInitialSetup: vi.fn().mockResolvedValue(false), Login: login } });
+    const { unmount } = renderWithApp(<LoginPage />);
+    const user = userEvent.setup();
+    try {
+        fireEvent.change(await screen.findByPlaceholderText('Логин'), { target: { value: 'ivanov' } });
+        fireEvent.change(screen.getByPlaceholderText('Пароль'), { target: { value: 'test-password' } });
+        await user.click(screen.getByRole('button', { name: 'Войти' }));
+        expect(await screen.findByText(`${expected} Код обращения: ${requestId}.`)).toBeInTheDocument();
+        expect(login).toHaveBeenCalledExactlyOnceWith('ivanov', 'test-password');
+    } finally {
+        unmount();
+        useAuthStore.setState(previous);
+    }
+});
+
 test('profile edits separate names and cancellation restores the saved fields', async () => {
     const { default: ProfilePage } = await import('../../src/pages/ProfilePage');
     const { useAuthStore } = await import('../../src/store/useAuthStore');

@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import { useDocumentRefresh } from '../hooks/useDocumentRefresh';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Table, Spin, App, Tooltip, Typography } from 'antd';
@@ -30,25 +31,32 @@ const JournalList: React.FC<JournalListProps> = ({ documentId }) => {
     const [entries, setEntries] = useState<JournalEntry[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
 
+    const { run, invalidate } = useLatestRequest();
+
     const loadJournal = useCallback(async () => {
         setLoading(true);
-        try {
+        await run(async () => {
             const { GetByDocumentID } = await import('../../wailsjs/go/services/JournalService');
-            const res = await GetByDocumentID(documentId);
-            setEntries(res || []);
-
-        } catch (err: unknown) {
-            message.error(formatAppError(err, 'Ошибка загрузки журнала'));
-        } finally {
-            setLoading(false);
-        }
-    }, [documentId, message]);
+            return GetByDocumentID(documentId);
+        }, {
+            onSuccess: (result) => setEntries(result || []),
+            onError: (error) => {
+                setEntries([]);
+                message.error(formatAppError(error, 'Ошибка загрузки журнала'));
+            },
+            onSettled: () => setLoading(false),
+        });
+    }, [documentId, message, run]);
 
     useEffect(() => {
+        setEntries([]);
         if (documentId) {
-            loadJournal();
+            void loadJournal();
+        } else {
+            setLoading(false);
         }
-    }, [documentId, loadJournal]);
+        return invalidate;
+    }, [documentId, invalidate, loadJournal]);
 
     useDocumentRefresh(documentId, 'journal', loadJournal);
 
@@ -104,7 +112,7 @@ const JournalList: React.FC<JournalListProps> = ({ documentId }) => {
     ];
 
     if (loading) {
-        return <div style={{ textAlign: 'center', padding: 20 }}><Spin /></div>;
+        return <div style={{ textAlign: 'center', padding: 20 }}><Spin aria-label="Загрузка журнала" /></div>;
     }
 
     return (

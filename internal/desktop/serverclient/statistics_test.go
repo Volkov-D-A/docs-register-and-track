@@ -24,7 +24,10 @@ func TestStatisticsClientUsesTypedAuthenticatedEndpoints(t *testing.T) {
 			assert.Equal(t, "/api/v1/statistics/documents/report", r.URL.Path)
 			var body map[string]any
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-			assert.Equal(t, "kind", body["groupBy"])
+			assert.Equal(t, map[string]any{
+				"startDate": "2026-01-01", "endDate": "2026-09-01", "groupBy": "kind",
+				"kindCode": "incoming_letter", "nomenclatureId": "nomenclature-1", "userId": "registrar-2",
+			}, body)
 			assert.NotContains(t, body, "accessScope")
 			return response(http.StatusOK, `{"rows":[],"total":0}`), nil
 		default:
@@ -35,7 +38,7 @@ func TestStatisticsClientUsesTypedAuthenticatedEndpoints(t *testing.T) {
 
 	_, err := client.GetDocumentStatistics(context.Background())
 	require.NoError(t, err)
-	_, err = client.GetDocumentReport(context.Background(), "2026-01-01", "2026-09-01", "kind", "", "", "")
+	_, err = client.GetDocumentReport(context.Background(), "2026-01-01", "2026-09-01", "kind", "incoming_letter", "nomenclature-1", "registrar-2")
 	require.NoError(t, err)
 	assert.Equal(t, 2, requestNumber)
 }

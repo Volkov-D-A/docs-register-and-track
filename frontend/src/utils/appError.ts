@@ -22,6 +22,10 @@ const CODE_COPY: Record<string, { message: string; action: string; allowDetail?:
         message: 'Неверный логин или пароль',
         action: 'Проверьте данные и попробуйте снова.',
     },
+    AUTHENTICATION_RATE_LIMITED: {
+        message: 'Слишком много попыток входа',
+        action: 'Подождите и попробуйте войти позже.',
+    },
     USER_INACTIVE: {
         message: 'Пользователь деактивирован',
         action: 'Обратитесь к администратору для восстановления доступа.',

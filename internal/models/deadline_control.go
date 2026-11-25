@@ -173,6 +173,9 @@ func (r DeadlineRecurrence) Validate() error {
 	return nil
 }
 
+// ErrDeadlineCalendarExhausted indicates that a valid recurrence has no next date.
+var ErrDeadlineCalendarExhausted = NewBadRequest("следующий срок выходит за диапазон календарных дат")
+
 func (r DeadlineRecurrence) Next(planned string) (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
@@ -200,7 +203,7 @@ func (r DeadlineRecurrence) Next(planned string) (string, error) {
 		date = first.AddDate(0, 0, day-1)
 	}
 	if date.Year() > 9999 {
-		return "", NewBadRequest("следующий срок выходит за диапазон календарных дат")
+		return "", ErrDeadlineCalendarExhausted
 	}
 	return date.Format(time.DateOnly), nil
 }

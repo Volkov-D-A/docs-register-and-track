@@ -5,6 +5,8 @@ import dayjs from 'dayjs';
 import locale from 'antd/es/date-picker/locale/ru_RU';
 import { DOCUMENT_KIND_INCOMING_LETTER, getDocumentKindLabel, getDocumentKindMeta } from '../../constants/documentKinds';
 import { useCurrentAccessSummary } from '../../hooks/useCurrentAccessSummary';
+import { useLatestRequest } from '../../hooks/useLatestRequest';
+import { useOrganizationDay } from '../../hooks/useOrganizationDay';
 import { useDocumentCommandKey } from '../../hooks/useDocumentCommandKey';
 import { formatAppError } from '../../utils/appError';
 import { confirmDiscardFormChanges } from '../../utils/dirtyForm';
@@ -12,6 +14,7 @@ import { dto } from '../../../wailsjs/go/models';
 
 const NomenclatureTab: React.FC = () => {
   const { message, modal } = App.useApp();
+  const [listRevision, setListRevision] = useState(0);
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -23,24 +26,28 @@ const NomenclatureTab: React.FC = () => {
   const { getKey: getAdminCreateKey, reset: resetAdminCreateCommand } = useDocumentCommandKey();
   const [form] = Form.useForm();
   const [adminCreateForm] = Form.useForm();
-  const currentYear = new Date().getFullYear();
-  const [filterYear, setFilterYear] = useState(currentYear);
+  const organizationDay = useOrganizationDay();
+  const currentYear = Number(organizationDay.slice(0, 4));
+  const [selectedYear, setSelectedYear] = useState<number>();
+  const filterYear = selectedYear ?? currentYear;
   const { kinds: allDocumentKinds } = useCurrentAccessSummary();
 
+  const { run: runLatestList } = useLatestRequest();
   const load = useCallback(async () => {
     setLoading(true);
-    try {
+    await runLatestList(async () => {
       const { GetAll } = await import('../../../wailsjs/go/services/NomenclatureService');
-      const items = await GetAll(filterYear, '');
-      setData(items || []);
-    } catch (error: unknown) {
-      message.error(formatAppError(error));
-    } finally {
-      setLoading(false);
-    }
-  }, [filterYear, message]);
+      return GetAll(filterYear, '');
+    }, {
+      onSuccess: (items) => setData(items || []),
+      onError: (error) => message.error(formatAppError(error)),
+      onSettled: () => setLoading(false),
+    });
+  }, [filterYear, message, runLatestList]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load, listRevision]);
 
   const onSave = async (values: any) => {
     if (loading) {
@@ -60,7 +67,7 @@ const NomenclatureTab: React.FC = () => {
       setModalOpen(false);
       form.resetFields();
       setEditItem(null);
-      await load();
+      setListRevision((revision) => revision + 1);
     } catch (error: unknown) {
       message.error(formatAppError(error));
     } finally {
@@ -77,7 +84,7 @@ const NomenclatureTab: React.FC = () => {
       const { Delete } = await import('../../../wailsjs/go/services/NomenclatureService');
       await Delete(id);
       message.success('Правило нумерации удалено');
-      await load();
+      setListRevision((revision) => revision + 1);
     } catch (error: unknown) {
       message.error(formatAppError(error));
     } finally {
@@ -93,7 +100,7 @@ const NomenclatureTab: React.FC = () => {
       mode: 'insert_shift',
       number: record.nextNumber || 1,
       suffix: '',
-      registrationDate: dayjs(),
+      registrationDate: dayjs(organizationDay),
     });
     setAdminCreateModalOpen(true);
   };
@@ -124,7 +131,7 @@ const NomenclatureTab: React.FC = () => {
       setAdminCreateModalOpen(false);
       setAdminCreateItem(null);
       adminCreateForm.resetFields();
-      await load();
+      setListRevision((revision) => revision + 1);
     } catch (error: unknown) {
       message.error(formatAppError(error));
     } finally {
@@ -192,8 +199,8 @@ const NomenclatureTab: React.FC = () => {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Select value={filterYear} onChange={setFilterYear} style={{ width: 100 }}>
-          {[currentYear - 1, currentYear, currentYear + 1].map((year) => (
+        <Select value={filterYear} onChange={(year) => setSelectedYear(year === currentYear ? undefined : year)} style={{ width: 100 }}>
+          {[...new Set([currentYear - 1, currentYear, currentYear + 1, filterYear])].sort((a, b) => a - b).map((year) => (
             <Select.Option key={year} value={year}>{year}</Select.Option>
           ))}
         </Select>

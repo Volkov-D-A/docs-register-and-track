@@ -80,11 +80,11 @@ export const administrativeOrderPageConfig = {
             render: (_: any, record: any) => (
                 <Space>
                     <Tooltip title="Просмотреть карточку документа">
-                        <Button size="small" icon={<EyeOutlined />} onClick={() => openViewModal(record.id)} />
+                        <Button size="small" aria-label="Открыть документ" icon={<EyeOutlined />} onClick={() => openViewModal(record.id)} />
                     </Tooltip>
                     {!isExecutorOnly && (
                         <Tooltip title="Редактировать документ">
-                            <Button size="small" icon={<EditOutlined />} onClick={() => onEdit(record)} />
+                            <Button size="small" aria-label="Редактировать документ" icon={<EditOutlined />} onClick={() => onEdit(record)} />
                         </Tooltip>
                     )}
                 </Space>

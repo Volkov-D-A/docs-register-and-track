@@ -283,6 +283,14 @@ type OutgoingDocumentFilter struct {
 	Cursor          string               `json:"cursor,omitempty"`
 }
 
+// ValidatePageNumber limits offset pagination before an offset is calculated.
+func ValidatePageNumber(page int) error {
+	if page > 10_000 {
+		return NewBadRequest("Слишком большой номер страницы")
+	}
+	return nil
+}
+
 // PagedResult — постраничный результат
 type PagedResult[T any] struct {
 	Items      []T `json:"items"`

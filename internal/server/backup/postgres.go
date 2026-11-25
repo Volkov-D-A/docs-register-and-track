@@ -59,22 +59,14 @@ func (p PostgreSQL) Open(ctx context.Context) (*sql.DB, error) {
 	}
 	return db, nil
 }
-func (p PostgreSQL) Dump(ctx context.Context, file string, maxBytes int64) error {
-	db, err := p.Open(ctx)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
+
+// CheckDumpVersion checks the same version condition used by backups.
+func CheckDumpVersion(ctx context.Context, db *sql.DB) error {
 	var version int
-	if err = db.QueryRowContext(ctx, "SHOW server_version_num").Scan(&version); err != nil {
+	if err := db.QueryRowContext(ctx, "SHOW server_version_num").Scan(&version); err != nil {
 		return err
 	}
-	cmd, cleanup, err := p.command(ctx, "pg_dump", "--version")
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	raw, err := cmd.Output()
+	raw, err := exec.CommandContext(ctx, "pg_dump", "--version").Output()
 	if err != nil {
 		return fmt.Errorf("pg_dump unavailable: %w", err)
 	}
@@ -83,8 +75,23 @@ func (p PostgreSQL) Dump(ctx context.Context, file string, maxBytes int64) error
 		return fmt.Errorf("invalid pg_dump version")
 	}
 	major, err := strconv.Atoi(strings.Split(fields[2], ".")[0])
-	if err != nil || major != version/10000 {
-		return fmt.Errorf("pg_dump major version must match PostgreSQL")
+	if err != nil {
+		return fmt.Errorf("invalid pg_dump version: %w", err)
+	}
+	if major != version/10000 {
+		return fmt.Errorf("pg_dump major version %d must match PostgreSQL major version %d", major, version/10000)
+	}
+	return nil
+}
+
+func (p PostgreSQL) Dump(ctx context.Context, file string, maxBytes int64) error {
+	db, err := p.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := CheckDumpVersion(ctx, db); err != nil {
+		return err
 	}
 	cmd, cleanupDump, err := p.command(ctx, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	if err != nil {

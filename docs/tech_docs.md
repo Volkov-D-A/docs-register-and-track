@@ -296,7 +296,7 @@ outbox consumer. Команды и transactional events фиксируются
 metric snapshots в operational log не отправляются. Desktop выполняет все
 business и migration operations через HTTP API сервиса.
 
-Container image собирается через `build/server/Dockerfile` на runtime PostgreSQL 18 Alpine
+Container image собирается через `build/server/Dockerfile` на PostgreSQL Alpine с версией из `POSTGRES_VERSION` (по умолчанию 18.3)
 под непривилегированным пользователем, со штатными `pg_dump` и `pg_restore`. В image не копируются production config
 и secrets; настройки передаются при запуске через env-файл или механизм
 оркестратора; JSON-конфигурацию сервер не читает. Корневой `docker-compose.yaml`
@@ -304,7 +304,7 @@ Container image собирается через `build/server/Dockerfile` на r
 Команды автоматически передают версию и идентичность сборки, не меняя `.env`.
 `make dev-client` отдельно запускает клиент после обновления стека. Production-пример загружает
 `hehelf/docflow-service:${DOCFLOW_SERVER_IMAGE_TAG}` (по умолчанию: `latest`)
-из Docker Hub. Оба запускают сервер рядом с PostgreSQL, Seq и Caddy
+из Docker Hub. Для опубликованного образа используйте ту же мажорную версию PostgreSQL, с которой собран образ сервера. При настроенном каталоге резервирования healthcheck проверяет совпадение мажорных версий `pg_dump` и базы. Оба профиля запускают сервер рядом с PostgreSQL, Seq и Caddy
 после готовности PostgreSQL.
 Оба хранят настройки и логины в `.env`, а пароли PostgreSQL/Seq
 и ключ шифрования настроек — в файловых secrets. Оба используют постоянный том

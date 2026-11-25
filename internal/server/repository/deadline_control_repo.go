@@ -81,10 +81,10 @@ func (r *DeadlineControlRepository) GetSeries(ctx context.Context, id string) (*
 }
 
 func (r *DeadlineControlRepository) ListControls(ctx context.Context, actor uuid.UUID, f models.DeadlineControlFilter) (*models.DeadlineControlPage, error) {
-	page, size := normalizePagination(f.Page, f.PageSize)
-	if page < 1 {
-		page = 1
+	if err := models.ValidatePageNumber(f.Page); err != nil {
+		return nil, err
 	}
+	page, size := normalizePagination(f.Page, f.PageSize)
 	result := &models.DeadlineControlPage{Items: []models.DocumentDeadlineControl{}, Page: page, PageSize: size}
 	args := []any{actor}
 	where := []string{}

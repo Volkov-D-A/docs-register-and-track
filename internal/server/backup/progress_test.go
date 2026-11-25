@@ -2,13 +2,12 @@ package backup
 
 import (
 	"context"
-	"github.com/DATA-DOG/go-sqlmock"
-	_ "github.com/lib/pq"
 	"testing"
 	"time"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,15 +62,14 @@ func TestBackupAuditIntegration(t *testing.T) {
 	require.Equal(t, "Иванов Иван", name)
 }
 
-func TestAuditRecordsOnlyFinalBackupResults(t *testing.T) {
+func TestAuditRecordsOnlyFinalBackupResultsIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	var expectedTotal int
 	for _, kind := range []string{"", "restore", "delete"} {
 		for _, state := range []string{"completed", "failed", "cancelled", "interrupted", "rolled_back", "rollback_failed", "recovery_required"} {
 			t.Run(kind+"/"+state, func(t *testing.T) {
-				db, mock, err := sqlmock.New()
-				require.NoError(t, err)
-				defer db.Close()
 				s := &Service{DB: db, Directory: t.TempDir()}
-				id := "a2b959cd-c532-4904-85d9-bf007a0d2467"
+				id := uuid.NewString()
 				at := time.Now().UTC()
 				stages := []models.BackupStage{{State: "queued", StartedAt: at}, {State: "verifying", StartedAt: at}}
 				if kind == "" {
@@ -82,13 +80,20 @@ func TestAuditRecordsOnlyFinalBackupResults(t *testing.T) {
 					require.NoError(t, s.persistOperation(&op))
 				}
 				// A newer verification result and an in-progress backup must not be audited.
-				verify := operation{BackupOperation: models.BackupOperation{ID: "a2b959cd-c532-4904-85d9-bf007a0d2468", CopyID: id, Kind: "verify", State: "completed", CreatedAt: at}, Actor: "schedule"}
+				verify := operation{BackupOperation: models.BackupOperation{ID: uuid.NewString(), CopyID: id, Kind: "verify", State: "completed", CreatedAt: at}, Actor: "schedule"}
 				require.NoError(t, s.persistOperation(&verify))
-				pending := Job{ID: "a2b959cd-c532-4904-85d9-bf007a0d2469", State: "staged", CreatedAt: at.Add(time.Second), Actor: "schedule"}
+				pending := Job{ID: uuid.NewString(), State: "staged", CreatedAt: at.Add(time.Second), Actor: "schedule"}
 				require.NoError(t, s.persist(&pending))
-				mock.ExpectExec("INSERT INTO admin_audit_log").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "backup:"+id, "schedule").WillReturnResult(sqlmock.NewResult(1, 1))
 				s.flushAudit(context.Background())
-				require.NoError(t, mock.ExpectationsWereMet())
+				s.flushAudit(context.Background())
+				expectedTotal++
+				var total int
+				require.NoError(t, db.QueryRow(`SELECT count(*) FROM admin_audit_log`).Scan(&total))
+				require.Equal(t, expectedTotal, total)
+				var action, actor string
+				require.NoError(t, db.QueryRow(`SELECT action, user_name FROM admin_audit_log WHERE outbox_deduplication_key=$1`, "backup:"+id).Scan(&action, &actor))
+				require.Equal(t, "BACKUP", action)
+				require.Equal(t, "Расписание", actor)
 			})
 		}
 	}

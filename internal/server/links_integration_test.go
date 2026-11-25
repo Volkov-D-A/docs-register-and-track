@@ -40,25 +40,26 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 	_, err = db.Exec(`INSERT INTO document_permissions (kind_code, subject_type, subject_key, action, is_allowed)
 		VALUES ('outgoing_letter', 'user', $1, 'register', TRUE)`, managerID.String())
 	require.NoError(t, err)
-	nomenclatureID, organizationID := uuid.New(), uuid.New()
+	nomenclatureID, sourceOrgID, targetOrgID := uuid.New(), uuid.New(), uuid.New()
 	_, err = db.Exec(`INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode)
 		VALUES ($1, 'Link integration', 'OUT-L', 2026, 'outgoing_letter', '/', 'index_and_number')`, nomenclatureID)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO organizations (id, name) VALUES ($1, 'Link Organization')`, organizationID)
+	_, err = db.Exec(`INSERT INTO organizations (id, name) VALUES ($1, 'Source Organization'), ($2, 'Target Organization')`, sourceOrgID, targetOrgID)
 	require.NoError(t, err)
 	documents := repository.NewOutgoingDocumentRepository(db)
 	documents.SetOutbox(repository.NewOutboxRepository(db))
-	documentDate := time.Now().UTC()
-	createDocument := func(content string) *models.OutgoingDocument {
+	documentDate := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
+	createDocument := func(content string, organizationID uuid.UUID, date time.Time) *models.OutgoingDocument {
 		document, createErr := documents.CreateWithJournal(models.CreateOutgoingDocRequest{CommandHash: "repository-fixture-hash",
 			NomenclatureID: nomenclatureID, IdempotencyKey: uuid.New(), DocumentTypeID: models.DocumentTypeLetter,
-			RecipientOrgID: organizationID, CreatedBy: managerID, OutgoingDate: documentDate, Content: content,
+			RecipientOrgID: organizationID, CreatedBy: managerID, OutgoingDate: date, Content: content,
 			PagesCount: 1, SenderSignatory: "Signer", SenderExecutor: "Executor", Addressee: "Addressee",
 		}, "CREATE", "Created %s")
 		require.NoError(t, createErr)
 		return document
 	}
-	source, target := createDocument("link source"), createDocument("link target")
+	source := createDocument("link source", sourceOrgID, documentDate)
+	target := createDocument("link target", targetOrgID, documentDate.AddDate(0, 0, 1))
 
 	api := newIntegrationManagementAPI(t, &App{db: db, cfg: &config.Config{Server: config.ServerConfig{SessionTTLHours: 12}}, metrics: observability.NewRegistry(32)})
 	login := func(login string) string {
@@ -118,17 +119,13 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 	require.Equal(t, http.StatusOK, graphResponse.Code, graphResponse.Body.String())
 	var graph models.GraphData
 	require.NoError(t, json.Unmarshal(graphResponse.Body.Bytes(), &graph))
-	require.Len(t, graph.Nodes, 2)
-	require.Len(t, graph.Edges, 1)
-	subjects := make([]string, 0, len(graph.Nodes))
-	for _, node := range graph.Nodes {
-		require.NotEmpty(t, node.Label)
-		require.Equal(t, string(models.DocumentKindOutgoingLetter), node.KindCode)
-		require.Equal(t, source.OutgoingDate.Format("02.01.2006"), node.Date)
-		require.Equal(t, "Link Organization", node.Recipient)
-		subjects = append(subjects, node.Subject)
-	}
-	require.ElementsMatch(t, []string{"link source", "link target"}, subjects)
+	require.Equal(t, []models.GraphEdge{{
+		ID: created.ID, Source: source.ID.String(), Target: target.ID.String(), Label: "related",
+	}}, graph.Edges)
+	require.ElementsMatch(t, []models.GraphNode{
+		{ID: source.ID.String(), Label: source.OutgoingNumber, KindCode: "outgoing_letter", Subject: "link source", Date: "10.09.2026", Recipient: "Source Organization"},
+		{ID: target.ID.String(), Label: target.OutgoingNumber, KindCode: "outgoing_letter", Subject: "link target", Date: "11.09.2026", Recipient: "Target Organization"},
+	}, graph.Nodes)
 
 	err = repository.NewJournalRepository(db).CreateFromOutbox(context.Background(), models.CreateJournalEntryRequest{
 		DocumentID: source.ID, UserID: managerID, Action: "LINK_INTEGRATION", Details: "server-owned journal",
