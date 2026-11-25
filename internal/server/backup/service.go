@@ -35,7 +35,30 @@ type Job struct {
 }
 type JobView = models.BackupJob
 
+const maxBackupTransferAttempts = 5
+
+func (j Job) exhaustedTransfer() bool {
+	switch j.State {
+	case "staged", "transferring", "verifying":
+		return j.Attempts >= maxBackupTransferAttempts && j.ArchiveSHA256 != ""
+	default:
+		return false
+	}
+}
+
+func (j Job) pending() bool {
+	switch j.State {
+	case "queued", "snapshotting", "staged", "transferring", "verifying":
+		return !j.exhaustedTransfer()
+	default:
+		return false
+	}
+}
+
 func (j Job) View() JobView {
+	if j.State == "staged" && j.exhaustedTransfer() {
+		j.State = "failed"
+	}
 	return JobView{Stages: j.Stages, ID: j.ID, State: j.State, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, Error: j.Error, ArchiveSize: j.ArchiveSize}
 }
 
@@ -269,7 +292,7 @@ func (s *Service) Start(ctx context.Context, actor string, due time.Time) (JobVi
 		if !due.IsZero() && job.ScheduledFor.Equal(due) {
 			return job.View(), nil
 		}
-		if job.State == "queued" || job.State == "snapshotting" || job.State == "staged" || job.State == "transferring" || job.State == "verifying" {
+		if job.pending() {
 			return JobView{}, fmt.Errorf("есть незавершённая резервная копия")
 		}
 	}
@@ -317,6 +340,12 @@ func (s *Service) Run(ctx context.Context) {
 		jobs, err := s.jobs()
 		if err == nil {
 			for _, job := range jobs {
+				if job.exhaustedTransfer() {
+					job.State = "failed"
+					job.Error = "Исчерпаны попытки отправки локального архива"
+					s.persist(&job)
+					continue
+				}
 				if job.State == "snapshotting" {
 					job.State = "interrupted"
 					job.Error = "Снимок прерван перезапуском"
@@ -362,7 +391,7 @@ func (s *Service) tick(ctx context.Context) {
 		if job.State != "queued" && job.State != "staged" && job.State != "transferring" && job.State != "verifying" {
 			continue
 		}
-		if job.Attempts >= 5 {
+		if job.Attempts >= maxBackupTransferAttempts {
 			continue
 		}
 		if job.Attempts > 0 && time.Since(job.UpdatedAt) < time.Duration(1<<job.Attempts)*time.Minute {
@@ -380,6 +409,9 @@ func (s *Service) tick(ctx context.Context) {
 			job.Error = err.Error()
 			if job.ArchiveSHA256 != "" {
 				job.State = "staged"
+				if job.exhaustedTransfer() {
+					job.State = "failed"
+				}
 			} else {
 				job.State = "failed"
 				os.RemoveAll(filepath.Join(s.Directory, job.ID))
@@ -573,7 +605,7 @@ func (s *Service) Retry(ctx context.Context, id string) error {
 		if job.ID != id {
 			continue
 		}
-		if job.ArchiveSHA256 == "" || (job.State != "staged" && job.State != "cancelled") {
+		if job.ArchiveSHA256 == "" || (job.State != "staged" && job.State != "cancelled" && job.State != "failed" && !job.exhaustedTransfer()) {
 			return fmt.Errorf("нет готового локального архива для повторной отправки")
 		}
 		settings, err := (SettingsRepository{s.DB}).Load(ctx)

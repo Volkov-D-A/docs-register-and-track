@@ -41,12 +41,19 @@ func TestServerProcessesOutboxWithoutWailsIntegration(t *testing.T) {
 
 	runContext, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
+	defer func() {
+		cancel()
+		select {
+		case err := <-runDone:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Error("server did not stop after context cancellation")
+		}
+	}()
 	go func() { runDone <- application.Run(runContext) }()
 	require.Eventually(t, func() bool {
 		var count int
 		err := db.QueryRow(`SELECT COUNT(*) FROM admin_audit_log WHERE action = 'SERVER_OUTBOX_INTEGRATION'`).Scan(&count)
 		return err == nil && count == 1
 	}, 5*time.Second, 25*time.Millisecond)
-	cancel()
-	require.NoError(t, <-runDone)
 }

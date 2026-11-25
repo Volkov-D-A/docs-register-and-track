@@ -57,8 +57,10 @@ func TestAuthLockAuditUsesOutboxTransaction(t *testing.T) {
 				api := &managementAPI{authUsers: users, audit: audit}
 				if outcome != "missing outbox" {
 					sql.ExpectBegin()
+					sql.ExpectExec("SAVEPOINT login_attempt").WillReturnResult(sqlmock.NewResult(0, 0))
 					sql.ExpectQuery(`UPDATE users SET failed_login_attempts`).WithArgs(user.ID).
 						WillReturnRows(sqlmock.NewRows([]string{"failed_login_attempts", "is_active"}).AddRow(attempts, false))
+					sql.ExpectExec("SET CONSTRAINTS active_administrator_required_after_user_update IMMEDIATE").WillReturnResult(sqlmock.NewResult(0, 0))
 					sql.ExpectExec(`UPDATE server_sessions SET revoked_at`).WithArgs(user.ID).WillReturnResult(sqlmock.NewResult(0, 1))
 					if outcome != "already locked" {
 						enqueue := sql.ExpectExec(`INSERT INTO event_outbox`).WithArgs(models.OutboxEventAudit, sqlmock.AnyArg(), sqlmock.AnyArg())

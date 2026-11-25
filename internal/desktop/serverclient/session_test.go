@@ -6,9 +6,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/stretchr/testify/assert"
@@ -75,29 +75,46 @@ func TestBearerUnauthorizedEndsSessionAcrossAllRequestPaths(t *testing.T) {
 	}
 }
 
+func awaitSessionTest[T any](t *testing.T, result <-chan T) T {
+	t.Helper()
+	select {
+	case value := <-result:
+		return value
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for session test")
+		var zero T
+		return zero
+	}
+}
+
 func TestConcurrentUnauthorizedNotifiesOnce(t *testing.T) {
 	c := sessionTestClient(t)
 	const count = 8
-	var entered, done sync.WaitGroup
-	entered.Add(count)
-	done.Add(count)
+	entered := make(chan struct{}, count)
 	release := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	var notifications atomic.Int32
 	c.SetSessionEndedHandler(func(SessionState) { notifications.Add(1) })
-	c.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-		entered.Done()
-		<-release
+	c.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
 		return sessionResponse(http.StatusUnauthorized, ""), nil
 	})
 	errs := make(chan error, count)
 	for i := 0; i < count; i++ {
-		go func() { defer done.Done(); _, err := c.Me(context.Background()); errs <- err }()
+		go func() { _, err := c.Me(ctx); errs <- err }()
 	}
-	entered.Wait()
+	for range count {
+		awaitSessionTest(t, entered)
+	}
 	close(release)
-	done.Wait()
 	for i := 0; i < count; i++ {
-		require.ErrorIs(t, <-errs, models.ErrUnauthorized)
+		require.ErrorIs(t, awaitSessionTest(t, errs), models.ErrUnauthorized)
 	}
 	assert.EqualValues(t, 1, notifications.Load())
 	assert.False(t, c.SessionState().Authenticated)
@@ -108,6 +125,8 @@ func TestOldResponseCannotInvalidateNewLogin(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			c := sessionTestClient(t)
 			entered, release := make(chan struct{}), make(chan struct{})
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
 			var notifications atomic.Int32
 			c.SetSessionEndedHandler(func(SessionState) { notifications.Add(1) })
 			c.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -115,16 +134,20 @@ func TestOldResponseCannotInvalidateNewLogin(t *testing.T) {
 					return sessionResponse(http.StatusOK, loginResponseBody()), nil
 				}
 				close(entered)
-				<-release
+				select {
+				case <-release:
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				}
 				return sessionResponse(status, `{"id":"old-user"}`), nil
 			})
 			result := make(chan error, 1)
-			go func() { _, err := c.Me(context.Background()); result <- err }()
-			<-entered
-			_, err := c.Login(context.Background(), "new-user", "password")
+			go func() { _, err := c.Me(ctx); result <- err }()
+			awaitSessionTest(t, entered)
+			_, err := c.Login(ctx, "new-user", "password")
 			require.NoError(t, err)
 			close(release)
-			require.ErrorIs(t, <-result, models.ErrUnauthorized)
+			require.ErrorIs(t, awaitSessionTest(t, result), models.ErrUnauthorized)
 			assert.Equal(t, "new-user", c.SessionState().UserID)
 			assert.True(t, c.SessionState().Authenticated)
 			assert.Zero(t, notifications.Load())
@@ -135,23 +158,29 @@ func TestOldResponseCannotInvalidateNewLogin(t *testing.T) {
 func TestSlowLogoutCannotEraseNewLogin(t *testing.T) {
 	c := sessionTestClient(t)
 	entered, release := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	c.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path == "/api/v1/auth/login" {
 			return sessionResponse(http.StatusOK, loginResponseBody()), nil
 		}
 		assert.Equal(t, "Bearer old-token", req.Header.Get("Authorization"))
 		close(entered)
-		<-release
+		select {
+		case <-release:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
 		return sessionResponse(http.StatusUnauthorized, ""), nil
 	})
 	done := make(chan error, 1)
-	go func() { done <- c.Logout(context.Background()) }()
-	<-entered
+	go func() { done <- c.Logout(ctx) }()
+	awaitSessionTest(t, entered)
 	assert.False(t, c.SessionState().Authenticated)
-	_, err := c.Login(context.Background(), "new-user", "password")
+	_, err := c.Login(ctx, "new-user", "password")
 	require.NoError(t, err)
 	close(release)
-	<-done
+	awaitSessionTest(t, done)
 	assert.True(t, c.SessionState().Authenticated)
 	assert.Equal(t, "new-user", c.SessionState().UserID)
 }
@@ -160,17 +189,23 @@ func TestLogoutDiscardsPendingLogin(t *testing.T) {
 	c := sessionTestClient(t)
 	c.token = ""
 	entered, release := make(chan struct{}), make(chan struct{})
-	c.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		close(entered)
-		<-release
+		select {
+		case <-release:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
 		return sessionResponse(http.StatusOK, loginResponseBody()), nil
 	})
 	done := make(chan error, 1)
-	go func() { _, err := c.Login(context.Background(), "user", "pass"); done <- err }()
-	<-entered
-	require.NoError(t, c.Logout(context.Background()))
+	go func() { _, err := c.Login(ctx, "user", "pass"); done <- err }()
+	awaitSessionTest(t, entered)
+	require.NoError(t, c.Logout(ctx))
 	close(release)
-	require.ErrorIs(t, <-done, models.ErrUnauthorized)
+	require.ErrorIs(t, awaitSessionTest(t, done), models.ErrUnauthorized)
 	assert.False(t, c.SessionState().Authenticated)
 }
 
@@ -214,21 +249,27 @@ func TestPasswordChangeTransportFailureEndsSession(t *testing.T) {
 func TestSessionEndCancelsInFlightRequest(t *testing.T) {
 	c := sessionTestClient(t)
 	c.sessionContext, c.sessionCancel = context.WithCancel(context.Background())
+	defer c.sessionCancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	entered := make(chan struct{})
+	requestCancelled := make(chan error, 1)
 	c.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path == "/api/v1/auth/me" {
 			close(entered)
 			<-req.Context().Done()
+			requestCancelled <- req.Context().Err()
 			return nil, req.Context().Err()
 		}
 		return sessionResponse(http.StatusUnauthorized, ""), nil
 	})
 	done := make(chan error, 1)
-	go func() { _, err := c.Me(context.Background()); done <- err }()
-	<-entered
-	_, err := c.GetReportFilters(context.Background())
+	go func() { _, err := c.Me(ctx); done <- err }()
+	awaitSessionTest(t, entered)
+	_, err := c.GetReportFilters(ctx)
 	require.ErrorIs(t, err, models.ErrUnauthorized)
-	require.ErrorIs(t, <-done, models.ErrUnauthorized)
+	require.ErrorIs(t, awaitSessionTest(t, requestCancelled), context.Canceled)
+	require.ErrorIs(t, awaitSessionTest(t, done), models.ErrUnauthorized)
 }
 
 func TestSessionEndRejectsAnAlreadyOpenedDownload(t *testing.T) {

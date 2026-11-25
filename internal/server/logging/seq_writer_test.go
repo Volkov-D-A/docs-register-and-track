@@ -1,50 +1,89 @@
 package logging
 
 import (
+	"fmt"
+	"io"
 	"net/http"
-	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
-type countingRoundTripper struct {
-	received atomic.Int64
+type seqRequest struct {
+	method, path, contentType, body string
+	err                             error
 }
 
-func (rt *countingRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
-	rt.received.Add(1)
-	return &http.Response{
-		StatusCode: http.StatusAccepted,
-		Body:       http.NoBody,
-		Header:     make(http.Header),
-	}, nil
+type seqTestTransport struct {
+	received chan seqRequest
+	release  <-chan struct{}
+}
+
+func (rt *seqTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	rt.received <- seqRequest{r.Method, r.URL.Path, r.Header.Get("Content-Type"), string(body), err}
+	<-rt.release
+	return &http.Response{StatusCode: http.StatusAccepted, Body: http.NoBody}, nil
 }
 
 func TestSeqAsyncWriterCloseFlushesBufferedLogs(t *testing.T) {
-	transport := &countingRoundTripper{}
+	const count = 10
+	received := make(chan seqRequest, count+1)
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
 	writer := NewSeqAsyncWriter("http://seq.test")
-	writer.client = &http.Client{Transport: transport}
+	writer.client = &http.Client{Transport: &seqTestTransport{received, release}}
 
-	for range 10 {
-		if _, err := writer.Write([]byte(`{"@m":"test"}`)); err != nil {
-			t.Fatalf("Write returned error: %v", err)
+	payload := func(i int) string { return fmt.Sprintf(`{"@m":"test %d"}`, i) }
+	write := func(i int) {
+		t.Helper()
+		n, err := writer.Write([]byte(payload(i)))
+		require.NoError(t, err)
+		require.Equal(t, len(payload(i)), n)
+	}
+	checkRequest := func(i int) {
+		t.Helper()
+		select {
+		case req := <-received:
+			require.NoError(t, req.err)
+			require.Equal(t, seqRequest{method: http.MethodPost, path: "/api/events/raw", contentType: "application/vnd.serilog.clef", body: payload(i)}, req)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("log %d was not sent", i)
 		}
 	}
-
-	if err := writer.Close(); err != nil {
-		t.Fatalf("Close returned error: %v", err)
+	write(0)
+	checkRequest(0)
+	for i := 1; i < count; i++ {
+		write(i)
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("second Close returned error: %v", err)
+	done := make(chan error, 1)
+	go func() { done <- writer.Close() }()
+	select {
+	case <-writer.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not start")
 	}
-
-	if got := transport.received.Load(); got != 10 {
-		t.Fatalf("received %d logs, want 10", got)
+	close(release)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not finish draining")
 	}
-
-	if n, err := writer.Write([]byte(`{"@m":"after close"}`)); err != nil || n == 0 {
-		t.Fatalf("Write after Close returned n=%d err=%v", n, err)
+	require.Len(t, received, count-1)
+	for i := 1; i < count; i++ {
+		checkRequest(i)
 	}
-	if got := transport.received.Load(); got != 10 {
-		t.Fatalf("received %d logs after write on closed writer, want 10", got)
-	}
+	require.NoError(t, writer.Close())
+	write(count)
+	require.Empty(t, received)
+	require.Empty(t, writer.ch)
 }

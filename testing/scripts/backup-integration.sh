@@ -61,6 +61,7 @@ DOCFLOW_SMOKE_BUILD_IDENTITY=$(DOCFLOW_LOCAL_BUILD=1 GOCACHE="${GOCACHE:-/tmp/go
 
 compose=(docker compose --env-file "$compose_env" -p docflow-backup-integration -f testing/compose/integration.yaml -f testing/compose/backup-integration.yaml --profile smoke)
 stage=$(mktemp -d /tmp/docflow-backup-integration.XXXXXXXX)
+export DOCFLOW_SMOKE_CONTROL_STATE="$stage/control-state.json"
 run_id=${DOCFLOW_INTEGRATION_RUN_ID:-${stage##*/}}
 mkdir -p "$stage/remote" "$stage/coverage"
 chmod 755 "$stage/remote"

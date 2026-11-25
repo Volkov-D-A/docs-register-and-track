@@ -29,6 +29,8 @@ func TestReadEventsHandlesFramesAndStopsAtTerminal(t *testing.T) {
 
 func TestSessionStreamReconnectsAndStopsWithSession(t *testing.T) {
 	var connections atomic.Int32
+	const requestTimeout = 100 * time.Millisecond
+	secondClosed := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/auth/login" {
 			w.Header().Set("Content-Type", "application/json")
@@ -43,11 +45,21 @@ func TestSessionStreamReconnectsAndStopsWithSession(t *testing.T) {
 			w.WriteHeader(401)
 			return
 		}
-		connections.Add(1)
+		connection := connections.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, "event: resync\ndata: null\n\n")
 		w.(http.Flusher).Flush()
-		if connections.Load() > 1 {
+		if connection == 2 {
+			defer close(secondClosed)
+			timer := time.NewTimer(3 * requestTimeout)
+			defer timer.Stop()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-timer.C:
+			}
+			io.WriteString(w, "event: user-events\ndata: null\n\n")
+			w.(http.Flusher).Flush()
 			<-r.Context().Done()
 		}
 	}))
@@ -55,8 +67,8 @@ func TestSessionStreamReconnectsAndStopsWithSession(t *testing.T) {
 	c, err := NewWithOptions(srv.URL, Options{AllowInsecureHTTP: true})
 	require.NoError(t, err)
 	// Prove that the ordinary short request timeout does not terminate the stream.
-	c.http.Timeout = 100 * time.Millisecond
-	ctx, cancel := context.WithCancel(context.Background())
+	c.http.Timeout = requestTimeout
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	events := make(chan LiveEvent, 8)
 	c.ConfigureEvents(ctx, func(e LiveEvent) { events <- e })
@@ -71,7 +83,22 @@ func TestSessionStreamReconnectsAndStopsWithSession(t *testing.T) {
 			t.Fatal("missing reconnect snapshot")
 		}
 	}
+	select {
+	case e := <-events:
+		require.Equal(t, "user-events", e.Topic)
+		require.Equal(t, c.SessionState().Revision, e.Revision)
+	case <-secondClosed:
+		t.Fatal("reconnected SSE request closed before delayed event")
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing delayed event on reconnected stream")
+	}
 	require.NoError(t, c.Logout(ctx))
+	select {
+	case <-secondClosed:
+		require.NoError(t, ctx.Err())
+	case <-time.After(3 * time.Second):
+		t.Fatal("logout did not cancel the SSE request")
+	}
 	require.Eventually(t, func() bool { return !c.SessionState().Authenticated }, time.Second, time.Millisecond)
 }
 

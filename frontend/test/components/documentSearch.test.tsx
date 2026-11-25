@@ -57,14 +57,23 @@ test('blank input never calls the server and pagination repeats the submitted qu
     expect(api.search).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'ремонт', page: 2, pageSize: 20 }));
 });
 
-test('error displays a retry and retry can return an empty result', async () => {
-    api.search.mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce(result([]));
+test('retry sends the same request after a failure on the second page', async () => {
+    api.search.mockResolvedValueOnce(result([item('first', '123')], 21))
+        .mockRejectedValueOnce(new Error('Connection lost'))
+        .mockResolvedValueOnce({ ...result([item('second', '456')], 21), page: 2 });
     renderSearch();
     submit('ремонт');
+    await screen.findByRole('button', { name: '№ 123' });
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
     await screen.findByRole('alert');
+    const secondPage = { query: 'ремонт', page: 2, pageSize: 20 };
+    const failedCall = structuredClone(api.search.mock.calls[1]);
+    expect(failedCall).toEqual([secondPage]);
+
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
-    expect(await screen.findByText('Документы не найдены')).toBeInTheDocument();
-    expect(api.search).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('button', { name: '№ 456' })).toBeInTheDocument();
+    expect(api.search).toHaveBeenCalledTimes(3);
+    expect(api.search.mock.calls[2]).toEqual(failedCall);
 });
 
 test('closing and starting a new search discards a late response from the previous query', async () => {

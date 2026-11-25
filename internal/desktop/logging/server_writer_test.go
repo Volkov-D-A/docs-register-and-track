@@ -1,7 +1,12 @@
 package logging
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -53,4 +58,50 @@ func TestServerAsyncWriterIgnoresMalformedCLEF(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, writer.Close())
 	assert.Empty(t, client.events)
+}
+
+type batchTelemetryClient struct {
+	batches [][]models.TechnicalLogEvent
+}
+
+func (c *batchTelemetryClient) SendTechnicalLogs(_ context.Context, events []models.TechnicalLogEvent) error {
+	c.batches = append(c.batches, events)
+	if len(c.batches) == 1 {
+		return errors.New("transport failure details")
+	}
+	return nil
+}
+
+func TestServerAsyncWriterBatchesByJSONBytesAndReportsFailure(t *testing.T) {
+	client := &batchTelemetryClient{}
+	var diagnostics bytes.Buffer
+	writer := NewServerAsyncWriter(client)
+	writer.diagnostics = &diagnostics
+	for i := range 12 {
+		event := map[string]string{"@m": fmt.Sprintf("событие %d", i)}
+		for n := range 12 {
+			event[fmt.Sprintf("field%d", n)] = strings.Repeat("Я<", 640)
+		}
+		raw, err := json.Marshal(event)
+		require.NoError(t, err)
+		_, err = writer.Write(raw)
+		require.NoError(t, err)
+	}
+	require.NoError(t, writer.Close())
+	require.Greater(t, len(client.batches), 1)
+	var names []string
+	for _, batch := range client.batches {
+		raw, err := json.Marshal(models.TechnicalLogBatch{Events: batch})
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(raw), models.MaxTechnicalLogBatchBytes)
+		for _, event := range batch {
+			names = append(names, event.Message)
+		}
+	}
+	require.Len(t, names, 12)
+	for i, name := range names {
+		require.Equal(t, fmt.Sprintf("событие %d", i), name)
+	}
+	require.Contains(t, diagnostics.String(), fmt.Sprintf("failed to deliver %d desktop log events", len(client.batches[0])))
+	require.NotContains(t, diagnostics.String(), "transport failure details")
 }

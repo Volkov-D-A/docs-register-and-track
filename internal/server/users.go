@@ -12,10 +12,9 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	servereffects "github.com/Volkov-D-A/docs-register-and-track/internal/server/effects"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/repository"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/security"
 )
-
-const activeAdministratorInvariantMessage = "at least one active administrator must remain"
 
 type userManagementStore interface {
 	GetAll() ([]models.User, error)
@@ -185,8 +184,7 @@ func userAuditEffect(actor *models.User, key, action, details string, affected .
 }
 
 func activeAdministratorConflict(err error) error {
-	var pqErr *pq.Error
-	if errors.As(err, &pqErr) && pqErr.Code == "P0001" && pqErr.Message == activeAdministratorInvariantMessage {
+	if repository.IsActiveAdministratorInvariant(err) {
 		return models.NewConflict("нельзя деактивировать или лишить права последнего активного администратора")
 	}
 	return err

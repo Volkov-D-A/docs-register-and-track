@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -17,17 +19,18 @@ const desktopLogFlushInterval = 250 * time.Millisecond
 // authenticated docflow-server client. Delivery is best effort and never
 // blocks application logging on a full queue.
 type ServerAsyncWriter struct {
-	client TelemetryClient
-	events chan models.TechnicalLogEvent
-	done   chan struct{}
-	once   sync.Once
-	wg     sync.WaitGroup
-	mu     sync.RWMutex
-	closed bool
+	client      TelemetryClient
+	diagnostics io.Writer
+	events      chan models.TechnicalLogEvent
+	done        chan struct{}
+	once        sync.Once
+	wg          sync.WaitGroup
+	mu          sync.RWMutex
+	closed      bool
 }
 
 func NewServerAsyncWriter(client TelemetryClient) *ServerAsyncWriter {
-	w := &ServerAsyncWriter{client: client, events: make(chan models.TechnicalLogEvent, 1000), done: make(chan struct{})}
+	w := &ServerAsyncWriter{client: client, diagnostics: os.Stderr, events: make(chan models.TechnicalLogEvent, 1000), done: make(chan struct{})}
 	w.wg.Add(1)
 	go w.start()
 	return w
@@ -130,29 +133,44 @@ func (w *ServerAsyncWriter) start() {
 	defer w.wg.Done()
 	ticker := time.NewTicker(desktopLogFlushInterval)
 	defer ticker.Stop()
-	pending := make([]models.TechnicalLogEvent, 0, 50)
+	pending := make([]models.TechnicalLogEvent, 0, models.MaxTechnicalLogBatchEvents)
+	const envelopeBytes = len(`{"events":[]}`)
+	size := envelopeBytes
 	flush := func() {
 		if len(pending) == 0 {
 			return
 		}
 		w.send(pending)
 		pending = pending[:0]
+		size = envelopeBytes
+	}
+	add := func(event models.TechnicalLogEvent) {
+		raw, err := json.Marshal(event)
+		if err != nil || len(raw)+envelopeBytes > models.MaxTechnicalLogBatchBytes {
+			w.reportDropped(1)
+			return
+		}
+		if len(pending) > 0 && size+1+len(raw) > models.MaxTechnicalLogBatchBytes {
+			flush()
+		}
+		if len(pending) > 0 {
+			size++
+		}
+		size += len(raw)
+		pending = append(pending, event)
+		if len(pending) == models.MaxTechnicalLogBatchEvents {
+			flush()
+		}
 	}
 	for {
 		select {
 		case event := <-w.events:
-			pending = append(pending, event)
-			if len(pending) == 50 {
-				flush()
-			}
+			add(event)
 		case <-ticker.C:
 			flush()
 		case <-w.done:
 			for len(w.events) > 0 {
-				pending = append(pending, <-w.events)
-				if len(pending) == 50 {
-					flush()
-				}
+				add(<-w.events)
 			}
 			flush()
 			return
@@ -164,7 +182,14 @@ func (w *ServerAsyncWriter) send(events []models.TechnicalLogEvent) {
 	batch := append([]models.TechnicalLogEvent(nil), events...)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = w.client.SendTechnicalLogs(ctx, batch)
+	if err := w.client.SendTechnicalLogs(ctx, batch); err != nil {
+		w.reportDropped(len(batch))
+	}
+}
+
+// Write directly to stderr so a delivery failure cannot reenter this writer.
+func (w *ServerAsyncWriter) reportDropped(count int) {
+	fmt.Fprintf(w.diagnostics, "docflow: failed to deliver %d desktop log events\n", count)
 }
 
 func (w *ServerAsyncWriter) Close() error {

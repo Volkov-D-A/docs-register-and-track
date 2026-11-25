@@ -47,7 +47,10 @@ func GetDefaultConfigPath() string {
 		return override
 	}
 
-	candidates := getDefaultConfigPathCandidates()
+	return firstConfigPath(getDefaultConfigPathCandidates())
+}
+
+func firstConfigPath(candidates []string) string {
 	for _, candidate := range candidates {
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate

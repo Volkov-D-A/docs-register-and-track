@@ -7,7 +7,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func clearServerTestEnvironment(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"DOCFLOW_BACKUP_DIRECTORY",
+		"DOCFLOW_SETTINGS_KEY_FILE",
+		"DOCFLOW_BACKUP_MAX_BYTES",
+		"POSTGRES_CONTAINER",
+		"POSTGRES_USER",
+		"POSTGRES_DB",
+		"POSTGRES_SSLMODE",
+		"POSTGRES_PASSWORD",
+		"POSTGRES_PASSWORD_FILE",
+		"SEQ_URL",
+		"DOCFLOW_SERVER_LISTEN_ADDRESS",
+		"POSTGRES_PORT",
+		"DOCFLOW_OUTBOX_POLLING_INTERVAL_SECONDS",
+		"DOCFLOW_OUTBOX_BATCH_SIZE",
+		"DOCFLOW_OUTBOX_STALE_CLAIM_TIMEOUT_SECONDS",
+		"DOCFLOW_OUTBOX_CONSUMER_TIMEOUT_SECONDS",
+		"DOCFLOW_OUTBOX_PROCESSED_RETENTION_DAYS",
+		"DOCFLOW_OUTBOX_CLEANUP_INTERVAL_MINUTES",
+		"DOCFLOW_AUTH_SESSION_TTL_HOURS",
+		"SEQ_ENABLED",
+	} {
+		t.Setenv(name, "")
+		require.NoError(t, os.Unsetenv(name))
+	}
+}
+
 func TestLoadServerFromEnvironment(t *testing.T) {
+	clearServerTestEnvironment(t)
 	t.Setenv("POSTGRES_CONTAINER", "postgres")
 	t.Setenv("POSTGRES_PORT", "5432")
 	t.Setenv("POSTGRES_USER", "docflow")
@@ -29,6 +59,7 @@ func TestLoadServerFromEnvironment(t *testing.T) {
 }
 
 func TestLoadServerRejectsInvalidEnvironmentValue(t *testing.T) {
+	clearServerTestEnvironment(t)
 	t.Setenv("POSTGRES_PORT", "not-a-port")
 
 	_, err := LoadServer()
@@ -36,6 +67,7 @@ func TestLoadServerRejectsInvalidEnvironmentValue(t *testing.T) {
 }
 
 func TestPostgresRuntimeSecretFile(t *testing.T) {
+	clearServerTestEnvironment(t)
 	path := t.TempDir() + "/password"
 	require.NoError(t, os.WriteFile(path, []byte(" literal $() ' password \r\n"), 0600))
 	t.Setenv("POSTGRES_PASSWORD_FILE", path)
@@ -53,6 +85,7 @@ func TestPostgresRuntimeSecretFile(t *testing.T) {
 }
 
 func TestLoadServerBackupConfiguration(t *testing.T) {
+	clearServerTestEnvironment(t)
 	t.Setenv("DOCFLOW_BACKUP_DIRECTORY", "/server-backup")
 	t.Setenv("DOCFLOW_SETTINGS_KEY_FILE", "/run/secrets/settings-key")
 	t.Setenv("DOCFLOW_BACKUP_MAX_BYTES", "1073741824")

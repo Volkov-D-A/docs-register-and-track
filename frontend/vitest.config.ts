@@ -8,6 +8,13 @@ export default defineConfig({
     maxWorkers: 2,
     setupFiles: ['./test/componentSetup.ts'],
     include: ['./test/components/**/*.test.tsx'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.d.ts'],
+      reportsDirectory: '../build/release-evidence/frontend-coverage/components',
+      reporter: ['text-summary', 'json-summary'],
+    },
     restoreMocks: true,
     clearMocks: true,
   },

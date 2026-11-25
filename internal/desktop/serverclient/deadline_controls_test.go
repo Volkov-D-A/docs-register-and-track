@@ -28,6 +28,12 @@ func TestDeadlineClientUsesVersionedCommands(t *testing.T) {
 }
 func TestDeadlineClientPreservesConflict(t *testing.T) {
 	client := userClientWithToken(t, func(r *http.Request) (*http.Response, error) {
+		require.Equal(t, "Bearer session-token", r.Header.Get("Authorization"))
+		require.Equal(t, http.MethodPost, r.Method)
+		require.Equal(t, "/api/v1/deadline-series/series-id/resume", r.URL.Path)
+		var request map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, map[string]any{"version": float64(1), "expectedNextDueDate": "2026-10-15", "reason": ""}, request)
 		return response(http.StatusConflict, `{"code":"CONFLICT","message":"Перечитайте данные"}`), nil
 	})
 	_, err := client.ResumeDeadlineSeries(context.Background(), "series-id", models.DeadlineSeriesActionRequest{Version: 1, ExpectedNextDueDate: "2026-10-15"})
@@ -35,4 +41,5 @@ func TestDeadlineClientPreservesConflict(t *testing.T) {
 	appErr, ok := models.AsAppError(err)
 	require.True(t, ok)
 	require.Equal(t, http.StatusConflict, appErr.Code)
+	require.Equal(t, "CONFLICT", appErr.Kind)
 }

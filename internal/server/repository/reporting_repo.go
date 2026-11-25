@@ -11,6 +11,8 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
 )
 
+const maxReportRows = 10000
+
 type ReportingRepository struct {
 	db     *database.DB
 	userID uuid.UUID
@@ -111,6 +113,8 @@ func (r *ReportingRepository) Run(ctx context.Context, req models.ReportRequest,
 	default:
 		return nil, fmt.Errorf("unknown report template %q", req.Template)
 	}
+	query += fmt.Sprintf(" LIMIT $%d", len(args)+1)
+	args = append(args, maxReportRows+1)
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query report: %w", err)
@@ -118,6 +122,9 @@ func (r *ReportingRepository) Run(ctx context.Context, req models.ReportRequest,
 	defer rows.Close()
 	result := make([]models.ReportRow, 0)
 	for rows.Next() {
+		if len(result) == maxReportRows {
+			return nil, models.NewBadRequest("в отчёте больше 10 000 строк, сократите период или уточните фильтры")
+		}
 		var item models.ReportRow
 		switch req.Template {
 		case "organizations":

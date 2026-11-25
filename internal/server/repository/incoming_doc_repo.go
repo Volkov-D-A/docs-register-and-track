@@ -351,7 +351,7 @@ func replaceResolutions(tx *sql.Tx, documentID uuid.UUID, items []models.Documen
 }
 
 // GetList возвращает список входящих документов с учетом фильтрации и пагинации.
-func (r *IncomingDocumentRepository) GetList(filter models.DocumentFilter) (*models.CursorResult[models.IncomingDocument], error) {
+func incomingDocumentListQuery(filter models.DocumentFilter) (string, []any, error) {
 	where := []string{"1=1"}
 	args := []interface{}{}
 	argIdx := 1
@@ -464,19 +464,22 @@ func (r *IncomingDocumentRepository) GetList(filter models.DocumentFilter) (*mod
 	}
 
 	if err := applyDocumentCursor(&where, &args, &argIdx, filter.Cursor); err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	_, filter.PageSize = normalizePagination(1, filter.PageSize)
-	whereClause := strings.Join(where, " AND ")
-	limit := filter.PageSize + 1
-
-	// Основной запрос с использованием базового SELECT
-	dataQuery := fmt.Sprintf(`%s
+	query := fmt.Sprintf(`%s
 		WHERE %s
 		ORDER BY d.created_at DESC, d.id DESC
 		LIMIT $%d
-	`, incomingDocSelectBase, whereClause, argIdx)
-	args = append(args, limit)
+	`, incomingDocSelectBase, strings.Join(where, " AND "), argIdx)
+	return query, append(args, filter.PageSize+1), nil
+}
+
+func (r *IncomingDocumentRepository) GetList(filter models.DocumentFilter) (*models.CursorResult[models.IncomingDocument], error) {
+	_, filter.PageSize = normalizePagination(1, filter.PageSize)
+	dataQuery, args, err := incomingDocumentListQuery(filter)
+	if err != nil {
+		return nil, err
+	}
 
 	rows, err := r.db.Query(dataQuery, args...)
 	if err != nil {

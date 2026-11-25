@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"strings"
@@ -14,43 +15,59 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/reportassets"
 )
 
+const maxReportExportBytes = 50 << 20
+
+type reportExportBuffer struct {
+	bytes.Buffer
+	limit int
+}
+
+func (b *reportExportBuffer) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.Len() {
+		return 0, models.NewBadRequest("отчёт превышает 50 МБ")
+	}
+	return b.Buffer.Write(p)
+}
+
 func (api *managementAPI) exportReport(w http.ResponseWriter, r *http.Request) {
+	var contentType string
+	var render func(io.Writer, *models.ReportResult) error
+	format := r.PathValue("format")
+	switch format {
+	case "xlsx":
+		contentType, render = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", reportXLSX
+	case "pdf":
+		contentType, render = "application/pdf", reportPDF
+	default:
+		writeUserError(w, models.NewBadRequest("неизвестный формат отчёта"))
+		return
+	}
 	var req models.ReportRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
+	if api.reportExports.Add(1) > 2 {
+		api.reportExports.Add(-1)
+		writeAPIError(w, http.StatusServiceUnavailable, "report_export_busy", fmt.Errorf("достигнут предел одновременных выгрузок"))
+		return
+	}
+	defer api.reportExports.Add(-1)
 	result, err := api.reporting(authenticatedFromContext(r.Context()).User).Run(r.Context(), req)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
-	var body []byte
-	var contentType, extension string
-	switch r.PathValue("format") {
-	case "xlsx":
-		body, err = reportXLSX(result)
-		contentType, extension = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
-	case "pdf":
-		body, err = reportPDF(result)
-		contentType, extension = "application/pdf", "pdf"
-	default:
-		writeUserError(w, models.NewBadRequest("неизвестный формат отчёта"))
-		return
-	}
-	if err != nil {
+	body := &reportExportBuffer{limit: maxReportExportBytes}
+	if err := render(body, result); err != nil {
 		writeUserError(w, err)
 		return
 	}
-	if len(body) > 50<<20 {
-		writeUserError(w, models.NewBadRequest("отчёт превышает 50 МБ"))
-		return
-	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fmt.Sprintf("report-%s-%s.%s", result.Template, result.EndDate, extension)}))
-	w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fmt.Sprintf("report-%s-%s.%s", result.Template, result.EndDate, format)}))
+	w.Header().Set("Content-Length", fmt.Sprint(body.Len()))
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(body)
+	_, _ = body.WriteTo(w)
 }
 
 func reportTitle(template string) string {
@@ -101,7 +118,7 @@ func safeSpreadsheetText(value string) string {
 	return value
 }
 
-func reportXLSX(result *models.ReportResult) ([]byte, error) {
+func reportXLSX(out io.Writer, result *models.ReportResult) error {
 	f := excelize.NewFile()
 	defer f.Close()
 	const sheet = "Отчёт"
@@ -123,21 +140,18 @@ func reportXLSX(result *models.ReportResult) ([]byte, error) {
 				value = safeSpreadsheetText(label)
 			}
 			if err := f.SetCellValue(sheet, cell, value); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 	_ = f.SetColWidth(sheet, "A", "A", 34)
 	_ = f.SetColWidth(sheet, "B", "D", 20)
 	_ = f.SetPanes(sheet, &excelize.Panes{Freeze: true, YSplit: 7, TopLeftCell: "A8", ActivePane: "bottomLeft"})
-	var out bytes.Buffer
-	if _, err := f.WriteTo(&out); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	_, err := f.WriteTo(out)
+	return err
 }
 
-func reportPDF(result *models.ReportResult) ([]byte, error) {
+func reportPDF(out io.Writer, result *models.ReportResult) error {
 	pdf := gofpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(12, 12, 12)
 	pdf.SetAutoPageBreak(true, 16)
@@ -189,11 +203,7 @@ func reportPDF(result *models.ReportResult) ([]byte, error) {
 	if len(result.Rows) == 0 {
 		pdf.CellFormat(186, 8, "Нет данных за выбранный период", "", 0, "L", false, 0, "")
 	}
-	var out bytes.Buffer
-	if err := pdf.Output(&out); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return pdf.Output(out)
 }
 
 func reportPDFWidths(template string) []float64 {

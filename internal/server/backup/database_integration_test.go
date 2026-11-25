@@ -3,12 +3,9 @@ package backup
 import (
 	"context"
 	"database/sql"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -27,17 +24,11 @@ func TestDatabaseOnlyBackupRestoreIntegration(t *testing.T) {
 		_, err := exec.LookPath(tool)
 		require.NoError(t, err, "PostgreSQL tools are required")
 	}
-	connection, err := url.Parse(os.Getenv("DOCFLOW_INTEGRATION_DSN"))
-	require.NoError(t, err)
-	require.Equal(t, "postgres", connection.Scheme, "this backup fixture requires a URL DSN")
-	port, err := strconv.Atoi(connection.Port())
-	require.NoError(t, err)
-	password, _ := connection.User.Password()
-	pg := PostgreSQL{Config: config.DatabaseConfig{Host: connection.Hostname(), Port: port, User: connection.User.Username(), Password: password, DBName: strings.TrimPrefix(connection.Path, "/"), SSLMode: "disable"}}
+	pg := integrationPostgreSQL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	user, nom, doc, main, co, control := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	_, err = db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic,password_change_required) VALUES($1,'backup-control','test','Backup','User',true,false)`, user)
+	_, err := db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic,password_change_required) VALUES($1,'backup-control','test','Backup','User',true,false)`, user)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id,permission) VALUES($1,'admin')`, user)
 	require.NoError(t, err)
@@ -83,23 +74,18 @@ func TestDatabaseOnlyBackupRestoreIntegration(t *testing.T) {
 
 func TestDatabaseCredentialsWithSpecialCharactersIntegration(t *testing.T) {
 	db := integrationdb.Open(t)
-	connection, err := url.Parse(os.Getenv("DOCFLOW_INTEGRATION_DSN"))
-	require.NoError(t, err)
-	require.Equal(t, "postgres", connection.Scheme)
-	port, err := strconv.Atoi(connection.Port())
-	require.NoError(t, err)
+	cfg := integrationPostgreSQL(t).Config
 
 	user := "docflow_" + uuid.NewString()
 	role := pq.QuoteIdentifier(user)
 	password := `some space ' and \ backslash`
-	_, err = db.Exec("CREATE ROLE " + role + " LOGIN PASSWORD " + pq.QuoteLiteral(password))
+	_, err := db.Exec("CREATE ROLE " + role + " LOGIN PASSWORD " + pq.QuoteLiteral(password))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, err := db.Exec("DROP ROLE " + role)
 		require.NoError(t, err)
 	})
-	cfg := config.DatabaseConfig{Host: connection.Hostname(), Port: port, User: user, Password: password,
-		DBName: strings.TrimPrefix(connection.Path, "/"), SSLMode: "disable"}
+	cfg.User, cfg.Password = user, password
 	serverDB, err := database.Connect(cfg)
 	require.NoError(t, err)
 	defer serverDB.Close()
@@ -114,4 +100,14 @@ func TestDatabaseCredentialsWithSpecialCharactersIntegration(t *testing.T) {
 		require.NoError(t, pool.QueryRowContext(ctx, "SELECT current_user").Scan(&actual))
 		require.Equal(t, user, actual)
 	}
+}
+
+func integrationPostgreSQL(t *testing.T) PostgreSQL {
+	t.Helper()
+	options, err := pq.NewConfig(os.Getenv("DOCFLOW_INTEGRATION_DSN"))
+	require.NoError(t, err)
+	return PostgreSQL{Config: config.DatabaseConfig{
+		Host: options.Host, Port: int(options.Port), User: options.User, Password: options.Password,
+		DBName: options.Database, SSLMode: string(options.SSLMode),
+	}}
 }

@@ -1,6 +1,6 @@
 ARG POSTGRES_VERSION=18.3
 
-FROM --platform=$BUILDPLATFORM golang:1.27.1 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
 
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64

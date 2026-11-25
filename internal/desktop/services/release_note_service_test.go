@@ -143,7 +143,8 @@ changes:
 		t.Fatalf("MarkCurrentViewed() error = %v", err)
 	}
 
-	current, err = service.GetCurrent()
+	restarted := &ReleaseNoteService{currentRelease: service.currentRelease, statePath: service.statePath}
+	current, err = restarted.GetCurrent()
 	if err != nil {
 		t.Fatalf("GetCurrent() after save error = %v", err)
 	}
@@ -154,6 +155,14 @@ changes:
 	if _, err := os.Stat(service.statePath); err != nil {
 		t.Fatalf("expected state file to be created: %v", err)
 	}
+	another := service.currentRelease
+	another.Version = "1.2.0"
+	newService := &ReleaseNoteService{currentRelease: another, statePath: service.statePath}
+	current, err = newService.GetCurrent()
+	if err != nil || current.IsViewed {
+		t.Fatalf("another version should be unviewed: %+v, err=%v", current, err)
+	}
+
 }
 
 func TestReleaseNoteServiceStateErrors(t *testing.T) {

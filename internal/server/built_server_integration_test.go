@@ -21,11 +21,23 @@ import (
 )
 
 // Invoked by the built-server persistence and backup/restore smoke scripts.
+type smokeControlState struct {
+	ID, DocumentID, ExecutorID, DueDate string
+	Version                             int64
+}
+
+func recordSmokeControl(control models.DocumentDeadlineControl) smokeControlState {
+	return smokeControlState{control.ID, control.DocumentID, control.ExecutorID, control.DueDate, control.Version}
+}
+
 func TestBuiltServerControlsIntegration(t *testing.T) {
 	base := os.Getenv("DOCFLOW_INTEGRATION_SERVER_URL")
 	if base == "" {
 		t.Skip("set DOCFLOW_INTEGRATION_SERVER_URL for the built-server smoke")
 	}
+	statePath := os.Getenv("DOCFLOW_SMOKE_CONTROL_STATE")
+	require.NotEmpty(t, statePath, "set DOCFLOW_SMOKE_CONTROL_STATE to a path shared by seed and verify")
+	var expected smokeControlState
 	dsn := os.Getenv("DOCFLOW_INTEGRATION_DSN")
 	require.NoError(t, integrationdb.ValidateDSN(dsn))
 	sqlDB, err := sql.Open("postgres", dsn)
@@ -74,10 +86,23 @@ func TestBuiltServerControlsIntegration(t *testing.T) {
 		require.NoError(t, err)
 		response := request(http.MethodPost, "/api/v1/deadline-controls", strings.NewReader(string(body)), login())
 		require.Equal(t, http.StatusCreated, response.StatusCode)
+		var created models.DocumentDeadlineControl
+		require.NoError(t, json.NewDecoder(response.Body).Decode(&created))
+		require.NotEmpty(t, created.ID)
+		require.Equal(t, doc.ID.String(), created.DocumentID)
+		require.Equal(t, user.String(), created.ExecutorID)
+		require.Equal(t, "2026-10-20", created.DueDate)
+		require.EqualValues(t, 1, created.Version)
+		expected = recordSmokeControl(created)
+		raw, err := json.Marshal(expected)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(statePath, raw, 0600))
+	} else {
+		raw, err := os.ReadFile(statePath)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(raw, &expected))
 	}
-	var id, documentID string
-	require.NoError(t, db.QueryRow(`SELECT id::text, document_id::text FROM document_deadline_controls WHERE subject='Проверить сохранность'`).Scan(&id, &documentID))
-	body, err := json.Marshal(models.DeadlineControlFilter{DocumentID: documentID})
+	body, err := json.Marshal(models.DeadlineControlFilter{DocumentID: expected.DocumentID})
 	require.NoError(t, err)
 	response := request(http.MethodPost, "/api/v1/deadline-controls/query", bytes.NewReader(body), login())
 	require.Equal(t, http.StatusOK, response.StatusCode)
@@ -85,8 +110,7 @@ func TestBuiltServerControlsIntegration(t *testing.T) {
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&page))
 	require.Len(t, page.Items, 1)
 	control := page.Items[0]
-	require.Equal(t, id, control.ID)
-	require.Equal(t, documentID, control.DocumentID)
+	require.Equal(t, expected, recordSmokeControl(control))
 	require.Equal(t, models.DeadlineActive, control.Status)
 	require.Equal(t, "Проверить сохранность", control.Subject)
 	require.True(t, control.CanManage)

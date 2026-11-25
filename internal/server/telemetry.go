@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	maxTechnicalLogBatch      = 50
+	maxTechnicalLogBatch      = models.MaxTechnicalLogBatchEvents
 	maxTechnicalLogMessage    = 4096
 	maxTechnicalLogAttributes = 32
 	maxTechnicalLogKey        = 64
@@ -20,7 +20,7 @@ const (
 
 func (api *managementAPI) ingestTechnicalLogs(w http.ResponseWriter, r *http.Request) {
 	var batch models.TechnicalLogBatch
-	if err := decodeJSONLimit(r, &batch, 256<<10); err != nil {
+	if err := decodeJSONLimit(r, &batch, models.MaxTechnicalLogBatchBytes); err != nil {
 		writeUserError(w, models.NewBadRequestWrapped("некорректный пакет технических логов", err))
 		return
 	}

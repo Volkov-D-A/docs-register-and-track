@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
@@ -119,6 +120,7 @@ func TestDocumentListAccessScopeIntegration(t *testing.T) {
 	execSQL(t, sqlDB, `INSERT INTO organizations (id, name) VALUES ($1, 'Scope organization')`, org)
 	insertScopedOutgoing(t, sqlDB, allowedNom, owner, org, "AL/1", "allowed searchable")
 	insertScopedOutgoing(t, sqlDB, deniedNom, other, org, "DN/1", "denied searchable")
+	insertScopedOutgoing(t, sqlDB, allowedNom, owner, org, "AL/2", "unrelated")
 
 	items, err := NewOutgoingDocumentRepository(db).GetList(models.OutgoingDocumentFilter{
 		AccessScope: &models.DocumentAccessScope{UserID: owner.String()},
@@ -223,21 +225,38 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 func TestReferenceMergeIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
 	db := database.Wrap(sqlDB)
-	_, documentID := seedIntegrationDocument(t, sqlDB)
-	source, target := uuid.New(), uuid.New()
+	user, outgoing := seedIntegrationDocument(t, sqlDB)
+	source, target, nom, incoming := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	execSQL(t, sqlDB, `INSERT INTO organizations (id, name) VALUES ($1, 'Source'), ($2, 'Target')`, source, target)
-	execSQL(t, sqlDB, `UPDATE outgoing_document_details SET recipient_org_id = $1 WHERE document_id = $2`, source, documentID)
+	execSQL(t, sqlDB, `UPDATE outgoing_document_details SET recipient_org_id=$1 WHERE document_id=$2`, source, outgoing)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Merge','MER',2026,'incoming_letter')`, nom)
+	execSQL(t, sqlDB, `INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
+		VALUES($1,'incoming_letter',$2,'MER/1','2026-01-01','Письмо','Merge',$3)`, incoming, nom, user)
+	execSQL(t, sqlDB, `INSERT INTO document_correspondent_registrations(document_id,registration_number,registration_date,correspondent_org_id,position)
+		VALUES($1,'M-1','2026-01-01',$2,1)`, incoming, source)
 	refs := NewReferenceRepository(db)
-	if err := refs.MergeOrganizationsWithOutbox(source, target, nil); err != nil {
-		t.Fatalf("merge organizations: %v", err)
+	refs.SetOutbox(NewOutboxRepository(db))
+	checkRefs := func(want uuid.UUID) {
+		t.Helper()
+		var recipient, correspondent uuid.UUID
+		require.NoError(t, sqlDB.QueryRow(`SELECT recipient_org_id FROM outgoing_document_details WHERE document_id=$1`, outgoing).Scan(&recipient))
+		require.NoError(t, sqlDB.QueryRow(`SELECT correspondent_org_id FROM document_correspondent_registrations WHERE document_id=$1`, incoming).Scan(&correspondent))
+		require.Equal(t, want, recipient)
+		require.Equal(t, want, correspondent)
 	}
-	var recipient uuid.UUID
-	if err := sqlDB.QueryRow(`SELECT recipient_org_id FROM outgoing_document_details WHERE document_id = $1`, documentID).Scan(&recipient); err != nil || recipient != target {
-		t.Fatalf("merged recipient=%s err=%v", recipient, err)
-	}
-	if err := sqlDB.QueryRow(`SELECT id FROM organizations WHERE id = $1`, source).Scan(new(uuid.UUID)); err != sql.ErrNoRows {
-		t.Fatalf("source organization remains, err=%v", err)
-	}
+	effect := models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: "merge-integration", Payload: "invalid JSON"}
+	var pgErr *pq.Error
+	require.ErrorAs(t, refs.MergeOrganizationsWithOutbox(source, target, []models.OutboxEvent{effect}), &pgErr)
+	require.Equal(t, pq.ErrorCode("22P02"), pgErr.Code)
+	checkRefs(source)
+	assertScalar(t, sqlDB, `SELECT count(*) FROM organizations WHERE id=$1`, []any{source}, 1)
+	assertScalar(t, sqlDB, `SELECT count(*) FROM event_outbox WHERE deduplication_key=$1`, []any{effect.DeduplicationKey}, 0)
+
+	effect.Payload = `{"Action":"ORG_MERGE"}`
+	require.NoError(t, refs.MergeOrganizationsWithOutbox(source, target, []models.OutboxEvent{effect}))
+	checkRefs(target)
+	assertScalar(t, sqlDB, `SELECT count(*) FROM organizations WHERE id=$1`, []any{source}, 0)
+	assertScalar(t, sqlDB, `SELECT count(*) FROM event_outbox WHERE deduplication_key=$1 AND event_type=$2 AND payload=$3::jsonb`, []any{effect.DeduplicationKey, effect.EventType, effect.Payload}, 1)
 }
 
 func insertScopedOutgoing(t *testing.T, db *sql.DB, nom, creator, org uuid.UUID, number, content string) {

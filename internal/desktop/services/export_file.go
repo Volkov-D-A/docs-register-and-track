@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/shared/attachmentname"
 	"os"
-	"os/user"
 	"path/filepath"
 	"strings"
 )
@@ -39,12 +38,4 @@ func writeExportFile(downloadDir, filename string, write func(*os.File) error) (
 		return fullPath, nil
 	}
 	return "", fmt.Errorf("failed to choose unique download filename for %q", cleanFilename)
-}
-
-func defaultDownloadDir() (string, error) {
-	currentUser, err := user.Current()
-	if err != nil {
-		return "", fmt.Errorf("failed to get current user: %v", err)
-	}
-	return filepath.Join(currentUser.HomeDir, "Downloads"), nil
 }

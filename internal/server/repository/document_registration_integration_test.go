@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -305,6 +306,10 @@ func TestJournalRetentionFKIntegration(t *testing.T) {
 	defer sqlDB.Close()
 
 	userID := uuid.New()
+	journalUser := insertIntegrationUser(t, sqlDB, "retention-journal")
+	auditUser := insertIntegrationUser(t, sqlDB, "retention-audit")
+	// Exclude the executor references created automatically for new users.
+	execSQL(t, sqlDB, `DELETE FROM deadline_executors WHERE user_id IN ($1,$2)`, journalUser, auditUser)
 	nomID := uuid.New()
 	docID := uuid.New()
 
@@ -325,21 +330,25 @@ func TestJournalRetentionFKIntegration(t *testing.T) {
 	execSQL(t, sqlDB, `
 		INSERT INTO document_journal (document_id, user_id, action, details)
 		VALUES ($1, $2, 'CREATE', 'retention check')
-	`, docID, userID)
+	`, docID, journalUser)
 	execSQL(t, sqlDB, `
 		INSERT INTO admin_audit_log (user_id, user_name, action, details)
 		VALUES ($1, 'Retention User', 'USER_UPDATE', 'retention check')
-	`, userID)
+	`, auditUser)
 
-	if _, err := sqlDB.Exec(`DELETE FROM documents WHERE id = $1`, docID); err == nil {
-		t.Fatalf("expected document delete to be restricted by document_journal")
+	checkFK := func(query, constraint string, id uuid.UUID) {
+		t.Helper()
+		_, err := sqlDB.Exec(query, id)
+		var pgErr *pq.Error
+		require.ErrorAs(t, err, &pgErr)
+		require.Equal(t, pq.ErrorCode("23001"), pgErr.Code)
+		require.Equal(t, constraint, pgErr.Constraint)
 	}
-	if _, err := sqlDB.Exec(`DELETE FROM users WHERE id = $1`, userID); err == nil {
-		t.Fatalf("expected user delete to be restricted by journal/audit")
-	}
-
-	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM document_journal WHERE document_id = $1`, []any{docID}, 1)
-	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM admin_audit_log WHERE user_id = $1`, []any{userID}, 1)
+	checkFK(`DELETE FROM documents WHERE id=$1`, "document_journal_document_id_fkey", docID)
+	checkFK(`DELETE FROM users WHERE id=$1`, "document_journal_user_id_fkey", journalUser)
+	checkFK(`DELETE FROM users WHERE id=$1`, "admin_audit_log_user_id_fkey", auditUser)
+	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM document_journal WHERE document_id=$1 AND user_id=$2`, []any{docID, journalUser}, 1)
+	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM admin_audit_log WHERE user_id=$1`, []any{auditUser}, 1)
 }
 
 func TestDatabaseConstraintsIntegration(t *testing.T) {
@@ -367,14 +376,22 @@ func TestDatabaseConstraintsIntegration(t *testing.T) {
 		INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ($1, 'outgoing_letter', $2, '04-04/1', DATE '2026-05-28', $3, 'constraint', 1, $4)`,
 		docID, nomID, models.DocumentTypeLetter, userID)
 
-	expectExecError(t, sqlDB, `
+	_, err := sqlDB.Exec(`
 		INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ('outgoing_letter', $1, '04-04/1', DATE '2026-12-31', $2, 'duplicate number', 1, $3)`,
 		nomID, models.DocumentTypeLetter, userID)
-	// Registration numbers are unique within a kind and year, not across years.
+	var pgErr *pq.Error
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, pq.ErrorCode("23505"), pgErr.Code)
+	require.Equal(t, "idx_documents_kind_registration_number_year", pgErr.Constraint)
+
+	incomingNom := uuid.New()
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Constraint incoming','04-04-IN',2026,'incoming_letter')`, incomingNom)
+	execSQL(t, sqlDB, `INSERT INTO documents(kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
+		VALUES('incoming_letter',$1,'04-04/1','2026-05-28',$2,'another kind',$3)`, incomingNom, models.DocumentTypeLetter, userID)
 	execSQL(t, sqlDB, `
 		INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ('outgoing_letter', $1, '04-04/1', DATE '2027-05-28', $2, 'another year', 1, $3)`,
 		nomID, models.DocumentTypeLetter, userID)
-	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1`, []any{userID}, 2)
+	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1`, []any{userID}, 3)
 
 }
 
@@ -403,13 +420,6 @@ func execSQL(t testing.TB, db *sql.DB, query string, args ...any) {
 	t.Helper()
 	if _, err := db.Exec(query, args...); err != nil {
 		t.Fatalf("exec %s: %v", strings.TrimSpace(query), err)
-	}
-}
-
-func expectExecError(t *testing.T, db *sql.DB, query string, args ...any) {
-	t.Helper()
-	if _, err := db.Exec(query, args...); err == nil {
-		t.Fatalf("expected query to fail: %s", strings.TrimSpace(query))
 	}
 }
 

@@ -64,14 +64,21 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 		require.NoError(t, json.NewDecoder(response.Body).Decode(&item))
 		return item.ID
 	}
-	assertReferenceList := func(path, id string) {
+	type referenceItem struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	assertReferenceList := func(path string, want ...referenceItem) {
+		t.Helper()
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		request.Header.Set("Authorization", "Bearer "+token)
 		response := httptest.NewRecorder()
 		api.Handler().ServeHTTP(response, request)
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-		require.Contains(t, response.Body.String(), id)
 		require.NotContains(t, response.Body.String(), "createdAt")
+		var items []referenceItem
+		require.NoError(t, json.NewDecoder(response.Body).Decode(&items))
+		require.ElementsMatch(t, want, items)
 	}
 	requestNoContent := func(method, path, body string) {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -84,9 +91,12 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 	organizationID := resolve("/api/v1/references/organizations/resolve", "Source Organization")
 	require.Equal(t, organizationID, resolve("/api/v1/references/organizations/resolve", "Source Organization"))
 	targetID := resolve("/api/v1/references/organizations/resolve", "Target Organization")
-	assertReferenceList("/api/v1/references/organizations", organizationID)
-	assertReferenceList("/api/v1/references/organizations?query=Source", organizationID)
+	source := referenceItem{organizationID, "Source Organization"}
+	target := referenceItem{targetID, "Target Organization"}
+	assertReferenceList("/api/v1/references/organizations", source, target)
+	assertReferenceList("/api/v1/references/organizations?query=Source", source)
 	requestNoContent(http.MethodPatch, "/api/v1/references/organizations/"+organizationID, `{"name":"Updated Organization"}`)
+	assertReferenceList("/api/v1/references/organizations", referenceItem{organizationID, "Updated Organization"}, target)
 	requestNoContent(http.MethodPost, "/api/v1/references/organizations/"+organizationID+"/merge", `{"targetId":"`+targetID+`"}`)
 	requestNoContent(http.MethodDelete, "/api/v1/references/organizations/"+targetID, "")
 
@@ -96,9 +106,10 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, executor.ID, existingExecutor.ID)
 	executorID := executor.ID.String()
-	assertReferenceList("/api/v1/references/resolution-executors", executorID)
-	assertReferenceList("/api/v1/references/resolution-executors?query=Exec", executorID)
+	assertReferenceList("/api/v1/references/resolution-executors", referenceItem{executorID, "Executor"})
+	assertReferenceList("/api/v1/references/resolution-executors?query=Exec", referenceItem{executorID, "Executor"})
 	requestNoContent(http.MethodPatch, "/api/v1/references/resolution-executors/"+executorID, `{"name":"Chief Executor"}`)
+	assertReferenceList("/api/v1/references/resolution-executors", referenceItem{executorID, "Chief Executor"})
 	requestNoContent(http.MethodDelete, "/api/v1/references/resolution-executors/"+executorID, "")
 
 	for _, path := range []string{
@@ -114,13 +125,33 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 		}
 	}
 
-	var organizations, executors, effects int
+	var organizations, executors int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM organizations`).Scan(&organizations))
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM resolution_executors`).Scan(&executors))
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM event_outbox WHERE processed_at IS NULL AND event_type=$1`, models.OutboxEventAudit).Scan(&effects))
 	require.Zero(t, organizations)
 	require.Zero(t, executors)
-	require.Equal(t, 5, effects)
+	type auditEntry struct{ action, actor, kind, id, mergeTarget string }
+	auditRows, err := db.Query(`SELECT payload->>'Action', payload->>'UserID',
+		split_part(deduplication_key, ':', 1), split_part(deduplication_key, ':', 2),
+		CASE WHEN payload->>'Action' = 'ORG_MERGE' THEN split_part(deduplication_key, ':', 4) ELSE '' END
+		FROM event_outbox WHERE processed_at IS NULL AND event_type=$1`, models.OutboxEventAudit)
+	require.NoError(t, err)
+	defer auditRows.Close()
+	var audit []auditEntry
+	for auditRows.Next() {
+		var entry auditEntry
+		require.NoError(t, auditRows.Scan(&entry.action, &entry.actor, &entry.kind, &entry.id, &entry.mergeTarget))
+		audit = append(audit, entry)
+	}
+	require.NoError(t, auditRows.Err())
+	actor := userID.String()
+	require.ElementsMatch(t, []auditEntry{
+		{"ORG_UPDATE", actor, "organization", organizationID, ""},
+		{"ORG_MERGE", actor, "organization", organizationID, targetID},
+		{"ORG_DELETE", actor, "organization", targetID, ""},
+		{"RESEXEC_UPDATE", actor, "resolution-executor", executorID, ""},
+		{"RESEXEC_DELETE", actor, "resolution-executor", executorID, ""},
+	}, audit)
 
 	first := resolve("/api/v1/references/organizations/resolve", "Concurrent merge A")
 	second := resolve("/api/v1/references/organizations/resolve", "Concurrent merge B")
@@ -157,6 +188,7 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, remaining, 1)
 	require.Equal(t, survivor, remaining[0].ID.String())
+	var effects int
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE payload->>'Action' = 'ORG_MERGE'`).Scan(&effects))
 	require.Equal(t, 2, effects)
 

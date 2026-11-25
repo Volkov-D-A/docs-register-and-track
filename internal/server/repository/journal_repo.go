@@ -27,15 +27,17 @@ func (r *JournalRepository) CreateFromOutbox(ctx context.Context, req models.Cre
 	return err
 }
 
-func (r *JournalRepository) GetByDocumentID(ctx context.Context, documentID uuid.UUID) ([]models.JournalEntry, error) {
-	query := `
+const journalByDocumentQuery = `
 		SELECT j.id, u.full_name, j.action, j.details, j.created_at
 		FROM document_journal j
 		JOIN users u ON j.user_id = u.id
 		WHERE j.document_id = $1
 		ORDER BY j.created_at DESC
 	`
-	rows, err := r.db.QueryContext(ctx, query, documentID)
+
+func (r *JournalRepository) GetByDocumentID(ctx context.Context, documentID uuid.UUID) ([]models.JournalEntry, error) {
+
+	rows, err := r.db.QueryContext(ctx, journalByDocumentQuery, documentID)
 	if err != nil {
 		return nil, err
 	}

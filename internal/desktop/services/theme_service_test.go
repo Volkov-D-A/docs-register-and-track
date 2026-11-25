@@ -22,7 +22,8 @@ func TestThemeServiceGetAndSetTheme(t *testing.T) {
 		t.Fatalf("SetTheme() error = %v", err)
 	}
 
-	theme, err = service.GetTheme()
+	restarted := &ThemeService{statePath: statePath}
+	theme, err = restarted.GetTheme()
 	if err != nil {
 		t.Fatalf("GetTheme() after save error = %v", err)
 	}

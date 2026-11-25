@@ -6,13 +6,14 @@ root=$PWD
 compose_env=/dev/null
 if [[ -f "$root/.env" ]]; then compose_env="$root/.env"; fi
 stage=$(mktemp -d /tmp/docflow-prod-smoke.XXXXXXXX)
+export DOCFLOW_SMOKE_CONTROL_STATE="$stage/control-state.json"
 suffix=${stage##*.}
 project="docflow-prod-smoke-${suffix,,}"
 evidence="$root/build/transition-evidence/prod-compose-smoke"
 mkdir -p "$evidence"
 
 export POSTGRES_VERSION=${POSTGRES_VERSION:-18.3}
-export SEQ_VERSION=${SEQ_VERSION:-2025.2.16020-x64}
+export SEQ_VERSION=${SEQ_VERSION:-2026.1}
 export CADDY_VERSION=${CADDY_VERSION:-2.11.4-alpine}
 export POSTGRES_USER=docflow_integration POSTGRES_DB=docflow_test_prod_smoke
 export SEQ_ENABLED=false

@@ -164,7 +164,7 @@ export default function BackupTab() {
           <Typography.Text>ID: {creationJob.id}</Typography.Text>
           <BackupProgress stages={creationJob.stages} state={creationJob.state} error={creationJob.error} />
           {['snapshotting', 'transferring', 'verifying'].includes(creationJob.state) && <Button disabled={busy} onClick={() => void action(async () => (await import('../../../wailsjs/go/services/SettingsService')).CancelBackup(creationJob.id), 'Отмена запрошена')}>Отменить</Button>}
-          {['staged', 'cancelled'].includes(creationJob.state) && creationJob.archiveSize > 0 && <Button disabled={busy} onClick={() => void action(async () => (await import('../../../wailsjs/go/services/SettingsService')).RetryBackup(creationJob.id), 'Повторная отправка запланирована')}>Повторить отправку</Button>}
+          {['staged', 'cancelled', 'failed'].includes(creationJob.state) && creationJob.archiveSize > 0 && <Button disabled={busy} onClick={() => void action(async () => (await import('../../../wailsjs/go/services/SettingsService')).RetryBackup(creationJob.id), 'Повторная отправка запланирована')}>Повторить отправку</Button>}
         </>}
         {creationJob?.state !== 'completed' && <Button type="primary" loading={busy} disabled={creationRunning || !!issue || !connectionConfigured} onClick={() => void action(async () => {
           const job = await (await import('../../../wailsjs/go/services/SettingsService')).StartBackup();

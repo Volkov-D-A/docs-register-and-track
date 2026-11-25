@@ -2,31 +2,46 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CoalescedRequest } from '../src/utils/coalescedRequest.js';
 
+const controlledPromise = <T,>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+    return { promise, resolve, reject };
+};
+
 test('CoalescedRequest runs one trailing refresh for a burst', async () => {
     const request = new CoalescedRequest<number>();
-    let calls = 0;
-    let resolveFirst: ((value: number) => void) | undefined;
-    const first = new Promise<number>((resolve) => { resolveFirst = resolve; });
+    const first = controlledPromise<number>();
+    const calls: number[] = [];
     const values: number[] = [];
+    const handlers = { onSuccess: (value: number) => values.push(value) };
+    const initial = request.refresh(() => { calls.push(1); return first.promise; }, handlers);
+    const repeats = [2, 3, 4].map((value) => request.refresh(async () => {
+        calls.push(value);
+        return value;
+    }, handlers));
+    assert.deepEqual(calls, [1]);
+    first.resolve(1);
 
-    void request.refresh(() => { calls += 1; return first; }, { onSuccess: (value) => values.push(value) });
-    void request.refresh(async () => { calls += 1; return 2; }, { onSuccess: (value) => values.push(value) });
-    resolveFirst?.(1);
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(calls, 2);
-    assert.deepEqual(values, [2]);
+    await Promise.all([initial, ...repeats]);
+    assert.deepEqual(calls, [1, 4]);
+    assert.deepEqual(values, [4]);
 });
 
-test('CoalescedRequest invalidation suppresses stale callbacks', async () => {
+test('CoalescedRequest invalidation discards the queued repeat and stale failure callbacks', async () => {
     const request = new CoalescedRequest<number>();
-    let resolve: ((value: number) => void) | undefined;
-    const pending = new Promise<number>((done) => { resolve = done; });
-    let called = false;
-
-    void request.refresh(() => pending, { onSuccess: () => { called = true; } });
+    const pending = controlledPromise<number>();
+    const calls: string[] = [];
+    const handlers = {
+        onSuccess: () => calls.push('success'),
+        onError: () => calls.push('error'),
+        onSettled: () => calls.push('settled'),
+    };
+    const initial = request.refresh(() => pending.promise, handlers);
+    const trailing = request.refresh(async () => { calls.push('trailing'); return 2; }, handlers);
     request.invalidate();
-    resolve?.(1);
-    await new Promise((done) => setTimeout(done, 0));
-    assert.equal(called, false);
+    pending.reject(new Error('stale failure'));
+
+    await Promise.all([initial, trailing]);
+    assert.deepEqual(calls, []);
 });

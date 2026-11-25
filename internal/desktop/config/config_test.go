@@ -49,22 +49,22 @@ func TestGetDefaultConfigPath(t *testing.T) {
 		assert.Equal(t, []string{filepath.Join("config", "config.json")}, buildDefaultConfigPathCandidates("", ""))
 	})
 
-	t.Run("returns existing cwd config", func(t *testing.T) {
-		previousDir, err := os.Getwd()
-		require.NoError(t, err)
-		t.Cleanup(func() {
-			require.NoError(t, os.Chdir(previousDir))
-		})
-
-		tempDir := t.TempDir()
-		configPath := filepath.Join(tempDir, "config", "config.json")
-		require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0755))
-		require.NoError(t, os.WriteFile(configPath, []byte("{}"), 0644))
-		require.NoError(t, os.Chdir(tempDir))
-
-		t.Setenv(ConfigPathEnv, "")
-
-		assert.Equal(t, configPath, GetDefaultConfigPath())
+	t.Run("prefers executable config when both exist and otherwise uses cwd", func(t *testing.T) {
+		root := t.TempDir()
+		executable := filepath.Join(root, "bin", "docflow")
+		workingDir := filepath.Join(root, "working")
+		candidates := buildDefaultConfigPathCandidates(executable, workingDir)
+		executableConfig := filepath.Join(root, "bin", "config", "config.json")
+		workingConfig := filepath.Join(workingDir, "config", "config.json")
+		writeConfig := func(path string) {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+			require.NoError(t, os.WriteFile(path, []byte("{}"), 0644))
+		}
+		writeConfig(workingConfig)
+		assert.Equal(t, workingConfig, firstConfigPath(candidates))
+		writeConfig(executableConfig)
+		assert.Equal(t, executableConfig, firstConfigPath(candidates))
 	})
 }
 
@@ -103,7 +103,7 @@ func TestLoadConfig(t *testing.T) {
 
 	// Ошибка при отсутствии файла конфигурации
 	t.Run("file not found", func(t *testing.T) {
-		cfg, err := Load("non_existent_config.json")
+		cfg, err := Load(filepath.Join(t.TempDir(), "missing.json"))
 		require.Error(t, err)
 		assert.Nil(t, cfg)
 	})

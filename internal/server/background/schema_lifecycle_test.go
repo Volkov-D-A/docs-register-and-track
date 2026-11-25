@@ -187,6 +187,14 @@ func TestBackgroundLifecycleSuccessfulRollbackStaysInMaintenance(t *testing.T) {
 	require.Error(t, lifecycle.CheckReady())
 	assert.Equal(t, int32(1), worker.starts.Load())
 
+	behind := readyMigrationStatus()
+	behind.CurrentVersion--
+	behind.UpToDate = false
+	reader.set(behind, nil)
+	lifecycle.ReconcileSchema()
+	require.Error(t, lifecycle.CheckReady())
+	assert.Equal(t, int32(1), worker.starts.Load())
+
 	reader.set(readyMigrationStatus(), nil)
 	lifecycle.ReconcileSchema()
 	require.Eventually(t, func() bool { return worker.starts.Load() == 2 }, time.Second, time.Millisecond)

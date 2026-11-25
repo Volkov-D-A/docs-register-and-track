@@ -21,8 +21,13 @@ type DeadlineControlService struct {
 }
 
 func NewDeadlineControlService(store ports.DeadlineControlStore, principal ports.DocumentAccessPrincipal) *DeadlineControlService {
-	return &DeadlineControlService{store: store, principal: principal, now: time.Now}
+	return NewDeadlineControlServiceWithClock(store, principal, time.Now)
 }
+
+func NewDeadlineControlServiceWithClock(store ports.DeadlineControlStore, principal ports.DocumentAccessPrincipal, now func() time.Time) *DeadlineControlService {
+	return &DeadlineControlService{store: store, principal: principal, now: now}
+}
+
 func (s *DeadlineControlService) actor() (uuid.UUID, error) {
 	if err := s.principal.RequireAuthenticated(); err != nil {
 		return uuid.Nil, err

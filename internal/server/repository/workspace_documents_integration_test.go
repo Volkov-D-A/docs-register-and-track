@@ -102,7 +102,14 @@ func TestWorkspaceRecentDocumentsIntegration(t *testing.T) {
 	require.Empty(t, items[1].Correspondents)
 	// An executor without registration permissions or department roots still sees
 	// their control's document and its linked documents.
+	terminal := uuid.New()
+	insert(terminal, "outgoing_letter", "86", "2026-09-18", "2026-09-20T12:00:00Z")
+	execSQL(t, db, `INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, appeal, terminal, user)
 	execSQL(t, db, `DELETE FROM department_nomenclature WHERE department_id=$1`, department)
+	items, err = repo.RecentDocuments(scopes)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{order, appeal, terminal}, ids(items))
+	execSQL(t, db, `DELETE FROM document_links WHERE source_document_id=$1 AND target_document_id=$2`, appeal, terminal)
 	items, err = repo.RecentDocuments(scopes)
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{order, appeal}, ids(items))

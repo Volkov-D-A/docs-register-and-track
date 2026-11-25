@@ -194,3 +194,39 @@ func TestServerRepeatedLockoutsAuditIntegration(t *testing.T) {
 		require.Equal(t, cycle+1, count)
 	}
 }
+
+func TestLastActiveAdministratorProtectedDuringLockoutIntegration(t *testing.T) {
+	db := database.Wrap(integrationdb.Open(t))
+	const password = "Passw0rd!"
+	hash, err := security.HashPassword(password)
+	require.NoError(t, err)
+	id := uuid.New()
+	_, err = db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic,password_change_required)
+		VALUES($1,'last-admin',$2,'Last','Admin',true,false)`, id, hash)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id,permission) VALUES($1,'admin')`, id)
+	require.NoError(t, err)
+	api := newIntegrationManagementAPI(t, &App{db: db, cfg: validConfig()})
+	for attempt := 1; attempt <= 6; attempt++ {
+		request := authIntegrationLoginRequest(t, "last-admin", "wrong")
+		request.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", attempt)
+		response := httptest.NewRecorder()
+		api.Handler().ServeHTTP(response, request)
+		if attempt < 5 {
+			require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
+		} else {
+			require.Equal(t, http.StatusTooManyRequests, response.Code, response.Body.String())
+			require.Contains(t, response.Body.String(), "authentication_rate_limited")
+		}
+	}
+	var active bool
+	var attempts, audits int
+	require.NoError(t, db.QueryRow(`SELECT is_active,failed_login_attempts FROM users WHERE id=$1`, id).Scan(&active, &attempts))
+	require.True(t, active)
+	require.Equal(t, 5, attempts)
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE payload->>'UserID'=$1 AND payload->>'Action'='USER_LOCK_PROTECTED'`, id.String()).Scan(&audits))
+	require.Equal(t, 1, audits)
+	openAuthIntegrationSession(t, api.Handler(), "last-admin", password)
+	require.NoError(t, db.QueryRow(`SELECT failed_login_attempts FROM users WHERE id=$1`, id).Scan(&attempts))
+	require.Zero(t, attempts)
+}

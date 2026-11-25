@@ -59,16 +59,22 @@ test('request from a previous scope cannot update before effect cleanup invalida
     const latest = new LatestRequest();
     const pending = deferred<string>();
     const callbacks: string[] = [];
-    const activeDocument: string = 'new-document';
+    let activeDocument = 'old-document';
+    let started = false;
 
     const run = latest.run(
-        () => pending.promise,
+        () => {
+            started = true;
+            return pending.promise;
+        },
         {
             isRelevant: () => activeDocument === 'old-document',
             onSuccess: () => callbacks.push('success'),
             onSettled: () => callbacks.push('settled'),
         },
     );
+    assert.equal(started, true);
+    activeDocument = 'new-document';
     pending.resolve('old result');
     await run;
 

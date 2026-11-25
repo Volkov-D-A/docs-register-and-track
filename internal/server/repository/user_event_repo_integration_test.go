@@ -52,17 +52,29 @@ func TestUserEventOutboxInsertIntegration(t *testing.T) {
 	if listed.Items[0].DocumentDate == nil || listed.Items[0].DocumentDate.Format("2006-01-02") != "2026-09-24" {
 		t.Fatalf("document date=%v, want 2026-09-24", listed.Items[0].DocumentDate)
 	}
-	if err := repo.MarkAllRead(userID, time.Now()); err != nil {
-		t.Fatal(err)
+	second := insertIntegrationUser(t, sqlDB, "user-event-second")
+	execSQL(t, sqlDB, `INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('outgoing_letter','user',$1,'register')`, second.String())
+	secondRequest := request
+	secondRequest.RecipientUserID = second
+	require.NoError(t, repo.CreateFromOutbox(context.Background(), secondRequest, key+":second"))
+	checkUnread := func(recipient uuid.UUID, want int) {
+		t.Helper()
+		count, err := repo.CountUnread(recipient)
+		require.NoError(t, err)
+		require.EqualValues(t, want, count)
 	}
-	listed, err = repo.GetList(userID, models.UserEventFilter{Page: 1, PageSize: 20})
-	if err != nil || len(listed.Items) != 1 || listed.Items[0].ReadAt == nil {
-		t.Fatalf("read event disappeared from the list: events=%+v err=%v", listed, err)
-	}
-	unread, err := repo.CountUnread(userID)
-	if err != nil || unread != 0 {
-		t.Fatalf("unread count=%d err=%v, want 0", unread, err)
-	}
+	checkUnread(userID, 1)
+	checkUnread(second, 1)
+	firstRead := time.Date(2026, 10, 19, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, repo.MarkAllRead(userID, firstRead))
+	require.NoError(t, repo.MarkAllRead(userID, firstRead.Add(time.Hour)))
+	checkUnread(userID, 0)
+	checkUnread(second, 1)
+	listed, err = repo.GetList(userID, models.UserEventFilter{})
+	require.NoError(t, err)
+	require.Len(t, listed.Items, 1)
+	require.NotNil(t, listed.Items[0].ReadAt)
+	require.True(t, firstRead.Equal(*listed.Items[0].ReadAt))
 
 	legacy := request
 	legacy.DocumentKind, legacy.DocumentNumber = "", ""

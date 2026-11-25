@@ -11,10 +11,33 @@ import (
 // become searchable in the same transaction without a second index to synchronize.
 func (r *DocumentRepository) SearchDocuments(request dto.DocumentSearchRequest, scopes map[models.DocumentKind]models.DocumentAccessScope) (*dto.DocumentSearchResult, error) {
 	result := &dto.DocumentSearchResult{Items: []dto.DocumentSearchItem{}, Page: request.Page, PageSize: request.PageSize}
+	query, args := documentSearchQuery(request, scopes)
+	if query == "" {
+		return result, nil
+	}
+	rows, err := r.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("search documents: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item dto.DocumentSearchItem
+		if err := rows.Scan(&result.TotalCount, &item.ID, &item.KindCode, &item.RegistrationNumber,
+			&item.RegistrationDate, &item.Content, &item.Resolution, &item.Correspondent, &item.Person); err != nil {
+			return nil, err
+		}
+		if item.ID != "" {
+			result.Items = append(result.Items, item)
+		}
+	}
+	return result, rows.Err()
+}
+
+func documentSearchQuery(request dto.DocumentSearchRequest, scopes map[models.DocumentKind]models.DocumentAccessScope) (string, []any) {
 	args := []interface{}{request.Query}
 	visibility, allowed := documentVisibilityScopes(scopes, &args)
 	if allowed == "" {
-		return result, nil
+		return "", nil
 	}
 	limit, offset := len(args)+1, len(args)+2
 	args = append(args, request.PageSize, (request.Page-1)*request.PageSize)
@@ -72,20 +95,5 @@ func (r *DocumentRepository) SearchDocuments(request dto.DocumentSearchRequest, 
         coalesce(p.person, '')
     FROM (SELECT count(*) FROM matched) totals LEFT JOIN page p ON true
     ORDER BY p.relevance DESC, p.created_at DESC, p.id DESC`
-	rows, err := r.db.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("search documents: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item dto.DocumentSearchItem
-		if err := rows.Scan(&result.TotalCount, &item.ID, &item.KindCode, &item.RegistrationNumber,
-			&item.RegistrationDate, &item.Content, &item.Resolution, &item.Correspondent, &item.Person); err != nil {
-			return nil, err
-		}
-		if item.ID != "" {
-			result.Items = append(result.Items, item)
-		}
-	}
-	return result, rows.Err()
+	return query, args
 }

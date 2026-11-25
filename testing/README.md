@@ -33,3 +33,23 @@ make storage-smoke-test
 
 Тестовые команды удаляют собственные тестовые тома при завершении. Не используйте
 тестовые учётные данные и Compose override для рабочего окружения.
+
+Покрытие frontend измеряется двумя командами из каталога `frontend`:
+
+```bash
+npm run coverage:utils
+npm run coverage:components
+```
+
+Node запускает utility-тесты из свежего каталога компиляции, сохраняет карты
+исходников и пишет LCOV в `build/release-evidence/frontend-coverage/utils/`.
+Vitest измеряет файлы `frontend/src/**/*.{ts,tsx}` без деклараций `*.d.ts` и
+записывает сводку JSON в соседний каталог `components/`. У профилей разные
+наборы исходников и тестов, поэтому сводки следует читать по отдельности.
+
+Для отдельного замера планов полнотекстового поиска, захвата outbox, журнала
+и ссылок внешних ключей задайте `DOCFLOW_INTEGRATION_INDEX_REVIEW=1` и запустите
+`go test ./internal/server/repository -run '^TestSearchOutboxAndJournalIndexPlansIntegration$' -v`
+с DSN одноразовой базы в `DOCFLOW_INTEGRATION_DSN`. Пробные индексы создаются
+в откатываемой транзакции. Измерение возвращает планы и объём обращений к
+буферам без порогов по времени.

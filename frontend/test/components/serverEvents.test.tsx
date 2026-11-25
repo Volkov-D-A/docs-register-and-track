@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { useUserEventsSync } from '../../src/hooks/useUserEventsSync';
 import { useAuthStore } from '../../src/store/useAuthStore';
@@ -16,11 +16,16 @@ test('notifications refresh on live events and reject an old session revision', 
   const view = renderWithApp(<SyncEvents />);
   try {
     await waitFor(() => expect(events).toHaveBeenCalledTimes(1));
-    fireEvent(window, new CustomEvent('server:event', { detail: { topic: 'user-events', revision: 4 } }));
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent(window, new CustomEvent('server:event', { detail: { topic: 'user-events', revision: 4 } }));
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    vi.useRealTimers();
     expect(events).toHaveBeenCalledTimes(1);
     fireEvent(window, new CustomEvent('server:event', { detail: { topic: 'user-events', revision: 5 } }));
     await waitFor(() => expect(events).toHaveBeenCalledTimes(2));
     fireEvent(window, new CustomEvent('server:event', { detail: { topic: 'resync', revision: 5 } }));
     await waitFor(() => expect(events).toHaveBeenCalledTimes(3));
-  } finally { view.unmount(); useAuthStore.setState(previous); }
+  } finally { vi.useRealTimers(); view.unmount(); useAuthStore.setState(previous); }
 });

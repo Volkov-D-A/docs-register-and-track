@@ -2,6 +2,8 @@ package repository
 
 import (
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -398,12 +400,26 @@ func (r *UserRepository) IncrementFailedLoginAttemptsWithOutbox(userID uuid.UUID
 		return 0, false, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec("SAVEPOINT login_attempt"); err != nil {
+		return 0, false, err
+	}
 	var attempts int
 	var isActive bool
 	if err := tx.QueryRow(`UPDATE users SET failed_login_attempts = failed_login_attempts + 1, is_active = CASE WHEN failed_login_attempts + 1 >= 5 THEN false ELSE is_active END WHERE id = $1 RETURNING failed_login_attempts, is_active`, userID).Scan(&attempts, &isActive); err != nil {
 		return 0, false, fmt.Errorf("failed to increment failed login attempts: %w", err)
 	}
 	if !isActive {
+		// Check the invariant before publishing lock effects. The savepoint
+		// lets the same transaction record a protected last administrator.
+		if _, err := tx.Exec("SET CONSTRAINTS active_administrator_required_after_user_update IMMEDIATE"); err != nil {
+			if !IsActiveAdministratorInvariant(err) {
+				return 0, false, err
+			}
+			if _, err := tx.Exec("ROLLBACK TO SAVEPOINT login_attempt"); err != nil {
+				return 0, false, err
+			}
+			return r.recordProtectedAdministratorAttempt(tx, userID, lockEffect)
+		}
 		if _, err := tx.Exec(`UPDATE server_sessions SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP) WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 			return 0, false, fmt.Errorf("failed to revoke locked user sessions: %w", err)
 		}
@@ -417,6 +433,42 @@ func (r *UserRepository) IncrementFailedLoginAttemptsWithOutbox(userID uuid.UUID
 		return 0, false, err
 	}
 	return attempts, isActive, nil
+}
+
+func IsActiveAdministratorInvariant(err error) bool {
+	var pgErr *pq.Error
+	return errors.As(err, &pgErr) && pgErr.Code == "P0001" && pgErr.Message == "at least one active administrator must remain"
+}
+
+func (r *UserRepository) recordProtectedAdministratorAttempt(tx *sql.Tx, userID uuid.UUID, effect models.OutboxEvent) (int, bool, error) {
+	var previous int
+	if err := tx.QueryRow(`SELECT failed_login_attempts FROM users WHERE id=$1 AND is_active FOR UPDATE`, userID).Scan(&previous); err != nil {
+		return 0, false, err
+	}
+	const threshold = 5
+	if previous < threshold {
+		if _, err := tx.Exec(`UPDATE users SET failed_login_attempts=$2 WHERE id=$1`, userID, threshold); err != nil {
+			return 0, false, err
+		}
+		var audit models.CreateAdminAuditLogRequest
+		if err := json.Unmarshal([]byte(effect.Payload), &audit); err != nil {
+			return 0, false, err
+		}
+		audit.Action = "USER_LOCK_PROTECTED"
+		audit.Details = "Достигнут предел неверных попыток. Учётная запись последнего активного администратора сохранена."
+		raw, err := json.Marshal(audit)
+		if err != nil {
+			return 0, false, err
+		}
+		effect.Payload = string(raw)
+		if err := r.outbox.EnqueueTx(tx, effect); err != nil {
+			return 0, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	return threshold, true, nil
 }
 
 // ResetFailedLoginAttempts сбрасывает счетчик неудачных входов пользователя.

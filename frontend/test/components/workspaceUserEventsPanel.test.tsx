@@ -33,6 +33,13 @@ test('preview shows five events and counts unread events outside it', () => {
 
 test('opening marks all read, clears the indicator and supports pages and documents', async () => {
     const open = vi.fn();
+    api.GetCurrentUserEvents.mockImplementation(async (request: { page: number }) => ({
+        items: (request.page === 2
+            ? [dto.UserEvent.createFrom({ ...items[6], id: 'event-page2', message: 'Сообщение второй страницы', documentId: 'doc-page2' })]
+            : items
+        ).map((item) => ({ ...item, readAt: '2026-10-19T10:00:00Z' })),
+        totalCount: 27,
+    }));
     panel(open);
     fireEvent.click(screen.getByRole('button', { name: 'Все события' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -42,8 +49,10 @@ test('opening marks all read, clears the indicator and supports pages and docume
     fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
     await waitFor(() => expect(api.GetCurrentUserEvents).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 20 })));
     expect(api.MarkAllRead).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText('Сообщение 6'));
-    expect(open).toHaveBeenCalledWith('doc-6', 'incoming_letter');
+    const newRow = await screen.findByText('Сообщение второй страницы');
+    expect(screen.queryByText('Сообщение 6')).not.toBeInTheDocument();
+    fireEvent.click(newRow);
+    expect(open).toHaveBeenCalledWith('doc-page2', 'incoming_letter');
     fireEvent.click(screen.getByRole('button', { name: 'Все события' }));
     await waitFor(() => expect(api.MarkAllRead).toHaveBeenCalledTimes(2));
 });

@@ -20,18 +20,24 @@ import (
 )
 
 type deadlineFixture struct {
-	db       *sql.DB
-	repo     *repository.DeadlineControlRepository
-	users    [5]uuid.UUID
-	docs     [4]uuid.UUID
-	external string
+	db                   *sql.DB
+	repo                 *repository.DeadlineControlRepository
+	users                [5]uuid.UUID
+	docs                 [4]uuid.UUID
+	external             string
+	incomingNomenclature uuid.UUID
+	outgoingNomenclature uuid.UUID
+	now                  time.Time
 }
 
 func newDeadlineFixture(t *testing.T) *deadlineFixture {
 	t.Helper()
 	db := integrationdb.Open(t)
 	wrapped := database.Wrap(db)
-	f := &deadlineFixture{db: db, repo: repository.NewDeadlineControlRepository(wrapped, repository.NewOutboxRepository(wrapped))}
+	f := &deadlineFixture{
+		db: db, repo: repository.NewDeadlineControlRepository(wrapped, repository.NewOutboxRepository(wrapped)),
+		now: time.Date(2026, time.November, 24, 20, 0, 0, 0, time.UTC),
+	}
 	for i := range f.users {
 		f.users[i] = uuid.New()
 		_, err := db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic,is_document_participant,password_change_required) VALUES($1,$2,'test','Test','User',true,true,false)`, f.users[i], fmt.Sprintf("deadline-%d", i))
@@ -43,16 +49,18 @@ func newDeadlineFixture(t *testing.T) *deadlineFixture {
 		_, err = db.Exec(`INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('incoming_letter','user',$1,'control_deadlines')`, id.String())
 		require.NoError(t, err)
 	}
-	n := uuid.New()
-	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Test','deadline',2026,'incoming_letter')`, n)
+	f.incomingNomenclature, f.outgoingNomenclature = uuid.New(), uuid.New()
+	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES
+		($1,'Incoming','deadline-in',2026,'incoming_letter'),
+		($2,'Outgoing','deadline-out',2026,'outgoing_letter')`, f.incomingNomenclature, f.outgoingNomenclature)
 	require.NoError(t, err)
 	for i := range f.docs {
 		f.docs[i] = uuid.New()
-		kind := "incoming_letter"
-		if i > 0 {
-			kind = "outgoing_letter"
+		kind, nomenclature := "outgoing_letter", f.outgoingNomenclature
+		if i == 0 {
+			kind, nomenclature = "incoming_letter", f.incomingNomenclature
 		}
-		_, err = db.Exec(`INSERT INTO documents(id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by) VALUES($1, $2, $3, $4, '2026-10-01', 'Письмо', 'Test', $5)`, f.docs[i], kind, n, fmt.Sprint(i), f.users[0])
+		_, err = db.Exec(`INSERT INTO documents(id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by) VALUES($1, $2, $3, $4, '2026-10-01', 'Письмо', 'Test', $5)`, f.docs[i], kind, nomenclature, fmt.Sprint(i), f.users[0])
 		require.NoError(t, err)
 	}
 	external, err := f.service(0).SaveExternalExecutor(context.Background(), "", models.ExternalDeadlineExecutorRequest{Name: "Внешний исполнитель", Institution: "Учреждение", IsActive: true})
@@ -61,7 +69,8 @@ func newDeadlineFixture(t *testing.T) *deadlineFixture {
 	return f
 }
 func (f *deadlineFixture) service(index int) *serverservices.DeadlineControlService {
-	return serverservices.NewDeadlineControlService(f.repo, requestDocumentPrincipal{user: &models.User{ID: f.users[index], IsActive: true, IsDocumentParticipant: true}})
+	principal := requestDocumentPrincipal{user: &models.User{ID: f.users[index], IsActive: true, IsDocumentParticipant: true}}
+	return serverservices.NewDeadlineControlServiceWithClock(f.repo, principal, func() time.Time { return f.now })
 }
 func (f *deadlineFixture) request() models.DeadlineControlRequest {
 	return models.DeadlineControlRequest{DocumentID: f.docs[0].String(), ExecutorID: f.users[2].String(), CoExecutorIDs: []string{f.external}, Subject: "Проверить исполнение", DueDate: "2026-10-10"}
@@ -121,6 +130,14 @@ func TestDeadlineControlsVisibilityClosureAndRevocationIntegration(t *testing.T)
 	ctx := context.Background()
 	c, err := f.service(0).Create(ctx, f.request())
 	require.NoError(t, err)
+	checkRead := func(user uuid.UUID, doc int, want bool) {
+		t.Helper()
+		allowed, err := f.repo.CanRead(ctx, user, f.docs[doc].String())
+		require.NoError(t, err)
+		require.Equal(t, want, allowed, "document %d", doc)
+	}
+	checkRead(f.users[2], 0, true)
+	checkRead(f.users[2], 1, false)
 	for _, edge := range [][2]int{{0, 1}, {1, 2}, {2, 0}} {
 		_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, f.docs[edge[0]], f.docs[edge[1]], f.users[0])
 		require.NoError(t, err)
@@ -167,11 +184,18 @@ func TestDeadlineControlsVisibilityClosureAndRevocationIntegration(t *testing.T)
 	require.NoError(t, err)
 	_, err = f.db.Exec(`UPDATE users SET department_id=$1,is_document_participant=false WHERE id=$2`, dep, f.users[4])
 	require.NoError(t, err)
-	_, err = f.db.Exec(`INSERT INTO department_nomenclature(department_id,nomenclature_id) SELECT $1,nomenclature_id FROM documents WHERE id=$2`, dep, f.docs[0])
+	_, err = f.db.Exec(`INSERT INTO department_nomenclature(department_id,nomenclature_id) VALUES($1,$2)`, dep, f.incomingNomenclature)
 	require.NoError(t, err)
-	allowed, err = f.repo.CanRead(ctx, f.users[4], f.docs[2].String())
+	checkRead(f.users[4], 0, true)
+	checkRead(f.users[4], 2, true)
+	checkRead(f.users[4], 3, false)
+
+	// Detach the incoming seed while leaving the two outgoing documents linked.
+	_, err = f.db.Exec(`DELETE FROM document_links WHERE source_document_id=$1 OR target_document_id=$1`, f.docs[0])
 	require.NoError(t, err)
-	require.True(t, allowed)
+	checkRead(f.users[4], 0, true)
+	checkRead(f.users[4], 1, false)
+	checkRead(f.users[4], 2, false)
 }
 
 func TestDeadlineSeriesConcurrencyCalendarAndResumeIntegration(t *testing.T) {
@@ -383,12 +407,14 @@ func TestDeadlineExecutorDirectoryEligibilityAndDefaultDateIntegration(t *testin
 	require.NoError(t, err)
 	c, err := f.service(0).Create(ctx, f.request())
 	require.NoError(t, err)
-	future := time.Now().AddDate(0, 0, 2)
-	_, err = f.service(1).Complete(ctx, c.ID, models.CompleteDeadlineRequest{Version: c.Version, ExecutedOn: models.OrganizationToday(future)})
-	require.Error(t, err)
+	// At 20:00 UTC it is already the 25th in the organization's timezone.
+	_, err = f.service(1).Complete(ctx, c.ID, models.CompleteDeadlineRequest{Version: c.Version, ExecutedOn: "2026-11-26"})
+	require.EqualError(t, err, "VALIDATION_ERROR: фактическая дата исполнения не может быть будущей")
 	completed, err := f.service(1).Complete(ctx, c.ID, models.CompleteDeadlineRequest{Version: c.Version})
 	require.NoError(t, err)
-	require.Equal(t, models.OrganizationToday(*completed.CompletedAt), completed.ExecutedOn)
+	require.Equal(t, "2026-11-25", completed.ExecutedOn)
+	require.NotNil(t, completed.CompletedAt)
+	require.True(t, f.now.Equal(*completed.CompletedAt))
 }
 
 func TestDeadlineRequiredSubjectIntegration(t *testing.T) {

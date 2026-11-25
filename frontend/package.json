@@ -9,6 +9,8 @@
     "lint": "eslint .",
     "test": "npm run test:utils && npm run test:components",
     "test:utils": "tsc -p tsconfig.test.json && node --test .test-build/test/*.test.js",
+    "coverage:utils": "node scripts/coverage-utils.mjs",
+    "coverage:components": "vitest run --config vitest.config.ts --coverage --maxWorkers=1 --testTimeout=30000",
     "test:components": "vitest run --config vitest.config.ts",
     "preview": "vite preview"
   },
@@ -32,6 +34,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "5.1.1",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",

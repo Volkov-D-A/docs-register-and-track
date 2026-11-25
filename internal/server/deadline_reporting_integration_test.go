@@ -17,10 +17,9 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	f := newDeadlineFixture(t)
 	ctx := context.Background()
 	wrapped := database.Wrap(f.db)
-	var nomenclatureID string
-	err := f.db.QueryRow(`UPDATE documents SET registration_date='2026-09-15' WHERE id=$1 RETURNING nomenclature_id::text`, f.docs[0]).Scan(&nomenclatureID)
+	_, err := f.db.Exec(`UPDATE documents SET registration_date='2026-09-15' WHERE id=$1`, f.docs[0])
 	require.NoError(t, err)
-	for _, executed := range []string{"2026-10-09", "2026-10-12"} {
+	for _, executed := range []string{"2026-10-01", "2026-10-31"} {
 		req := f.request()
 		req.ExecutorID = f.external
 		req.CoExecutorIDs = nil
@@ -71,6 +70,10 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 			require.Equal(t, float64(50), result.Summary.Metric)
 		}
 	}
+	inside, err := reports.Run(ctx, models.ReportRequest{Template: "department_load", StartDate: "2026-10-02", EndDate: "2026-10-30", PeriodBasis: "executed_on"})
+	require.NoError(t, err)
+	require.Zero(t, inside.Summary.Count)
+	require.Empty(t, inside.Rows)
 	for _, basis := range []string{"registration_date", "due_date", "executed_on"} {
 		result, err := reports.Run(ctx, models.ReportRequest{Template: "department_load", StartDate: "2026-09-01", EndDate: "2026-09-30", PeriodBasis: basis})
 		require.NoError(t, err)
@@ -104,11 +107,13 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 		wantRegistrars := []models.StatisticsSeriesPoint{{Month: 9, CategoryKey: f.users[0].String(), CategoryName: "Test User", Value: 1}}
 		wantRating := []models.StatisticsReportRow{{Key: f.external, Name: "Внешний исполнитель", Count: 1}}
 		wantExecutors := []models.StatisticsOption{{Value: f.external, Label: "Внешний исполнитель"}}
+		wantDocuments := []models.StatisticsReportRow{{Key: f.incomingNomenclature.String(), Name: "deadline-in - Incoming (2026)", Count: 1}}
 		if linked {
 			wantKinds = append(wantKinds, models.StatisticsSeriesPoint{Month: 10, CategoryKey: "outgoing_letter", Value: 1})
 			wantRegistrars = append(wantRegistrars, models.StatisticsSeriesPoint{Month: 10, CategoryKey: f.users[0].String(), CategoryName: "Test User", Value: 1})
 			wantRating = append(wantRating, models.StatisticsReportRow{Key: f.users[4].String(), Name: "Test User", Count: 1})
 			wantExecutors = append(wantExecutors, models.StatisticsOption{Value: f.users[4].String(), Label: "Test User"})
+			wantDocuments = append(wantDocuments, models.StatisticsReportRow{Key: f.outgoingNomenclature.String(), Name: "deadline-out - Outgoing (2026)", Count: 1})
 		}
 		total, err := stats.GetDocumentTotalByYear(start, end)
 		require.NoError(t, err)
@@ -121,7 +126,7 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 		require.Equal(t, wantRegistrars, registrars)
 		documents, err := stats.GetDocumentReport(start, end, "nomenclature", "", "", "")
 		require.NoError(t, err)
-		require.Equal(t, []models.StatisticsReportRow{{Key: nomenclatureID, Name: "deadline - Test (2026)", Count: len(wantKinds)}}, documents)
+		require.Equal(t, wantDocuments, documents)
 		rating, err := stats.GetDeadlineOverdueRating(start, end)
 		require.NoError(t, err)
 		require.ElementsMatch(t, wantRating, rating)

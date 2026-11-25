@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -95,4 +96,32 @@ func TestReportingAggregatesIntegration(t *testing.T) {
 	open, err := repo.OpenOverdueCount(ctx, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), models.ReportRequest{DepartmentID: department.String()})
 	require.NoError(t, err)
 	require.Equal(t, 1, open)
+}
+
+func TestReportingRejectsTooManyAggregateRowsIntegration(t *testing.T) {
+	sqlDB := integrationdb.Open(t)
+	db := database.Wrap(sqlDB)
+	user := insertIntegrationUser(t, sqlDB, "report-volume")
+	nom := uuid.New()
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Volume','VOL',2026,'outgoing_letter')`, nom)
+	execSQL(t, sqlDB, `INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('outgoing_letter','user',$1,'register')`, user.String())
+	execSQL(t, sqlDB, `INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
+		SELECT md5('doc-'||n)::uuid,'outgoing_letter',$1,'VOL-'||n,'2026-10-01','Письмо','Volume',$2
+		FROM generate_series(1,$3) AS n`, nom, user, maxReportRows+1)
+	execSQL(t, sqlDB, `INSERT INTO organizations(id,name)
+		SELECT md5('org-'||n)::uuid,'Volume '||n FROM generate_series(1,$1) AS n`, maxReportRows+1)
+	execSQL(t, sqlDB, `INSERT INTO outgoing_document_details(document_id,sender_signatory,sender_executor,recipient_org_id,addressee)
+		SELECT md5('doc-'||n)::uuid,'Signer','Executor',md5('org-'||n)::uuid,'Addressee'
+		FROM generate_series(1,$1) AS n`, maxReportRows+1)
+
+	repo := NewReportingRepository(db).ForUser(user)
+	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	req := models.ReportRequest{Template: "organizations"}
+	rows, err := repo.Run(context.Background(), req, day, day)
+	require.ErrorContains(t, err, "больше 10 000 строк")
+	require.Nil(t, rows)
+	execSQL(t, sqlDB, `DELETE FROM documents WHERE registration_number=$1`, fmt.Sprintf("VOL-%d", maxReportRows+1))
+	rows, err = repo.Run(context.Background(), req, day, day)
+	require.NoError(t, err)
+	require.Len(t, rows, maxReportRows)
 }

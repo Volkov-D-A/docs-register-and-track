@@ -2,6 +2,7 @@ package serverclient
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 )
 
 func TestProfileClientUsesBearerProtectedTypedEndpoints(t *testing.T) {
+	want := models.UpdateProfileRequest{Login: "new", LastName: "New", FirstName: "User", NoPatronymic: true}
 	requestNumber := 0
 	client := userClientWithToken(t, func(r *http.Request) (*http.Response, error) {
 		requestNumber++
@@ -20,6 +22,9 @@ func TestProfileClientUsesBearerProtectedTypedEndpoints(t *testing.T) {
 		case 1:
 			assert.Equal(t, http.MethodPatch, r.Method)
 			assert.Equal(t, "/api/v1/profile", r.URL.Path)
+			var request models.UpdateProfileRequest
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+			require.Equal(t, want, request)
 			return response(http.StatusOK, `{"id":"profile-user","login":"new","lastName":"New","firstName":"User","noPatronymic":true,"fullName":"New User"}`), nil
 		default:
 			t.Fatalf("unexpected request %d", requestNumber)
@@ -27,7 +32,7 @@ func TestProfileClientUsesBearerProtectedTypedEndpoints(t *testing.T) {
 		}
 	})
 
-	updatedUser, err := client.UpdateProfile(context.Background(), models.UpdateProfileRequest{Login: "new", LastName: "New", FirstName: "User", NoPatronymic: true})
+	updatedUser, err := client.UpdateProfile(context.Background(), want)
 	require.NoError(t, err)
 	assert.Equal(t, "New User", updatedUser.FullName)
 }

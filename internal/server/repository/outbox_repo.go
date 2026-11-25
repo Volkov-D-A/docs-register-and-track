@@ -91,6 +91,15 @@ func (r *OutboxRepository) Enqueue(event models.OutboxEvent) error {
 	return tx.Commit()
 }
 
+const claimOutboxQuery = `WITH due AS (
+		SELECT id FROM event_outbox
+		WHERE processed_at IS NULL AND failed_at IS NULL AND processing_started_at IS NULL AND available_at <= CURRENT_TIMESTAMP
+		ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1
+	)
+	UPDATE event_outbox e SET processing_started_at = clock_timestamp(), attempts = attempts + 1
+	FROM due WHERE e.id = due.id
+	RETURNING e.id, e.event_type, e.deduplication_key, e.payload::text, e.attempts, e.processing_started_at`
+
 // ClaimPending atomically reserves due events for one worker. SKIP LOCKED
 // allows several application instances to process independent events safely.
 func (r *OutboxRepository) ClaimPending(limit int) ([]models.OutboxEvent, error) {
@@ -102,14 +111,7 @@ func (r *OutboxRepository) ClaimPending(limit int) ([]models.OutboxEvent, error)
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`WITH due AS (
-		SELECT id FROM event_outbox
-		WHERE processed_at IS NULL AND failed_at IS NULL AND processing_started_at IS NULL AND available_at <= CURRENT_TIMESTAMP
-		ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1
-	)
-	UPDATE event_outbox e SET processing_started_at = clock_timestamp(), attempts = attempts + 1
-	FROM due WHERE e.id = due.id
-	RETURNING e.id, e.event_type, e.deduplication_key, e.payload::text, e.attempts, e.processing_started_at`, limit)
+	rows, err := tx.Query(claimOutboxQuery, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -163,10 +165,20 @@ func outboxClaimUpdated(result sql.Result, err error) (bool, error) {
 
 // Requeue is the explicit administrative action for a terminal failure.
 func (r *OutboxRepository) Requeue(id uuid.UUID) error {
-	_, err := r.db.Exec(`UPDATE event_outbox
+	updated, err := outboxClaimUpdated(r.db.Exec(`UPDATE event_outbox
 		SET processing_started_at = NULL, failed_at = NULL, last_error = NULL, attempts = 0, available_at = CURRENT_TIMESTAMP
-		WHERE id = $1 AND processed_at IS NULL AND failed_at IS NOT NULL`, id)
-	return err
+		WHERE id = $1 AND processed_at IS NULL AND failed_at IS NOT NULL`, id))
+	if err != nil || updated {
+		return err
+	}
+	var exists bool
+	if err := r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM event_outbox WHERE id=$1)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return models.NewNotFound("задача очереди не найдена")
+	}
+	return models.NewConflict("задача больше не находится в состоянии окончательной ошибки")
 }
 
 func (r *OutboxRepository) Stats() (models.OutboxStats, error) {

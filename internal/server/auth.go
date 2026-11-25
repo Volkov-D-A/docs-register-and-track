@@ -166,8 +166,12 @@ func (api *managementAPI) login(w http.ResponseWriter, r *http.Request) {
 				writeAPIError(w, http.StatusInternalServerError, "authentication_failed", incrementErr)
 				return
 			}
-			if attempts >= 5 || !active {
+			if !active {
 				writeAPIError(w, http.StatusForbidden, "user_locked", models.ErrUserLocked)
+				return
+			}
+			if attempts >= 5 {
+				writeAPIError(w, http.StatusTooManyRequests, "authentication_rate_limited", errors.New("too many authentication attempts; retry later"))
 				return
 			}
 		}
@@ -272,8 +276,12 @@ func (api *managementAPI) changeRequiredPassword(w http.ResponseWriter, r *http.
 				writeAPIError(w, http.StatusInternalServerError, "password_change_failed", incrementErr)
 				return
 			}
-			if attempts >= 5 || !active {
+			if !active {
 				writeAPIError(w, http.StatusForbidden, "user_locked", models.ErrUserLocked)
+				return
+			}
+			if attempts >= 5 {
+				writeAPIError(w, http.StatusTooManyRequests, "authentication_rate_limited", errors.New("too many authentication attempts; retry later"))
 				return
 			}
 		}

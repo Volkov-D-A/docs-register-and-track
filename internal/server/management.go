@@ -39,6 +39,7 @@ type rollbackRequest struct {
 }
 
 type managementAPI struct {
+	reportExports                      atomic.Int32
 	deadlines                          func(*models.User) deadlineControlAPI
 	events                             *liveevents.Bus
 	replacementRequests                sync.RWMutex

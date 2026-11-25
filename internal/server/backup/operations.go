@@ -210,7 +210,7 @@ func (s *Service) noPendingWork() error {
 		return err
 	}
 	for _, j := range jobs {
-		if j.State == "queued" || j.State == "snapshotting" || j.State == "staged" || j.State == "transferring" || j.State == "verifying" {
+		if j.pending() {
 			return fmt.Errorf("есть незавершённая резервная копия")
 		}
 	}

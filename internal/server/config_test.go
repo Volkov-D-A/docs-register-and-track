@@ -25,20 +25,21 @@ func TestValidateConfig(t *testing.T) {
 
 	tests := []struct {
 		name   string
+		field  string
 		change func(*config.Config)
 	}{
-		{name: "missing database host", change: func(cfg *config.Config) { cfg.Database.Host = "" }},
-		{name: "invalid database port", change: func(cfg *config.Config) { cfg.Database.Port = 70000 }},
-		{name: "encrypted database password", change: func(cfg *config.Config) { cfg.Database.Password = "ENC:legacy" }},
-		{name: "invalid seq URL", change: func(cfg *config.Config) { cfg.Seq.URL = "seq" }},
-		{name: "invalid listen address", change: func(cfg *config.Config) { cfg.Server.ListenAddress = "8080" }},
-		{name: "invalid polling interval", change: func(cfg *config.Config) { cfg.Outbox.PollingIntervalSeconds = 61 }},
+		{name: "missing database host", field: "database.host", change: func(cfg *config.Config) { cfg.Database.Host = "" }},
+		{name: "invalid database port", field: "database.port", change: func(cfg *config.Config) { cfg.Database.Port = 70000 }},
+		{name: "encrypted database password", field: "database.password", change: func(cfg *config.Config) { cfg.Database.Password = "ENC:legacy" }},
+		{name: "invalid seq URL", field: "seq.url", change: func(cfg *config.Config) { cfg.Seq.URL = "seq" }},
+		{name: "invalid listen address", field: "server.listenAddress", change: func(cfg *config.Config) { cfg.Server.ListenAddress = "8080" }},
+		{name: "invalid polling interval", field: "outbox.pollingIntervalSeconds", change: func(cfg *config.Config) { cfg.Outbox.PollingIntervalSeconds = 61 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := validConfig()
 			tt.change(cfg)
-			require.Error(t, ValidateConfig(cfg))
+			require.ErrorContains(t, ValidateConfig(cfg), tt.field)
 		})
 	}
 }

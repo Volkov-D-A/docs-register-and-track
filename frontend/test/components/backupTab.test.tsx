@@ -135,6 +135,7 @@ test('maintenance keeps saved copies until catalog retry succeeds', async () => 
   expect(await screen.findByText('saved-copy')).toBeInTheDocument();
   vi.useFakeTimers();
   catalog.mockRejectedValueOnce(JSON.stringify({ code: 'MAINTENANCE', status: 503, message: 'Обслуживание' }));
+  catalog.mockResolvedValue([{ ...savedCopy, id: 'fresh-copy' }]);
   fireEvent.click(screen.getByRole('button', { name: /Обновить каталог/ }));
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByText('Обновление каталога отложено до завершения обслуживания сервера.')).toBeInTheDocument();
@@ -143,12 +144,13 @@ test('maintenance keeps saved copies until catalog retry succeeds', async () => 
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(screen.queryByText('Обновление каталога отложено до завершения обслуживания сервера.')).not.toBeInTheDocument();
   expect(catalog).toHaveBeenCalledTimes(3);
-  expect(screen.getByText('saved-copy')).toBeInTheDocument();
+  expect(screen.getByText('fresh-copy')).toBeInTheDocument();
+  expect(screen.queryByText('saved-copy')).not.toBeInTheDocument();
   catalog.mockRejectedValueOnce(JSON.stringify({ code: 'INTERNAL_ERROR', status: 503, message: 'SMB unavailable' }));
   fireEvent.click(screen.getByRole('button', { name: /Обновить каталог/ }));
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByText('Каталог SMB недоступен')).toBeInTheDocument();
-});
+}, 15000);
 
 test('a new creation dialog does not show the previous completed backup', async () => {
   const settings = {

@@ -119,6 +119,12 @@ migrations again does not reapply version 001. Backups made with the former
 user schema are incompatible even if their migration version matches; use new
 backups after recreating the test environment.
 
+A matching migration number alone does not establish structural compatibility.
+For a database or archive from a structurally different baseline 001, keep the
+source intact and qualify a separate data migration into a fresh installation
+before switching production traffic. The supported bootstrap and restore path
+uses the current baseline and archives created from that schema.
+
 Password changes also go through the service:
 `POST /api/v1/auth/change-password` requires the current bearer session, while
 `POST /api/v1/auth/change-required-password` accepts the credentials that were

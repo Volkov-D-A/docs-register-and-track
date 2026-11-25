@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -115,10 +116,19 @@ func TestDepartmentLookupAPIRequiresSessionAndReturnsTypedItems(t *testing.T) {
 	assert.Contains(t, response.Body.String(), `"name":"Legal"`)
 }
 
-func TestDepartmentMutationAPIRequiresAdminAndPersistsAtomicAudit(t *testing.T) {
+func TestDepartmentMutationAPIAllowsAdminAndPassesAuditPayload(t *testing.T) {
 	api, _, token := authenticatedUserAPI(t, []string{models.SystemPermissionAdmin})
 	store := &fakeDepartmentManagementStore{}
 	api.departments = store
+	actor := api.authUsers.(*fakeAuthUsers).user.ID
+	assertAudit := func(action, details string) {
+		t.Helper()
+		require.Len(t, store.effects, 1)
+		assert.Equal(t, models.OutboxEventAudit, store.effects[0].EventType)
+		var payload models.CreateAdminAuditLogRequest
+		require.NoError(t, json.Unmarshal([]byte(store.effects[0].Payload), &payload))
+		assert.Equal(t, models.CreateAdminAuditLogRequest{UserID: actor, UserName: "Admin User", Action: action, Details: details}, payload)
+	}
 	nomenclatureID := uuid.NewString()
 
 	create := httptest.NewRequest(http.MethodPost, "/api/v1/departments", strings.NewReader(`{"name":"Legal","nomenclatureIds":["`+nomenclatureID+`"]}`))
@@ -129,8 +139,7 @@ func TestDepartmentMutationAPIRequiresAdminAndPersistsAtomicAudit(t *testing.T) 
 	assert.Equal(t, "create", store.method)
 	assert.Equal(t, "Legal", store.name)
 	assert.Equal(t, []string{nomenclatureID}, store.nomenclatureIDs)
-	require.Len(t, store.effects, 1)
-	assert.Equal(t, models.OutboxEventAudit, store.effects[0].EventType)
+	assertAudit("DEPT_CREATE", "Создано подразделение «Legal»")
 
 	departmentID := uuid.New()
 	update := httptest.NewRequest(http.MethodPatch, "/api/v1/departments/"+departmentID.String(), strings.NewReader(`{"name":"Compliance","nomenclatureIds":[]}`))
@@ -141,8 +150,7 @@ func TestDepartmentMutationAPIRequiresAdminAndPersistsAtomicAudit(t *testing.T) 
 	assert.Equal(t, "update", store.method)
 	assert.Equal(t, departmentID, store.id)
 	assert.Equal(t, "Compliance", store.name)
-	require.Len(t, store.effects, 1)
-	assert.Equal(t, models.OutboxEventAudit, store.effects[0].EventType)
+	assertAudit("DEPT_UPDATE", "Обновлено подразделение «Compliance»")
 
 	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/v1/departments/"+departmentID.String(), nil)
 	deleteRequest.Header.Set("Authorization", "Bearer "+token)
@@ -151,22 +159,31 @@ func TestDepartmentMutationAPIRequiresAdminAndPersistsAtomicAudit(t *testing.T) 
 	require.Equal(t, http.StatusNoContent, deleteResponse.Code, deleteResponse.Body.String())
 	assert.Equal(t, "delete", store.method)
 	assert.Equal(t, departmentID, store.id)
-	require.Len(t, store.effects, 1)
-	assert.Equal(t, models.OutboxEventAudit, store.effects[0].EventType)
+	assertAudit("DEPT_DELETE", "Удалено подразделение (ID: "+departmentID.String()+")")
 }
 
 func TestDepartmentMutationAPIRejectsNonAdmin(t *testing.T) {
 	api, _, token := authenticatedUserAPI(t, nil)
 	store := &fakeDepartmentManagementStore{}
 	api.departments = store
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/departments", strings.NewReader(`{"name":"Legal","nomenclatureIds":[]}`))
-	request.Header.Set("Authorization", "Bearer "+token)
-	response := httptest.NewRecorder()
-
-	api.Handler().ServeHTTP(response, request)
-
-	assert.Equal(t, http.StatusForbidden, response.Code)
-	assert.Empty(t, store.method)
+	const body = `{"name":"Legal","nomenclatureIds":[]}`
+	departments := "/api/v1/departments"
+	item := departments + "/" + uuid.NewString()
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, departments, body},
+		{http.MethodPatch, item, body},
+		{http.MethodDelete, item, ""},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			api.Handler().ServeHTTP(response, request)
+			assert.Equal(t, http.StatusForbidden, response.Code)
+			assert.Empty(t, store.method)
+			assert.Empty(t, store.effects)
+		})
+	}
 }
 
 func TestCurrentAccessSummaryUsesBearerPrincipalOnServer(t *testing.T) {

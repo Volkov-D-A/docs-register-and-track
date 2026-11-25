@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,6 +37,16 @@ func TestNewHTTPClientUsesEmbeddedRootCAAndSecureTLS(t *testing.T) {
 	block, _ := pem.Decode(embeddedDocflowRootCA)
 	certificate, err := x509.ParseCertificate(block.Bytes)
 	require.NoError(t, err)
-	_, err = certificate.Verify(x509.VerifyOptions{Roots: transport.TLSClientConfig.RootCAs})
+	_, err = certificate.Verify(x509.VerifyOptions{Roots: transport.TLSClientConfig.RootCAs, CurrentTime: certificate.NotBefore.Add(time.Hour)})
 	require.NoError(t, err)
+}
+
+func TestEmbeddedDocflowRootCAIsCurrentlyValid(t *testing.T) {
+	block, _ := pem.Decode(embeddedDocflowRootCA)
+	require.NotNil(t, block)
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+	now := time.Now()
+	require.False(t, now.Before(certificate.NotBefore), "embedded CA is not yet valid")
+	require.False(t, now.After(certificate.NotAfter), "embedded CA has expired")
 }

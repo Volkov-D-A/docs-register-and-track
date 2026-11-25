@@ -116,7 +116,9 @@ func TestUserRepositoryIncrementFailedLoginAttemptsWithOutboxRollsBackOnEnqueueF
 	event := models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: "user:" + userID.String() + ":locked", Payload: `{}`}
 
 	mock.ExpectBegin()
+	mock.ExpectExec("SAVEPOINT login_attempt").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`UPDATE users SET failed_login_attempts`).WithArgs(userID).WillReturnRows(sqlmock.NewRows([]string{"failed_login_attempts", "is_active"}).AddRow(5, false))
+	mock.ExpectExec("SET CONSTRAINTS active_administrator_required_after_user_update IMMEDIATE").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE server_sessions SET revoked_at`).WithArgs(userID).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(event.EventType, event.DeduplicationKey, event.Payload).WillReturnError(assert.AnError)
 	mock.ExpectRollback()
@@ -409,9 +411,11 @@ func TestUserRepository_OtherMethods(t *testing.T) {
 		repo.SetOutbox(NewOutboxRepository(repo.db))
 		event := models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: "test-lock:" + uid.String(), Payload: `{}`}
 		mock.ExpectBegin()
+		mock.ExpectExec("SAVEPOINT login_attempt").WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery(`UPDATE users`).
 			WithArgs(uid).
 			WillReturnRows(sqlmock.NewRows([]string{"failed_login_attempts", "is_active"}).AddRow(5, false))
+		mock.ExpectExec("SET CONSTRAINTS active_administrator_required_after_user_update IMMEDIATE").WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE server_sessions SET revoked_at`).
 			WithArgs(uid).
 			WillReturnResult(sqlmock.NewResult(0, 1))

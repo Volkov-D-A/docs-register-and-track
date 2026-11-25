@@ -2,22 +2,31 @@ package services
 
 import (
 	"errors"
-	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestExportFilePreservesExistingFileAndRemovesFailedDownload(t *testing.T) {
 	dir := t.TempDir()
 	original := filepath.Join(dir, "report.xlsx")
 	require.NoError(t, os.WriteFile(original, []byte("existing"), 0600))
-	path, err := writeExportFile(dir, "report.xlsx", func(file *os.File) error { _, err := file.WriteString("new report"); return err })
+	payload := []byte("PK\x03\x04\x00\xff")
+	path, err := writeExportFile(dir, "report.xlsx", func(file *os.File) error {
+		_, err := file.Write(payload)
+		return err
+	})
 	require.NoError(t, err)
-	require.NotEqual(t, original, path)
-	bytes, err := os.ReadFile(original)
+	require.Equal(t, filepath.Join(dir, "report (1).xlsx"), path)
+	saved, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.Equal(t, "existing", string(bytes))
+	require.Equal(t, payload, saved)
+
+	existing, err := os.ReadFile(original)
+	require.NoError(t, err)
+	require.Equal(t, "existing", string(existing))
 	sentinel := errors.New("interrupted")
 	_, err = writeExportFile(dir, "partial.pdf", func(file *os.File) error {
 		_, err := file.WriteString("partial")
