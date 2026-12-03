@@ -65,6 +65,37 @@ func TestRestoreStatusRemainsScopedWhileBusinessAPIIsBlocked(t *testing.T) {
 	}
 }
 
+func TestRecoveryKeepsLivenessWithoutReadiness(t *testing.T) {
+	api, _, _, _ := testManagementAPI(t)
+	api.replacementPending.Store(true)
+
+	cfg := validConfig()
+	cfg.Backup.Directory = t.TempDir()
+	marker := filepath.Join(cfg.Backup.Directory, "recovery-required")
+	require.NoError(t, os.WriteFile(marker, []byte(uuid.NewString()), 0600))
+	blocked, err := New(cfg)
+	require.NoError(t, err)
+
+	for _, mode := range []struct {
+		name    string
+		handler http.Handler
+	}{
+		{"replacement", api.Handler()},
+		{"restart after interrupted recovery", blocked.http.Handler},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			live := httptest.NewRecorder()
+			mode.handler.ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/health/live", nil))
+			require.Equal(t, http.StatusOK, live.Code, live.Body.String())
+			require.JSONEq(t, `{"status":"live"}`, live.Body.String())
+
+			ready := httptest.NewRecorder()
+			mode.handler.ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+			require.Equal(t, http.StatusServiceUnavailable, ready.Code, ready.Body.String())
+		})
+	}
+}
+
 func TestBackupManagementRequiresAdministrator(t *testing.T) {
 	hash := sha256.Sum256([]byte("ordinary-session"))
 	user := &models.User{ID: uuid.New(), IsActive: true}

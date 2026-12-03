@@ -259,7 +259,7 @@ func (api *managementAPI) Handler() http.Handler {
 	mux := http.NewServeMux()
 	control := http.NewServeMux()
 	api.backupRoutes(mux, control)
-	control.HandleFunc("GET /health/live", api.live)
+	control.HandleFunc("GET /health/live", writeLiveness)
 	control.HandleFunc("GET /health/ready", api.ready)
 	control.HandleFunc("GET /api/v1/system/status", api.systemStatus)
 	control.HandleFunc("GET /api/v1/system/compatibility", api.systemCompatibility)
@@ -350,6 +350,11 @@ func (api *managementAPI) Handler() http.Handler {
 	control.HandleFunc("POST /api/v1/admin/migrations/rollback", api.rollback)
 	control.Handle("/", api.requireReadySchema(mux))
 	return requestLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The container probe only checks that the HTTP listener is alive.
+		if r.URL.Path == "/health/live" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			control.ServeHTTP(w, r)
+			return
+		}
 		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/events" {
 			api.sessionEvents(w, r)
 			return
@@ -369,7 +374,7 @@ func (api *managementAPI) Handler() http.Handler {
 	}), api.metrics)
 }
 
-func (api *managementAPI) live(w http.ResponseWriter, _ *http.Request) {
+func writeLiveness(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "live"})
 }
 

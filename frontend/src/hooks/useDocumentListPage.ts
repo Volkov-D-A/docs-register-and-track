@@ -60,11 +60,18 @@ export const useDocumentListPage = <TFilter,>({
         setViewModalOpen(false);
     }, []);
 
+    const invalidateAccess = useCallback(() => {
+        invalidateLatestRequest();
+        setData([]);
+        setHasMore(false);
+        setNextCursor('');
+        setViewDocId('');
+        setViewModalOpen(false);
+    }, [invalidateLatestRequest]);
+
     const load = useCallback(async () => {
         if (!isAuthenticated || !enabled) {
-            setData([]);
-            setHasMore(false);
-            setNextCursor('');
+            invalidateAccess();
             setLoading(false);
             return;
         }
@@ -86,7 +93,7 @@ export const useDocumentListPage = <TFilter,>({
             onError: (error) => onErrorRef.current?.(error),
             onSettled: () => setLoading(false),
         });
-    }, [cursor, enabled, isAuthenticated, kindCode, pageSize, runLatestRequest, search]);
+    }, [cursor, enabled, invalidateAccess, isAuthenticated, kindCode, pageSize, runLatestRequest, search]);
 
     useEffect(() => {
         void load();
@@ -106,15 +113,6 @@ export const useDocumentListPage = <TFilter,>({
             setLoading(false);
         }
     }, [invalidateLatestRequest, isAuthenticated]);
-
-    const invalidateAccess = useCallback(() => {
-        invalidateLatestRequest();
-        setData([]);
-        setHasMore(false);
-        setNextCursor('');
-        setViewDocId('');
-        setViewModalOpen(false);
-    }, [invalidateLatestRequest]);
 
     useDocumentListRefresh(kindCode, load, enabled && isAuthenticated, invalidateAccess);
 

@@ -4,13 +4,19 @@ import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const excludedDirectories = new Set(['.git', '.test-build', 'dist', 'node_modules']);
+const generatedBuildDirectories = new Set(
+    ['bin', 'performance', 'release-evidence', 'transition-evidence']
+        .map((name) => resolve(repositoryRoot, 'build', name)),
+);
 
 async function listMarkdownFiles(directory) {
     const entries = await readdir(directory, { withFileTypes: true });
     const paths = await Promise.all(entries.map(async (entry) => {
         const path = resolve(directory, entry.name);
         if (entry.isDirectory()) {
-            return excludedDirectories.has(entry.name) ? [] : listMarkdownFiles(path);
+            return excludedDirectories.has(entry.name) || generatedBuildDirectories.has(path)
+                ? []
+                : listMarkdownFiles(path);
         }
         return entry.isFile() && entry.name.toLowerCase().endsWith('.md')
             ? [relative(repositoryRoot, path)]

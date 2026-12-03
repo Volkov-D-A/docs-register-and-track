@@ -110,3 +110,25 @@ test('access invalidation clears the register and discards an old response', asy
         vi.useRealTimers();
     }
 });
+
+test('disabling a register discards its pending response and closes its document', async () => {
+    api.documents.mockResolvedValueOnce({ items: [{ id: 'previous' }] });
+    const { result, rerender } = renderHook(({ enabled }) => useDocumentListPage({
+        kindCode: 'incoming_letter', filters: {}, deps: [], buildFilter: () => ({}), enabled,
+    }), { initialProps: { enabled: true } });
+    await waitFor(() => expect(result.current.data).toEqual([{ id: 'previous' }]));
+
+    const pending = deferred<{ items: { id: string }[] }>();
+    api.documents.mockReturnValueOnce(pending.promise);
+    act(() => {
+        result.current.openViewModal('previous');
+        void result.current.load();
+    });
+
+    rerender({ enabled: false });
+    expect(result.current.data).toEqual([]);
+    await act(async () => pending.resolve({ items: [{ id: 'stale' }] }));
+    expect(result.current.data).toEqual([]);
+    expect(result.current.viewModalOpen).toBe(false);
+    expect(result.current.loading).toBe(false);
+});

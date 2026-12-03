@@ -72,6 +72,11 @@ The only environment difference is Caddy: dev exposes HTTP on
 `./caddy/Caddyfile` and persistent certificate storage. Provide that production
 Caddyfile on the host and create the external `docflow-caddy-data` volume before
 starting production. Preserve existing certificate storage when upgrading.
+Docflow enforces JSON body limits in the API. Keep the Caddy proxy configuration
+to `reverse_proxy` for Docflow requests when using Caddy 2.11.9. Its
+`request_body` size limit calls the HTTP body limiter affected by
+[GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859).
+
 Copy [seq-entrypoint.sh](scripts/seq-entrypoint.sh) to `scripts/` beside the deployed
 Compose file. Both environments mount it read-only and run it with `/bin/sh`;
 preserve LF line endings. When running the production

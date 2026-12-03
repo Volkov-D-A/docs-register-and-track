@@ -19,6 +19,7 @@ func newBlockedApp(cfg *config.Config) (*App, error) {
 	}
 	s := &backup.Service{Directory: cfg.Backup.Directory}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health/live", writeLiveness)
 	mux.HandleFunc("GET /api/v1/admin/backups/operations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		token, _ := bearerToken(r.Header.Get("Authorization"))
 		op, err := s.OperationStatus(r.PathValue("id"), token)

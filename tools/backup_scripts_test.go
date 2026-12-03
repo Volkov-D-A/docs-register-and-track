@@ -1,12 +1,13 @@
 package tools
 
 import (
-	"github.com/stretchr/testify/require"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // Exercise cleanup of the administrative API integration script, preserving
@@ -30,6 +31,7 @@ docker() { printf '%s\n' "$*" >> "$CALL_LOG"; }
 fake_compose() { printf '%s\n' "$*" >> "$CALL_LOG"; return 1; }
 compose=(fake_compose)
 compose_env=/dev/null
+stack_started=1
 ` + source[start:start+end+3] + "\ntrap cleanup EXIT\nexit 7\n"
 	cmd := exec.Command("bash", "-c", script)
 	log := filepath.Join(dir, "calls")
