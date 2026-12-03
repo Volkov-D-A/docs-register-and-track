@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"regexp"
 	"testing"
 	"time"
 
@@ -24,10 +23,10 @@ func TestServerSessionRepositoryLifecycle(t *testing.T) {
 	expiresAt := now.Add(12 * time.Hour)
 	tokenHash := []byte("01234567890123456789012345678901")
 
-	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO server_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)")).
-		WithArgs(userID, tokenHash, expiresAt).
+	mock.ExpectExec(`WITH verified_user AS .*UPDATE users.*password_hash.*INSERT INTO server_sessions`).
+		WithArgs(userID, "verified-hash", tokenHash, expiresAt).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	err = repo.Create(userID, tokenHash, expiresAt)
+	err = repo.Create(userID, "verified-hash", tokenHash, expiresAt)
 	require.NoError(t, err)
 
 	mock.ExpectQuery("UPDATE server_sessions").WithArgs(tokenHash, now).WillReturnRows(

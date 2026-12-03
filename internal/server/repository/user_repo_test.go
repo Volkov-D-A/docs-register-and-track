@@ -428,15 +428,6 @@ func TestUserRepository_OtherMethods(t *testing.T) {
 		assert.False(t, isActive)
 	})
 
-	t.Run("ResetFailedLoginAttempts", func(t *testing.T) {
-		mock.ExpectExec(`UPDATE users`).
-			WithArgs(uid).
-			WillReturnResult(sqlmock.NewResult(1, 1))
-
-		err = repo.ResetFailedLoginAttempts(uid)
-		require.NoError(t, err)
-	})
-
 	t.Run("CountUsers", func(t *testing.T) {
 		// Подсчет общего количества пользователей
 		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM users`).

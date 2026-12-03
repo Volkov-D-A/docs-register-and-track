@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -25,14 +26,25 @@ func documentIdempotencyKey(r *http.Request) (string, error) {
 	return key.String(), nil
 }
 
+func decodeDocumentCommand(r *http.Request) (map[string]any, error) {
+	var request map[string]any
+	if err := decodeJSON(r, &request); err != nil {
+		return nil, err
+	}
+	if request == nil {
+		return nil, errors.New("document command body must be a JSON object")
+	}
+	return request, nil
+}
+
 func (api *managementAPI) registerDocument(w http.ResponseWriter, r *http.Request) {
 	key, err := documentIdempotencyKey(r)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
-	var req map[string]any
-	if err := decodeJSON(r, &req); err != nil {
+	req, err := decodeDocumentCommand(r)
+	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
@@ -51,8 +63,8 @@ func (api *managementAPI) updateDocument(w http.ResponseWriter, r *http.Request)
 		writeUserError(w, err)
 		return
 	}
-	var req map[string]any
-	if err := decodeJSON(r, &req); err != nil {
+	req, err := decodeDocumentCommand(r)
+	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,4 +123,42 @@ func TestDocumentSearchAPIIntegration(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Contains(t, recorder.Body.String(), document.ID.String())
 	require.Contains(t, recorder.Body.String(), `"totalCount":1`)
+
+	// Populate a maximum-size page with valid documents that would exceed the
+	// desktop decoder's limit if their complete contents were returned.
+	const decoderLimit = 1 << 20
+	largeContent := strings.Repeat("<Я", 6000) + " водопровод"
+	rawCard, err := json.Marshal(largeContent)
+	require.NoError(t, err)
+	require.Greater(t, 100*len(rawCard), decoderLimit)
+	_, err = db.Exec(`WITH inserted AS (
+		INSERT INTO documents(kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
+		SELECT 'outgoing_letter',$1,'LARGE-'||n,DATE '2026-10-01','Письмо',$2,$3 FROM generate_series(1,100) AS n
+		RETURNING id
+	)
+	INSERT INTO outgoing_document_details(document_id,sender_signatory,sender_executor,recipient_org_id,addressee)
+	SELECT id,repeat('<',255),'Executor',$4,repeat('Я',255) FROM inserted`, nomID, largeContent, userID, orgID)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO document_resolutions(document_id,position,resolution)
+		SELECT id,1,repeat('<',1000) FROM documents WHERE registration_number LIKE 'LARGE-%'`)
+	require.NoError(t, err)
+
+	request = httptest.NewRequest(http.MethodPost, "/api/v1/documents/search", strings.NewReader(`{"query":"водопровод","page":1,"pageSize":100}`))
+	request.Header.Set("Authorization", "Bearer "+session.AccessToken)
+	recorder = httptest.NewRecorder()
+	api.Handler().ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Less(t, recorder.Body.Len(), decoderLimit)
+	var page dto.DocumentSearchResult
+	require.NoError(t, json.NewDecoder(io.LimitReader(recorder.Body, decoderLimit)).Decode(&page))
+	require.Len(t, page.Items, 100)
+	require.Equal(t, 100, page.TotalCount)
+	require.Equal(t, 1, page.Page)
+	require.Equal(t, 100, page.PageSize)
+	for _, item := range page.Items {
+		require.Equal(t, strings.Repeat("<Я", 128)+"…", item.Content)
+		require.Equal(t, strings.Repeat("<", 256)+"…", item.Resolution)
+		require.Equal(t, strings.Repeat("<", 255)+";…", item.Person)
+		require.Equal(t, "Администрация", item.Correspondent)
+	}
 }

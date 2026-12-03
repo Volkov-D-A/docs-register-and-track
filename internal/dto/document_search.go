@@ -9,6 +9,7 @@ type DocumentSearchRequest struct {
 	PageSize int    `json:"pageSize"`
 }
 
+// DocumentSearchItem contains bounded previews of card text and related fields.
 type DocumentSearchItem struct {
 	ID                 string    `json:"id"`
 	KindCode           string    `json:"kindCode"`

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/observability"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/security"
 )
@@ -98,7 +99,10 @@ func testManagementAPI(t *testing.T) (*managementAPI, *fakeManagementMigrations,
 	migrations := &fakeManagementMigrations{status: dto.MigrationStatus{CurrentVersion: 8, LatestAvailableVersion: 8, UpToDate: true, Compatible: true}}
 	lifecycle := &fakeManagementLifecycle{}
 	audit := &fakeAdminAudit{}
+	cfg := &config.Config{}
+	cfg.Backup.Directory = t.TempDir()
 	api := &managementAPI{
+		cfg:           cfg,
 		migrations:    migrations,
 		lifecycle:     lifecycle,
 		serverVersion: "1.0.6",
@@ -339,7 +343,8 @@ func TestManagementAPIRollbackKeepsWorkerInMaintenance(t *testing.T) {
 	assert.Equal(t, http.StatusOK, res.Code)
 	assert.Equal(t, 1, migrations.rollbackCalls)
 	assert.Equal(t, []bool{true}, lifecycle.complete)
-	assert.Equal(t, []string{"MIGRATION_ROLLBACK_REQUESTED", "MIGRATION_ROLLBACK"}, audit.actions)
+	assert.Empty(t, audit.actions)
+	assertRollbackAudit(t, api.cfg.Backup.Directory, api.users.(fakeAdminUsers).user.ID, "backup-42", "completed")
 	assert.Equal(t, migrationTrace{"prepare", "acquire", "rollback", "release", "maintenance"}, *trace)
 }
 

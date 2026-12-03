@@ -394,20 +394,31 @@ func (r *CitizenAppealRepository) UpdateWithOutbox(req models.UpdateCitizenAppea
 		return r.GetByID(existingCommandID)
 	}
 
-	if _, err = tx.Exec(`
+	// Match the registration identity when updating the locked row, including
+	// after a concurrent administrative number shift.
+	result, err := tx.Exec(`
 		UPDATE documents SET
-			registration_number = $1,
 			registration_date = $2,
 			content = $3,
 			pages_count = $4,
 			attachment_pages_count = $5,
 			updated_at = CURRENT_TIMESTAMP
 		WHERE id = $6 AND kind = $7
+			AND registration_number = $1
+			AND EXTRACT(YEAR FROM registration_date) = EXTRACT(YEAR FROM $2::date)
 	`,
 		req.RegistrationNumber, req.RegistrationDate, req.Content, req.PagesCount, req.AttachmentPagesCount,
 		req.ID, models.DocumentKindCitizenAppeal,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, fmt.Errorf("failed to update citizen appeal root: %w", err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("check updated citizen appeal rows: %w", err)
+	}
+	if updated == 0 {
+		return nil, models.NewConflict("номер и год регистрации обращения должны совпадать с карточкой. Обновите карточку и проверьте дату")
 	}
 
 	if _, err = tx.Exec(`

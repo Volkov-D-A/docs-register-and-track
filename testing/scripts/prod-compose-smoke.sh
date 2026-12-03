@@ -12,9 +12,9 @@ project="docflow-prod-smoke-${suffix,,}"
 evidence="$root/build/transition-evidence/prod-compose-smoke"
 mkdir -p "$evidence"
 
-export POSTGRES_VERSION=${POSTGRES_VERSION:-18.3}
+export POSTGRES_VERSION=${POSTGRES_VERSION:-18.7}
 export SEQ_VERSION=${SEQ_VERSION:-2026.1}
-export CADDY_VERSION=${CADDY_VERSION:-2.11.4-alpine}
+export CADDY_VERSION=${CADDY_VERSION:-2.11.9-alpine}
 export POSTGRES_USER=docflow_integration POSTGRES_DB=docflow_test_prod_smoke
 export SEQ_ENABLED=false
 export POSTGRES_PASSWORD_FILE_PATH="$stage/postgres-password"

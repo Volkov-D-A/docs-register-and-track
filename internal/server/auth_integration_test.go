@@ -2,11 +2,13 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,4 +231,69 @@ func TestLastActiveAdministratorProtectedDuringLockoutIntegration(t *testing.T) 
 	openAuthIntegrationSession(t, api.Handler(), "last-admin", password)
 	require.NoError(t, db.QueryRow(`SELECT failed_login_attempts FROM users WHERE id=$1`, id).Scan(&attempts))
 	require.Zero(t, attempts)
+}
+
+func TestLoginRejectsPasswordChangedAfterVerificationIntegration(t *testing.T) {
+	db := database.Wrap(integrationdb.Open(t))
+	const login, oldPassword, newPassword = "concurrent-login", "Passw0rd!", "NewPassw0rd!"
+	hash, err := security.HashPassword(oldPassword)
+	require.NoError(t, err)
+	id := uuid.New()
+	_, err = db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic,password_change_required)
+		VALUES($1,$2,$3,'Concurrent','Login',true,false)`, id, login, hash)
+	require.NoError(t, err)
+
+	api := newIntegrationManagementAPI(t, &App{db: db, cfg: validConfig()})
+	handler := api.Handler()
+	token := openAuthIntegrationSession(t, handler, login, oldPassword)
+	verified, resume := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	api.verifyPasswordHash = func(hash, password string) bool {
+		valid := security.VerifyPassword(hash, password)
+		if password == oldPassword && valid {
+			close(verified)
+			select {
+			case <-resume:
+			case <-ctx.Done():
+				return false
+			}
+		}
+		return valid
+	}
+	request := authIntegrationLoginRequest(t, login, oldPassword).WithContext(ctx)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		done <- response
+	}()
+	select {
+	case <-verified:
+	case <-ctx.Done():
+		t.Fatal("login did not reach password verification")
+	}
+
+	change := httptest.NewRequest(http.MethodPost, "/api/v1/auth/change-password",
+		strings.NewReader(`{"oldPassword":"Passw0rd!","newPassword":"NewPassw0rd!"}`)).WithContext(ctx)
+	change.Header.Set("Authorization", "Bearer "+token)
+	changed := httptest.NewRecorder()
+	handler.ServeHTTP(changed, change)
+	require.Equal(t, http.StatusNoContent, changed.Code, changed.Body.String())
+	close(resume)
+
+	select {
+	case response := <-done:
+		require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
+		require.Contains(t, response.Body.String(), "invalid_credentials")
+		require.NotContains(t, response.Body.String(), "accessToken")
+	case <-ctx.Done():
+		t.Fatal("login did not finish")
+	}
+	var sessions int
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM server_sessions WHERE user_id=$1`, id).Scan(&sessions))
+	require.Equal(t, 1, sessions, "only the session created before the password change may exist")
+	require.Equal(t, http.StatusUnauthorized, authIntegrationSessionStatus(handler, token))
+	newToken := openAuthIntegrationSession(t, handler, login, newPassword)
+	require.Equal(t, http.StatusOK, authIntegrationSessionStatus(handler, newToken))
 }

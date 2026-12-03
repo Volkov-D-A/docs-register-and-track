@@ -34,13 +34,12 @@ func (parallelAuthUsers) UpdatePassword(uuid.UUID, string) error       { return 
 func (parallelAuthUsers) IncrementFailedLoginAttemptsWithOutbox(uuid.UUID, models.OutboxEvent) (int, bool, error) {
 	return 0, true, nil
 }
-func (parallelAuthUsers) ResetFailedLoginAttempts(uuid.UUID) error { return nil }
 
 type parallelSessions struct {
 	sessions map[string]*models.ServerSession
 }
 
-func (parallelSessions) Create(uuid.UUID, []byte, time.Time) error {
+func (parallelSessions) Create(uuid.UUID, string, []byte, time.Time) error {
 	return nil
 }
 func (s parallelSessions) GetActiveByTokenHash(hash []byte, _ time.Time) (*models.ServerSession, error) {

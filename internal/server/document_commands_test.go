@@ -59,6 +59,52 @@ func TestDocumentCommandsRequireSessionAndIdempotencyKey(t *testing.T) {
 	body := commands.request.(map[string]any)
 	assert.Equal(t, "document-id", body["id"])
 	assert.Equal(t, key, body["idempotencyKey"])
+	assert.Equal(t, "changed", body["content"])
+
+	register := httptest.NewRequest(http.MethodPost, "/api/v1/documents/incoming_letter", strings.NewReader(`{"content":"new","idempotencyKey":"body-key"}`))
+	register.Header.Set("Authorization", "Bearer "+token)
+	register.Header.Set("Idempotency-Key", key)
+	created := httptest.NewRecorder()
+	api.Handler().ServeHTTP(created, register)
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	assert.Equal(t, "register", commands.operation)
+	assert.Equal(t, "incoming_letter", commands.kind)
+	assert.Equal(t, map[string]any{"content": "new", "idempotencyKey": key}, commands.request)
+}
+
+func TestDocumentCommandsRejectNonObjectBodies(t *testing.T) {
+	api, _, token := authenticatedUserAPI(t, nil)
+	commandLookups := 0
+	api.documentCommands = func(*models.User) documentCommandAPI {
+		commandLookups++
+		return &fakeDocumentCommandAPI{}
+	}
+	handler := api.Handler()
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/documents/incoming_letter"},
+		{http.MethodPatch, "/api/v1/documents/incoming_letter/document-id"},
+	} {
+		for _, invalid := range []struct{ name, body string }{
+			{"null", "null"},
+			{"array", "[]"},
+			{"string", `"text"`},
+			{"number", "1"},
+			{"boolean", "true"},
+			{"empty", ""},
+			{"multiple values", "{} null"},
+		} {
+			t.Run(route.method+"/"+invalid.name, func(t *testing.T) {
+				request := httptest.NewRequest(route.method, route.path, strings.NewReader(invalid.body))
+				request.Header.Set("Authorization", "Bearer "+token)
+				request.Header.Set("Idempotency-Key", "5d53cc58-9437-43e4-ad12-503ced0ef22d")
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, request)
+				require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+				require.Contains(t, response.Body.String(), `"code":"invalid_request"`)
+				require.Zero(t, commandLookups)
+			})
+		}
+	}
 }
 
 func TestRequestDocumentPrincipalChecksSystemPermission(t *testing.T) {

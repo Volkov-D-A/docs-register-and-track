@@ -476,14 +476,30 @@ func (api *managementAPI) rollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseLease()
-	api.auditAction(user, "MIGRATION_ROLLBACK_REQUESTED", fmt.Sprintf("Запрошен откат; backup: %s", strings.TrimSpace(req.BackupReference)))
+	entry := rollbackAuditEntry{
+		OperationID: uuid.New(), AdministratorID: user.ID,
+		BackupReference: strings.TrimSpace(req.BackupReference), Outcome: "requested",
+	}
+	if err := recordRollbackAudit(api.cfg.Backup.Directory, entry); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "migration_rollback_audit_failed", err)
+		return
+	}
 	if err := api.migrations.RollbackMigration(database.DefaultMigrationsPath); err != nil {
+		entry.Outcome = "failed"
+		if auditErr := recordRollbackAudit(api.cfg.Backup.Directory, entry); auditErr != nil {
+			err = errors.Join(err, fmt.Errorf("record rollback failure: %w", auditErr))
+		}
 		writeAPIError(w, http.StatusConflict, "migration_rollback_failed", err)
 		return
 	}
 	succeeded = true
-	api.auditAction(user, "MIGRATION_ROLLBACK", fmt.Sprintf("Откачена последняя миграция; backup: %s", strings.TrimSpace(req.BackupReference)))
-	slog.Warn("database migration rolled back", "admin_user_id", user.ID, "backup_reference", strings.TrimSpace(req.BackupReference))
+	entry.Outcome = "completed"
+	if err := recordRollbackAudit(api.cfg.Backup.Directory, entry); err != nil {
+		slog.Error("database migration rolled back but audit write failed", "operation_id", entry.OperationID, "admin_user_id", user.ID, "error", err)
+		writeAPIError(w, http.StatusInternalServerError, "migration_rollback_result_audit_failed", err)
+		return
+	}
+	slog.Warn("database migration rolled back", "operation_id", entry.OperationID, "admin_user_id", user.ID)
 	status, err := api.migrations.GetMigrationStatus(database.DefaultMigrationsPath)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "migration_status_failed", err)

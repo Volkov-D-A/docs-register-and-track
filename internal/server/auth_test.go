@@ -104,7 +104,6 @@ func (f *fakeAuthUsers) GetByID(id uuid.UUID) (*models.User, error) {
 func (f *fakeAuthUsers) IncrementFailedLoginAttemptsWithOutbox(uuid.UUID, models.OutboxEvent) (int, bool, error) {
 	return 1, true, nil
 }
-func (f *fakeAuthUsers) ResetFailedLoginAttempts(uuid.UUID) error { return nil }
 func (f *fakeAuthUsers) UpdatePassword(id uuid.UUID, passwordHash string) error {
 	if f.user == nil || f.user.ID != id {
 		return models.NewNotFound("пользователь не найден")
@@ -123,7 +122,7 @@ type fakeAuthSessions struct {
 	hash    []byte
 }
 
-func (f *fakeAuthSessions) Create(userID uuid.UUID, hash []byte, _ time.Time) error {
+func (f *fakeAuthSessions) Create(userID uuid.UUID, _ string, hash []byte, _ time.Time) error {
 	f.hash = append([]byte(nil), hash...)
 	f.session = &models.ServerSession{UserID: userID}
 	return nil

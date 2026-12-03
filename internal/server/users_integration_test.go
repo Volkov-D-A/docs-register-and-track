@@ -77,7 +77,7 @@ func TestUserAPIPersistsChangeOutboxAndSessionRevocationIntegration(t *testing.T
 		require.NotContains(t, listResult.Body.String(), field)
 	}
 	targetID := uuid.MustParse(created.ID)
-	err = sessions.Create(targetID, []byte("target-session-hash-32-bytes-long!"), time.Now().Add(time.Hour))
+	_, err = db.Exec(`INSERT INTO server_sessions(user_id,token_hash,expires_at) VALUES($1,$2,$3)`, targetID, []byte("target-session-hash-32-bytes-long!"), time.Now().Add(time.Hour))
 	require.NoError(t, err)
 
 	update := httptest.NewRequest(http.MethodPatch, "/api/v1/users/"+created.ID, strings.NewReader(`{"login":"api-target","lastName":"API","firstName":"Target","noPatronymic":true,"isActive":false,"isDocumentParticipant":true}`))

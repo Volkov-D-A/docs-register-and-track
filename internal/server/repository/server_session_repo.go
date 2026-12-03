@@ -19,13 +19,28 @@ func NewServerSessionRepository(db *database.DB) *ServerSessionRepository {
 	return &ServerSessionRepository{db: db}
 }
 
-func (r *ServerSessionRepository) Create(userID uuid.UUID, tokenHash []byte, expiresAt time.Time) error {
-	_, err := r.db.Exec(`
+// Create takes the same user row lock as password changes. If a password
+// change wins the lock, PostgreSQL rechecks the verified hash before inserting.
+// If session creation wins, the later password change revokes the new session.
+func (r *ServerSessionRepository) Create(userID uuid.UUID, verifiedHash string, tokenHash []byte, expiresAt time.Time) error {
+	result, err := r.db.Exec(`
+		WITH verified_user AS (
+			UPDATE users SET failed_login_attempts = 0
+			WHERE id = $1 AND password_hash = $2 AND is_active AND NOT password_change_required
+			RETURNING id
+		)
 		INSERT INTO server_sessions (user_id, token_hash, expires_at)
-		VALUES ($1, $2, $3)
-	`, userID, tokenHash, expiresAt)
+		SELECT id, $3, $4 FROM verified_user
+	`, userID, verifiedHash, tokenHash, expiresAt)
 	if err != nil {
 		return fmt.Errorf("create server session: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check created server session: %w", err)
+	}
+	if rows == 0 {
+		return models.ErrInvalidCredentials
 	}
 	return nil
 }

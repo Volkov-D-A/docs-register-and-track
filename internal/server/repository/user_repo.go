@@ -471,20 +471,6 @@ func (r *UserRepository) recordProtectedAdministratorAttempt(tx *sql.Tx, userID 
 	return threshold, true, nil
 }
 
-// ResetFailedLoginAttempts сбрасывает счетчик неудачных входов пользователя.
-func (r *UserRepository) ResetFailedLoginAttempts(userID uuid.UUID) error {
-	_, err := r.db.Exec(`
-		UPDATE users
-		SET failed_login_attempts = 0
-		WHERE id = $1
-	`, userID)
-	if err != nil {
-		return fmt.Errorf("failed to reset failed login attempts: %w", err)
-	}
-
-	return nil
-}
-
 // batchLoadUserSystemPermissions загружает системные права пользователей одним SQL-запросом.
 func (r *UserRepository) batchLoadUserSystemPermissions(users []models.User, userIDs []uuid.UUID) error {
 	if len(userIDs) == 0 {

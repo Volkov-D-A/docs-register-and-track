@@ -46,6 +46,27 @@ test('access invalidation clears cached controls while the replacement request i
   await waitFor(() => expect(api.List).toHaveBeenCalledTimes(2));
 });
 
+test.each(['access-changed', 'resync'])('%s discards a response that arrives before the replacement request starts', async (topic) => {
+  vi.useFakeTimers();
+  try {
+    let resolveList!: (value: { items: typeof control[]; total: number }) => void;
+    api.List.mockReturnValueOnce(new Promise((resolve) => { resolveList = resolve; }))
+      .mockResolvedValue({ items: [], total: 0 });
+    const { unmount } = renderWithApp(<DeadlineControls documentId="doc-1" />);
+    try {
+      expect(api.List).toHaveBeenCalledTimes(1);
+      act(() => api.listeners.forEach((listener) => listener({ topic })));
+      await act(async () => { resolveList({ items: [control], total: 1 }); });
+      expect(api.List).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(control.subject)).not.toBeInTheDocument();
+
+      await act(async () => { vi.advanceTimersByTime(100); });
+      expect(api.List).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(control.subject)).not.toBeInTheDocument();
+    } finally { unmount(); }
+  } finally { vi.useRealTimers(); }
+});
+
 test('deadline presets and reset send matching server filters', async () => {
   renderWithApp(<DeadlineControls />);
   await screen.findByText('Проверить ответ');

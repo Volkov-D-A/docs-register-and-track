@@ -16,8 +16,8 @@ import (
 
 type scenarioAuthUsers struct {
 	fakeAuthUsers
-	lookupErr          error
-	increments, resets int
+	lookupErr  error
+	increments int
 }
 
 func (s *scenarioAuthUsers) GetByLogin(login string) (*models.User, error) {
@@ -34,11 +34,6 @@ func (s *scenarioAuthUsers) IncrementFailedLoginAttemptsWithOutbox(uuid.UUID, mo
 	}
 	return s.user.FailedLoginAttempts, s.user.IsActive, nil
 }
-func (s *scenarioAuthUsers) ResetFailedLoginAttempts(uuid.UUID) error {
-	s.resets++
-	s.user.FailedLoginAttempts = 0
-	return nil
-}
 
 type scenarioAuthSettings struct{ value string }
 
@@ -51,11 +46,11 @@ func TestServerLoginCredentialScenarios(t *testing.T) {
 	require.NoError(t, err)
 	expired := time.Now().Add(-48 * time.Hour)
 	for _, tc := range []struct {
-		name, login, password, code          string
-		active, required                     bool
-		attempts, status, increments, resets int
-		changed                              *time.Time
-		lookupErr                            error
+		name, login, password, code  string
+		active, required             bool
+		attempts, status, increments int
+		changed                      *time.Time
+		lookupErr                    error
 	}{
 		{name: "unknown", login: "missing", password: "Passw0rd!", active: true, status: 401, code: "invalid_credentials"},
 		{name: "wrong password", password: "wrong", active: true, status: 401, code: "invalid_credentials", increments: 1},
@@ -64,7 +59,7 @@ func TestServerLoginCredentialScenarios(t *testing.T) {
 		{name: "locked", password: "Passw0rd!", attempts: 5, status: 403, code: "user_locked"},
 		{name: "required", password: "Passw0rd!", active: true, required: true, status: 403, code: "password_change_required"},
 		{name: "expired", password: "Passw0rd!", active: true, changed: &expired, status: 403, code: "password_change_required"},
-		{name: "reset failures", password: "Passw0rd!", active: true, attempts: 3, status: 200, resets: 1},
+		{name: "reset failures", password: "Passw0rd!", active: true, attempts: 3, status: 200},
 		{name: "storage failure", password: "Passw0rd!", active: true, status: 500, code: "authentication_failed", lookupErr: errors.New("store unavailable")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,7 +83,6 @@ func TestServerLoginCredentialScenarios(t *testing.T) {
 				require.NotNil(t, sessions.session)
 			}
 			require.Equal(t, tc.increments, users.increments)
-			require.Equal(t, tc.resets, users.resets)
 		})
 	}
 }

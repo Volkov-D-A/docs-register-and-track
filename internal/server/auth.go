@@ -19,7 +19,7 @@ import (
 )
 
 type authSessionStore interface {
-	Create(uuid.UUID, []byte, time.Time) error
+	Create(uuid.UUID, string, []byte, time.Time) error
 	GetActiveByTokenHash([]byte, time.Time) (*models.ServerSession, error)
 	RevokeByTokenHash([]byte, time.Time) error
 }
@@ -29,7 +29,6 @@ type authUserStore interface {
 	GetByID(uuid.UUID) (*models.User, error)
 	UpdatePassword(uuid.UUID, string) error
 	IncrementFailedLoginAttemptsWithOutbox(uuid.UUID, models.OutboxEvent) (int, bool, error)
-	ResetFailedLoginAttempts(uuid.UUID) error
 }
 
 type authSettingsStore interface {
@@ -188,12 +187,6 @@ func (api *managementAPI) login(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, code, authErr)
 		return
 	}
-	if user.FailedLoginAttempts > 0 {
-		if err := api.authUsers.ResetFailedLoginAttempts(user.ID); err != nil {
-			writeAPIError(w, http.StatusInternalServerError, "authentication_failed", err)
-			return
-		}
-	}
 	required, err := api.passwordChangeRequired(user)
 	if err != nil {
 		writeAPIError(w, http.StatusServiceUnavailable, "password_policy_unavailable", err)
@@ -203,17 +196,21 @@ func (api *managementAPI) login(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "password_change_required", models.ErrPasswordChangeRequired)
 		return
 	}
-	api.clearAuthenticationFailures(authKey)
 	token, tokenHash, err := newSessionToken()
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "session_creation_failed", err)
 		return
 	}
 	expiresAt := time.Now().UTC().Add(time.Duration(api.cfg.Server.SessionTTLHours) * time.Hour)
-	if err := api.sessions.Create(user.ID, tokenHash, expiresAt); err != nil {
+	if err := api.sessions.Create(user.ID, user.PasswordHash, tokenHash, expiresAt); err != nil {
+		if errors.Is(err, models.ErrInvalidCredentials) {
+			writeAPIError(w, http.StatusUnauthorized, "invalid_credentials", models.ErrInvalidCredentials)
+			return
+		}
 		writeAPIError(w, http.StatusInternalServerError, "session_creation_failed", err)
 		return
 	}
+	api.clearAuthenticationFailures(authKey)
 	api.auditAction(user, "LOGIN", "Вход через docflow-server")
 	writeJSON(w, http.StatusOK, loginResponse{AccessToken: token, ExpiresAt: expiresAt, User: dto.MapUser(user)})
 }

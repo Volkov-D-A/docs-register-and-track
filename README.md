@@ -310,6 +310,12 @@ Safety rules:
 - stop application use if migration status is dirty;
 - perform rollback only through the documented confirmation flow.
 
+Migration rollback records its request and outcome in
+`migration-rollback-audit.jsonl` in the persistent `DOCFLOW_BACKUP_DIRECTORY`.
+The server must be able to write to that directory before it starts a rollback.
+Pair records by `operationId`. If only the request is recorded, check the
+migration status before retrying.
+
 The backend blocks newer/dirty schema states for login and migration operations. Recovery procedures and target-contour smoke remain release evidence tasks.
 
 ## Backup And Restore

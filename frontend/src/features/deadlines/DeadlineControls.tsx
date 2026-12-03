@@ -75,7 +75,14 @@ export default function DeadlineControls({ documentId = '', documentKind = '', s
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stopServer = onServerEvent((event) => {
       if (isDocumentUpdateEvent(event)) {
-        if (event.topic === 'resync' || event.topic === 'access-changed') { setResult(undefined); setEditor(undefined); setSeries(undefined); }
+        if (event.topic === 'resync' || event.topic === 'access-changed') {
+          request.current.invalidate();
+          setResult(undefined);
+          setExecutors([]);
+          setStoppedSeries([]);
+          setEditor(undefined);
+          setSeries(undefined);
+        }
         clearTimeout(timer); timer = setTimeout(() => { void load(); }, 100);
       }
     });

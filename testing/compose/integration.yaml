@@ -2,7 +2,7 @@
 # separate from docker-compose.yaml, which serves the local development stack.
 services:
   postgres:
-    image: postgres:${POSTGRES_VERSION:-18.3}-alpine
+    image: postgres:${POSTGRES_VERSION:-18.7}-alpine
     environment:
       POSTGRES_USER: docflow_integration
       POSTGRES_PASSWORD: docflow_integration
@@ -26,7 +26,7 @@ services:
       context: ../..
       dockerfile: build/server/Dockerfile
       args:
-        POSTGRES_VERSION: ${POSTGRES_VERSION:-18.3}
+        POSTGRES_VERSION: ${POSTGRES_VERSION:-18.7}
         VERSION: ${DOCFLOW_SMOKE_VERSION:-}
         BUILD_IDENTITY: ${DOCFLOW_SMOKE_BUILD_IDENTITY:-}
         LOCAL_BUILD: "1"

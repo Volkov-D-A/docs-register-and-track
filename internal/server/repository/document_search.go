@@ -9,6 +9,17 @@ import (
 
 // SearchDocuments reads current card fields, so edits and organization renames
 // become searchable in the same transaction without a second index to synchronize.
+const documentSearchPreviewRunes = 256
+
+// The SQL projection fetches one extra character to signal truncation.
+func searchPreview(text string) string {
+	characters := []rune(text)
+	if len(characters) > documentSearchPreviewRunes {
+		return string(characters[:documentSearchPreviewRunes]) + "…"
+	}
+	return text
+}
+
 func (r *DocumentRepository) SearchDocuments(request dto.DocumentSearchRequest, scopes map[models.DocumentKind]models.DocumentAccessScope) (*dto.DocumentSearchResult, error) {
 	result := &dto.DocumentSearchResult{Items: []dto.DocumentSearchItem{}, Page: request.Page, PageSize: request.PageSize}
 	query, args := documentSearchQuery(request, scopes)
@@ -27,6 +38,10 @@ func (r *DocumentRepository) SearchDocuments(request dto.DocumentSearchRequest, 
 			return nil, err
 		}
 		if item.ID != "" {
+			item.Content = searchPreview(item.Content)
+			item.Resolution = searchPreview(item.Resolution)
+			item.Correspondent = searchPreview(item.Correspondent)
+			item.Person = searchPreview(item.Person)
 			result.Items = append(result.Items, item)
 		}
 	}
@@ -40,7 +55,8 @@ func documentSearchQuery(request dto.DocumentSearchRequest, scopes map[models.Do
 		return "", nil
 	}
 	limit, offset := len(args)+1, len(args)+2
-	args = append(args, request.PageSize, (request.Page-1)*request.PageSize)
+	preview := fmt.Sprintf("$%d", len(args)+3)
+	args = append(args, request.PageSize, (request.Page-1)*request.PageSize, documentSearchPreviewRunes+1)
 	// plainto_tsquery requires all meaningful words, regardless of which card
 	// field contains them. Simple configuration also permits stop-word-only queries.
 	query := visibility + `, query_config AS (
@@ -91,8 +107,8 @@ func documentSearchQuery(request dto.DocumentSearchRequest, scopes map[models.Do
     )
     SELECT totals.count, coalesce(p.id::text, ''), coalesce(p.kind, ''),
         coalesce(p.registration_number, ''), coalesce(p.registration_date, DATE '1970-01-01'),
-        coalesce(p.content, ''), coalesce(p.resolution, ''), coalesce(p.correspondent, ''),
-        coalesce(p.person, '')
+        LEFT(coalesce(p.content, ''), ` + preview + `), LEFT(coalesce(p.resolution, ''), ` + preview + `),
+        LEFT(coalesce(p.correspondent, ''), ` + preview + `), LEFT(coalesce(p.person, ''), ` + preview + `)
     FROM (SELECT count(*) FROM matched) totals LEFT JOIN page p ON true
     ORDER BY p.relevance DESC, p.created_at DESC, p.id DESC`
 	return query, args

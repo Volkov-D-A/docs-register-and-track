@@ -236,6 +236,63 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			var effects int
 			require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM event_outbox WHERE COALESCE(payload->>'documentId', payload->>'DocumentID')=$1 AND COALESCE(payload->>'action', payload->>'Action') IN ('CREATE','UPDATE')`, document["id"]).Scan(&effects))
 			require.Equal(t, 2, effects, "registration replay must not duplicate journal effects")
+			if tc.kind == "citizen_appeal" {
+				t.Run("preserves registration identity", func(t *testing.T) {
+					updatePath := path + "/" + document["id"].(string)
+					for _, field := range []struct{ name, changed string }{
+						{"registrationNumber", "CMD/2"},
+						{"registrationDate", "2027-01-01"},
+					} {
+						rejected := maps.Clone(update)
+						rejected[field.name] = field.changed
+						rejected["content"] = "must not be saved"
+						key := uuid.NewString()
+						response := request(http.MethodPatch, updatePath, key, rejected)
+						require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+						var commands int
+						require.NoError(t, db.QueryRow(`SELECT count(*) FROM document_command_idempotency WHERE idempotency_key=$1`, key).Scan(&commands))
+						require.Zero(t, commands)
+					}
+					var number, date, content string
+					var next int
+					require.NoError(t, db.QueryRow(`SELECT d.registration_number,d.registration_date::text,d.content,n.next_number
+						FROM documents d JOIN nomenclature n ON n.id=d.nomenclature_id WHERE d.id=$1`, document["id"]).Scan(&number, &date, &content, &next))
+					require.Equal(t, "CMD/1", number)
+					require.Equal(t, "2026-09-09", date)
+					require.Equal(t, "updated", content)
+					require.Equal(t, 2, next)
+
+					sameYear := maps.Clone(update)
+					sameYear["registrationDate"] = "2026-09-10"
+					response := request(http.MethodPatch, updatePath, uuid.NewString(), sameYear)
+					require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+					require.Contains(t, response.Body.String(), "2026-09-10")
+					following := request(http.MethodPost, path, uuid.NewString(), tc.payload)
+					require.Equal(t, http.StatusCreated, following.Code, following.Body.String())
+					var registered dto.CitizenAppealDocument
+					require.NoError(t, json.Unmarshal(following.Body.Bytes(), &registered))
+					require.Equal(t, "CMD/2", registered.RegistrationNumber)
+				})
+				t.Run("preserves manually assigned number", func(t *testing.T) {
+					manualNom := uuid.New()
+					_, err := db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code,numbering_mode)
+						VALUES($1,'Manual','MAN',2026,'citizen_appeal','manual_only')`, manualNom)
+					require.NoError(t, err)
+					payload := maps.Clone(tc.payload)
+					payload["nomenclatureId"], payload["registrationNumber"] = manualNom.String(), "MANUAL-1"
+					created := request(http.MethodPost, path, uuid.NewString(), payload)
+					require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+					var registered dto.CitizenAppealDocument
+					require.NoError(t, json.Unmarshal(created.Body.Bytes(), &registered))
+					manualUpdate := maps.Clone(update)
+					manualUpdate["registrationNumber"] = "MANUAL-2"
+					rejected := request(http.MethodPatch, path+"/"+registered.ID, uuid.NewString(), manualUpdate)
+					require.Equal(t, http.StatusConflict, rejected.Code, rejected.Body.String())
+					var number string
+					require.NoError(t, db.QueryRow(`SELECT registration_number FROM documents WHERE id=$1`, registered.ID).Scan(&number))
+					require.Equal(t, "MANUAL-1", number)
+				})
+			}
 			_, err = db.Exec(`DELETE FROM document_permissions WHERE kind_code=$1 AND subject_key=$2`, tc.kind, userID.String())
 			require.NoError(t, err)
 			type commandState struct {
