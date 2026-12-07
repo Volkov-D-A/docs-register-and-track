@@ -2,11 +2,14 @@ package logging
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 )
+
+const seqRequestTimeout = 5 * time.Second
 
 // SeqAsyncWriter реализует асинхронную отправку логов в Seq через io.Writer.
 type SeqAsyncWriter struct {
@@ -15,26 +18,28 @@ type SeqAsyncWriter struct {
 	ch     chan []byte
 	done   chan struct{}
 	once   sync.Once
-	wg     sync.WaitGroup
+	ctx    context.Context
+	cancel context.CancelFunc
 	mu     sync.RWMutex
 	closed bool
 }
 
 // NewSeqAsyncWriter создает новый Writer для Seq.
 func NewSeqAsyncWriter(url string) *SeqAsyncWriter {
+	ctx, cancel := context.WithCancel(context.Background())
 	w := &SeqAsyncWriter{
+		ctx:    ctx,
+		cancel: cancel,
 		url:    fmt.Sprintf("%s/api/events/raw", url),
-		client: &http.Client{Timeout: 5 * time.Second},
+		client: &http.Client{Timeout: seqRequestTimeout},
 		ch:     make(chan []byte, 1000), // Буфер на 1000 сообщений, чтобы не блокировать потоки
 		done:   make(chan struct{}),
 	}
-	w.wg.Add(1)
 	go w.start()
 	return w
 }
 
-// Write добавляет лог в буфер. Если буфер полон, сообщение отбрасывается
-// (или можно добавить небольшую блокировку по желанию, но для UI приложения лучше отбрасывать).
+// Write ставит сообщение в очередь. При переполнении сервер продолжает обработку запроса.
 func (w *SeqAsyncWriter) Write(p []byte) (n int, err error) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
@@ -51,32 +56,23 @@ func (w *SeqAsyncWriter) Write(p []byte) (n int, err error) {
 	case w.ch <- msg:
 		return len(p), nil
 	default:
-		// Если канал переполнен - логи дропаются, чтобы не блокировать UI Wails.
 		return len(p), nil
 	}
 }
 
 // start обрабатывает фоновую отправку логов.
 func (w *SeqAsyncWriter) start() {
-	defer w.wg.Done()
-
-	for {
-		select {
-		case msg := <-w.ch:
+	defer close(w.done)
+	for msg := range w.ch {
+		if w.ctx.Err() == nil {
 			w.send(msg)
-		case <-w.done:
-			// Отправляем оставшиеся в буфере логи при завершении работы.
-			for len(w.ch) > 0 {
-				w.send(<-w.ch)
-			}
-			return
 		}
 	}
 }
 
 // send выполняет HTTP POST запрос к Seq.
 func (w *SeqAsyncWriter) send(msg []byte) {
-	req, err := http.NewRequest(http.MethodPost, w.url, bytes.NewReader(msg))
+	req, err := http.NewRequestWithContext(w.ctx, http.MethodPost, w.url, bytes.NewReader(msg))
 	if err != nil {
 		return
 	}
@@ -89,14 +85,17 @@ func (w *SeqAsyncWriter) send(msg []byte) {
 	defer resp.Body.Close()
 }
 
-// Close корректно завершает работу асинхронного Writer, ожидая отправки всех логов в буфере.
+// Close даёт очереди суммарно один таймаут HTTP-запроса, включая активную отправку.
 func (w *SeqAsyncWriter) Close() error {
 	w.once.Do(func() {
 		w.mu.Lock()
 		w.closed = true
-		close(w.done)
+		close(w.ch)
 		w.mu.Unlock()
-		w.wg.Wait()
+		timer := time.AfterFunc(seqRequestTimeout, w.cancel)
+		<-w.done
+		timer.Stop()
+		w.cancel()
 	})
 	return nil
 }

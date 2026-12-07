@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -24,7 +25,11 @@ func (rt *seqTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(r.Body)
 	_ = r.Body.Close()
 	rt.received <- seqRequest{r.Method, r.URL.Path, r.Header.Get("Content-Type"), string(body), err}
-	<-rt.release
+	select {
+	case <-rt.release:
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
 	return &http.Response{StatusCode: http.StatusAccepted, Body: http.NoBody}, nil
 }
 
@@ -66,11 +71,11 @@ func TestSeqAsyncWriterCloseFlushesBufferedLogs(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- writer.Close() }()
-	select {
-	case <-writer.done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Close did not start")
-	}
+	require.Eventually(t, func() bool {
+		writer.mu.RLock()
+		defer writer.mu.RUnlock()
+		return writer.closed
+	}, 3*time.Second, time.Millisecond)
 	close(release)
 	select {
 	case err := <-done:
@@ -86,4 +91,21 @@ func TestSeqAsyncWriterCloseFlushesBufferedLogs(t *testing.T) {
 	write(count)
 	require.Empty(t, received)
 	require.Empty(t, writer.ch)
+}
+
+func TestSeqAsyncWriterShutdownCancelsStalledDelivery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		writer := NewSeqAsyncWriter("http://seq.test")
+		received := make(chan seqRequest, 3)
+		writer.client.Transport = &seqTestTransport{received: received}
+		for range 3 {
+			_, err := writer.Write([]byte("event"))
+			require.NoError(t, err)
+		}
+		<-received
+		started := time.Now()
+		require.NoError(t, writer.Close())
+		require.LessOrEqual(t, time.Since(started), seqRequestTimeout)
+		require.Empty(t, writer.ch)
+	})
 }

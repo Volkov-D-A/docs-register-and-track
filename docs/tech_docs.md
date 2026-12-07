@@ -375,7 +375,7 @@ trust store.
 Правила:
 
 - Seq обязателен в production как logging service, но его данные не входят в backup;
-- Seq logs не являются долговременным audit trail;
+- При остановке сервер даёт очереди технических логов до пяти секунд на отправку в Seq. По истечении срока текущий запрос отменяется, оставшиеся технические сообщения отбрасываются. Долговременный журнал аудита хранится в PostgreSQL.
 - technical logs минимизируют ФИО и business identifiers;
 - technical logs используют `app_user_id`, а не ФИО;
 - Wails binding errors не должны писать полный raw error text;
