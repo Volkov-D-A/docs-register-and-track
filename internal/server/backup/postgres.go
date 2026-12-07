@@ -112,15 +112,7 @@ func (p PostgreSQL) Dump(ctx context.Context, file string, maxBytes int64) error
 	if syncErr != nil {
 		return syncErr
 	}
-	if closeErr != nil {
-		return closeErr
-	}
-	f, err := os.OpenFile(file, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return f.Sync()
+	return closeErr
 }
 func (p PostgreSQL) ValidateDump(ctx context.Context, file string) error {
 	cmd, cleanup, err := p.command(ctx, "pg_restore", "--list", file)

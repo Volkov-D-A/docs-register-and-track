@@ -39,14 +39,13 @@ func TestSubscriptionsAreScopedBoundedAndRemovable(t *testing.T) {
 	}
 }
 
-func TestChangesRetainDifferentDocumentsAndCoalesceRecipients(t *testing.T) {
+func TestChangesRetainDifferentDocumentsAndVisibilityInvalidation(t *testing.T) {
 	bus := &Bus{}
 	bus.PublishChange(Change{DocumentID: "offline", Resource: "document"})
 	wake, drain, stop := bus.SubscribeChanges()
 	require.Empty(t, drain())
-	recipient := uuid.New()
 	for range 1000 {
-		bus.PublishChange(Change{DocumentID: "a", Resource: "controls", PreviousReaders: []uuid.UUID{recipient}, VisibilityChanged: true})
+		bus.PublishChange(Change{DocumentID: "a", Resource: "controls", VisibilityChanged: true})
 	}
 	bus.PublishChange(Change{DocumentID: "a", Resource: "controls"})
 	bus.PublishChange(Change{DocumentID: "b", Resource: "document"})
@@ -56,7 +55,6 @@ func TestChangesRetainDifferentDocumentsAndCoalesceRecipients(t *testing.T) {
 	for _, change := range changes {
 		if change.DocumentID == "a" {
 			require.True(t, change.VisibilityChanged)
-			require.Equal(t, []uuid.UUID{recipient}, change.PreviousReaders)
 		}
 	}
 	stop()

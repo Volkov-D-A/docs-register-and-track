@@ -45,8 +45,12 @@ const RecentDocumentsPanel: React.FC<RecentDocumentsPanelProps> = ({ refreshVers
 
     useEffect(() => { void load(); }, [load, refreshVersion]);
     useEffect(() => onServerEvent((event) => {
-        if (isDocumentResyncEvent(event)
-            || (event.topic === 'document-changed' && (event.resource === 'document' || event.visibilityChanged))) void load();
+        if (isDocumentResyncEvent(event)) {
+            setResult(null);
+            void load();
+        } else if (event.topic === 'document-changed' && event.resource === 'document') {
+            void load();
+        }
     }), [load]);
     useEffect(() => () => request.current.invalidate(), []);
 

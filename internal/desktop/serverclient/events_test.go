@@ -125,7 +125,7 @@ func TestSessionStreamForwardsDocumentRoutingMetadata(t *testing.T) {
 	require.NoError(t, err)
 	select {
 	case event := <-events:
-		require.Equal(t, LiveEvent{Topic: "document-changed", DocumentID: "doc-1", DocumentKind: "incoming_letter", Resource: "controls", VisibilityChanged: true, Revision: c.SessionState().Revision}, event)
+		require.Equal(t, LiveEvent{Topic: "document-changed", DocumentID: "doc-1", DocumentKind: "incoming_letter", Resource: "controls", Revision: c.SessionState().Revision}, event)
 	case <-time.After(time.Second):
 		t.Fatal("missing document change")
 	}

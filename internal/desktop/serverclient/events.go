@@ -16,13 +16,12 @@ import (
 
 // LiveEvent contains no tokens and can safely cross the Wails bridge.
 type LiveEvent struct {
-	DocumentKind      string                  `json:"documentKind,omitempty"`
-	DocumentID        string                  `json:"documentId,omitempty"`
-	Resource          string                  `json:"resource,omitempty"`
-	VisibilityChanged bool                    `json:"visibilityChanged,omitempty"`
-	Topic             string                  `json:"topic"`
-	Revision          uint64                  `json:"revision"`
-	Operation         *models.BackupOperation `json:"operation,omitempty"`
+	DocumentKind string                  `json:"documentKind,omitempty"`
+	DocumentID   string                  `json:"documentId,omitempty"`
+	Resource     string                  `json:"resource,omitempty"`
+	Topic        string                  `json:"topic"`
+	Revision     uint64                  `json:"revision"`
+	Operation    *models.BackupOperation `json:"operation,omitempty"`
 }
 
 // ConfigureEvents is called by the composition root before login. Cancelling ctx
@@ -55,15 +54,14 @@ func (c *Client) startSessionEvents() {
 				if topic == "document-changed" {
 					// Decode only routing metadata; session revision always comes from this connection.
 					var change struct {
-						DocumentKind      string `json:"documentKind"`
-						DocumentID        string `json:"documentId"`
-						Resource          string `json:"resource"`
-						VisibilityChanged bool   `json:"visibilityChanged"`
+						DocumentKind string `json:"documentKind"`
+						DocumentID   string `json:"documentId"`
+						Resource     string `json:"resource"`
 					}
 					if json.Unmarshal(data, &change) != nil || change.DocumentID == "" || change.Resource == "" {
 						return true
 					}
-					event.DocumentID, event.Resource, event.VisibilityChanged = change.DocumentID, change.Resource, change.VisibilityChanged
+					event.DocumentID, event.Resource = change.DocumentID, change.Resource
 					event.DocumentKind = change.DocumentKind
 				}
 				handler(event)

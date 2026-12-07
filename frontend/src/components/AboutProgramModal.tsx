@@ -27,7 +27,7 @@ const AboutProgramModal: React.FC<AboutProgramModalProps> = ({ open, onClose, re
                     <Tag color="blue">{release?.version || 'Не указана'}</Tag>
                     <Text type="secondary">
                         {release?.releasedAt
-                            ? `от ${new Date(release.releasedAt).toLocaleDateString('ru-RU')}`
+                            ? `от ${new Date(release.releasedAt).toLocaleDateString('ru-RU', { timeZone: 'UTC' })}`
                             : 'Дата выпуска не указана'}
                     </Text>
                 </Space>

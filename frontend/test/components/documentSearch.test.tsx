@@ -5,9 +5,9 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import DocumentSearchPanel from '../../src/components/DocumentSearchPanel';
 import { deferred, renderWithApp } from '../componentTestUtils';
 
-const api = vi.hoisted(() => ({ search: vi.fn(), listeners: [] as Array<(event: { topic: string; visibilityChanged?: boolean }) => void> }));
+const api = vi.hoisted(() => ({ search: vi.fn(), listeners: [] as Array<(event: { topic: string }) => void> }));
 vi.mock('../../wailsjs/go/services/DocumentQueryService', () => ({ Search: api.search }));
-vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string; visibilityChanged?: boolean }) => void) => {
+vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string }) => void) => {
     api.listeners.push(listener);
     return () => { api.listeners = api.listeners.filter((value) => value !== listener); };
 } }));
@@ -90,16 +90,16 @@ test('closing and starting a new search discards a late response from the previo
     expect(screen.getByRole('button', { name: '№ 456' })).toBeInTheDocument();
 });
 
-test.each(['access-changed', 'document-changed'])('access invalidation %s clears visible results and pending replies', async (topic) => {
+test.each(['access-changed', 'resync'])('access invalidation %s clears visible results and pending replies', async (topic) => {
     const pending = deferred<ReturnType<typeof result>>();
     api.search.mockResolvedValueOnce(result()).mockReturnValueOnce(pending.promise);
     renderSearch();
     submit('ремонт');
     await screen.findByRole('button', { name: '№ 123' });
-    await act(async () => { api.listeners.forEach((listener) => listener({ topic, visibilityChanged: topic === 'document-changed' })); });
+    await act(async () => { api.listeners.forEach((listener) => listener({ topic })); });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     submit('ремонт');
-    await act(async () => { api.listeners.forEach((listener) => listener({ topic, visibilityChanged: topic === 'document-changed' })); });
+    await act(async () => { api.listeners.forEach((listener) => listener({ topic })); });
     await act(async () => { pending.resolve(result()); });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: '№ 123' })).not.toBeInTheDocument();

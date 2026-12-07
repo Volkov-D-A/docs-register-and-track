@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import { dto } from '../../wailsjs/go/models';
 import { Search } from '../../wailsjs/go/services/DocumentQueryService';
 import { getDocumentKindColor, getDocumentKindShortLabel } from '../constants/documentKinds';
+import { isDocumentResyncEvent } from '../events/documentEvents';
 import { onServerEvent } from '../events/serverEvents';
 import { formatAppError } from '../utils/appError';
 
@@ -54,7 +55,7 @@ const DocumentSearchPanel: React.FC<Props> = ({ onOpenDocument }) => {
     useEffect(() => () => { version.current += 1; }, []);
     // A changed read scope must discard already displayed rows as well as late replies.
     useEffect(() => onServerEvent((event) => {
-        if (event.topic === 'access-changed' || event.visibilityChanged) {
+        if (isDocumentResyncEvent(event)) {
             close();
         }
     }), [close]);

@@ -12,7 +12,6 @@ export type ServerEvent = {
     documentId?: string;
     documentKind?: string;
     resource?: DocumentResource;
-    visibilityChanged?: boolean;
     operation?: models.BackupOperation;
 };
 

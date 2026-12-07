@@ -86,14 +86,15 @@ print_header
 
 run_step "release-assets-check" "Release assets check" make --no-print-directory release-assets-check
 run_step "docs-links-check" "Documentation links" make --no-print-directory docs-links-check
+# Go compiles the desktop entry point, which embeds frontend/dist.
+run_step "frontend-ci" "Frontend dependencies" make --no-print-directory frontend-ci
+run_step "frontend-build" "Frontend build" make --no-print-directory frontend-build
 run_step "go-test" "Go tests" make --no-print-directory go-test
 run_step "integration-test" "PostgreSQL integration" make --no-print-directory integration-test
 run_step "go-vet" "Go vet" make --no-print-directory go-vet
 run_step "govulncheck" "Go vulnerability check" make --no-print-directory govulncheck
-run_step "frontend-ci" "Frontend dependencies" make --no-print-directory frontend-ci
 run_step "frontend-lint" "Frontend lint" make --no-print-directory frontend-lint
 run_step "frontend-test" "Frontend tests" make --no-print-directory frontend-test
-run_step "frontend-build" "Frontend build" make --no-print-directory frontend-build
 run_step "npm-audit" "NPM audit" make --no-print-directory npm-audit
 
 print_summary

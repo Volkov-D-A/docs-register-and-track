@@ -17,8 +17,7 @@ export const useDocumentRefresh = (
         const stop = onServerEvent((event) => {
             const resync = isDocumentResyncEvent(event);
             const changed = event.topic === 'document-changed' && event.documentId === documentId
-                && (event.resource === resource || resource === 'journal' || event.resource === 'document'
-                    || (resource === 'document' && event.visibilityChanged));
+                && (event.resource === resource || resource === 'journal' || event.resource === 'document');
             if (!resync && !changed) return;
             clearTimeout(timer);
             timer = setTimeout(() => { void refreshRef.current(); }, 100);
@@ -39,9 +38,9 @@ export const useDocumentListRefresh = (kindCode: string, refresh: () => unknown,
             const resync = isDocumentResyncEvent(event);
             const changed = event.topic === 'document-changed'
                 && (!event.documentKind || event.documentKind === kindCode)
-                && (event.resource === 'document' || event.visibilityChanged);
+                && event.resource === 'document';
             if (!resync && !changed) return;
-            if (resync || event.visibilityChanged) invalidateAccess();
+            if (resync) invalidateAccess();
             clearTimeout(timer);
             timer = setTimeout(() => { void refreshRef.current(); }, 100);
         });

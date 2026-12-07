@@ -7,9 +7,7 @@ type Change struct {
 	DocumentKind      string `json:"documentKind,omitempty"`
 	DocumentID        string `json:"documentId,omitempty"`
 	Resource          string `json:"resource"`
-	VisibilityChanged bool   `json:"visibilityChanged,omitempty"`
-	// PreviousReaders also receive the final invalidation after losing implicit access.
-	PreviousReaders []uuid.UUID `json:"-"`
+	VisibilityChanged bool   `json:"-"`
 	// A nil audience means a capability change can affect every active session.
 	Audience []uuid.UUID `json:"-"`
 }
@@ -46,7 +44,7 @@ func (b *Bus) SubscribeChanges() (<-chan struct{}, func() []Change, func()) {
 }
 
 func (b *Bus) PublishChange(change Change) {
-	if len(change.PreviousReaders) > maxPendingChanges || len(change.Audience) > maxPendingChanges {
+	if len(change.Audience) > maxPendingChanges {
 		change = Change{Resource: "resync"}
 	}
 	b.mu.Lock()
@@ -57,13 +55,12 @@ func (b *Bus) PublishChange(change Change) {
 			if previous, ok := s.pending[key]; ok {
 				changeForSubscriber := change
 				changeForSubscriber.VisibilityChanged = previous.VisibilityChanged || change.VisibilityChanged
-				changeForSubscriber.PreviousReaders = mergeUserIDs(previous.PreviousReaders, change.PreviousReaders)
 				if len(previous.Audience) == 0 || len(change.Audience) == 0 {
 					changeForSubscriber.Audience = nil
 				} else {
 					changeForSubscriber.Audience = mergeUserIDs(previous.Audience, change.Audience)
 				}
-				if len(changeForSubscriber.PreviousReaders) > maxPendingChanges || len(changeForSubscriber.Audience) > maxPendingChanges {
+				if len(changeForSubscriber.Audience) > maxPendingChanges {
 					clear(s.pending)
 					s.pending["resync"] = Change{Resource: "resync"}
 				} else {

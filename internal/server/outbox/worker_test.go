@@ -139,7 +139,10 @@ func TestWorkerNotifiesDocumentsOnlyAfterDurableJournalOrAuditDelivery(t *testin
 				wrapped := database.Wrap(db)
 				worker := NewWorker(repository.NewOutboxRepository(wrapped), nil, repository.NewJournalRepository(wrapped), repository.NewAdminAuditLogRepository(wrapped))
 				notifications := 0
-				worker.OnDocumentChanged = func(liveevents.Change) { notifications++ }
+				worker.OnDocumentChanged = func(change liveevents.Change) {
+					require.Equal(t, liveevents.Change{Resource: "resync"}, change)
+					notifications++
+				}
 				worker.OnAccessChanged = func(models.CreateAdminAuditLogRequest) { notifications++ }
 				query := "INSERT INTO document_journal"
 				if eventType == models.OutboxEventAudit {
@@ -151,7 +154,11 @@ func TestWorkerNotifiesDocumentsOnlyAfterDurableJournalOrAuditDelivery(t *testin
 				} else {
 					expectation.WillReturnError(errors.New("write failed"))
 				}
-				err = worker.process(context.Background(), models.OutboxEvent{EventType: eventType, DeduplicationKey: "key", Payload: `{}`})
+				payload := `{}`
+				if eventType == models.OutboxEventJournal {
+					payload = fmt.Sprintf(`{"PreviousReaderIDs":["%s"]}`, uuid.New())
+				}
+				err = worker.process(context.Background(), models.OutboxEvent{EventType: eventType, DeduplicationKey: "key", Payload: payload})
 				if success {
 					require.NoError(t, err)
 					require.Equal(t, 1, notifications)
@@ -166,7 +173,7 @@ func TestWorkerNotifiesDocumentsOnlyAfterDurableJournalOrAuditDelivery(t *testin
 }
 
 func TestJournalChangesIdentifyOnlyAffectedResources(t *testing.T) {
-	documentID, readerID := uuid.New(), uuid.New()
+	documentID := uuid.New()
 	for _, tc := range []struct {
 		action, resource string
 		visibility       bool
@@ -175,8 +182,8 @@ func TestJournalChangesIdentifyOnlyAffectedResources(t *testing.T) {
 		{"DEADLINE_CONTROL_CREATE", "controls", true}, {"DEADLINE_CONTROL_UPDATE", "controls", true}, {"DEADLINE_CONTROL_CANCEL", "controls", true}, {"DEADLINE_CONTROL_COMPLETE", "controls", false}, {"LINK_DELETE", "links", true},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
-			change := journalChange(models.CreateJournalEntryRequest{DocumentID: documentID, Action: tc.action, PreviousReaderIDs: []uuid.UUID{readerID}})
-			require.Equal(t, liveevents.Change{DocumentID: documentID.String(), Resource: tc.resource, VisibilityChanged: tc.visibility, PreviousReaders: []uuid.UUID{readerID}}, change)
+			change := journalChange(models.CreateJournalEntryRequest{DocumentID: documentID, Action: tc.action})
+			require.Equal(t, liveevents.Change{DocumentID: documentID.String(), Resource: tc.resource, VisibilityChanged: tc.visibility}, change)
 		})
 	}
 }

@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/Volkov-D-A/docs-register-and-track/internal/server/liveevents"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/liveevents"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/observability"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/repository"
 )
@@ -284,13 +286,21 @@ func (w *Worker) process(parent context.Context, event models.OutboxEvent) error
 		}
 		return err
 	case models.OutboxEventJournal:
-		var payload models.CreateJournalEntryRequest
+		var payload struct {
+			models.CreateJournalEntryRequest
+			// Older queued events listed readers whose access may have been revoked.
+			PreviousReaderIDs []uuid.UUID
+		}
 		if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
 			return fmt.Errorf("invalid journal payload: %w", err)
 		}
-		err := w.journal.CreateFromOutbox(ctx, payload, event.DeduplicationKey)
+		err := w.journal.CreateFromOutbox(ctx, payload.CreateJournalEntryRequest, event.DeduplicationKey)
 		if err == nil && w.OnDocumentChanged != nil {
-			w.OnDocumentChanged(journalChange(payload))
+			change := journalChange(payload.CreateJournalEntryRequest)
+			if len(payload.PreviousReaderIDs) != 0 {
+				change = liveevents.Change{Resource: "resync"}
+			}
+			w.OnDocumentChanged(change)
 		}
 		return err
 	case models.OutboxEventAudit:
@@ -319,5 +329,5 @@ func journalChange(request models.CreateJournalEntryRequest) liveevents.Change {
 		resource = "links"
 		visibility = true
 	}
-	return liveevents.Change{DocumentID: request.DocumentID.String(), Resource: resource, VisibilityChanged: visibility, PreviousReaders: request.PreviousReaderIDs}
+	return liveevents.Change{DocumentID: request.DocumentID.String(), Resource: resource, VisibilityChanged: visibility}
 }

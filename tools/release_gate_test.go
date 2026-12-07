@@ -14,11 +14,9 @@ func TestReleaseGateRequiresPostgreSQLIntegration(t *testing.T) {
 	content := string(script)
 	goTest := strings.Index(content, `run_step "go-test"`)
 	integration := strings.Index(content, `run_step "integration-test" "PostgreSQL integration" make --no-print-directory integration-test`)
-	frontend := strings.Index(content, `run_step "frontend-ci"`)
-	if goTest < 0 || integration < 0 || frontend < 0 {
-		t.Fatalf("release gate stages are incomplete: go=%d integration=%d frontend=%d", goTest, integration, frontend)
-	}
-	if !(goTest < integration && integration < frontend) {
-		t.Fatalf("PostgreSQL integration must run after Go tests and before frontend checks")
+	install := strings.Index(content, `run_step "frontend-ci"`)
+	build := strings.Index(content, `run_step "frontend-build"`)
+	if !(0 <= install && install < build && build < goTest && goTest < integration) {
+		t.Fatalf("clean checkout requires npm ci and frontend build before Go tests and PostgreSQL integration, got %d %d %d %d", install, build, goTest, integration)
 	}
 }

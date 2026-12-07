@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import RecentDocumentsPanel from '../../src/components/RecentDocumentsPanel';
-import { renderWithApp } from '../componentTestUtils';
+import { deferred, renderWithApp } from '../componentTestUtils';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), listeners: [] as Array<(event: { topic: string }) => void> }));
 vi.mock('../../wailsjs/go/services/WorkspaceService', () => ({ GetRecentDocuments: api.get }));
@@ -68,6 +68,10 @@ test('explicit refresh and reconnect reread data without needing a personal even
     await screen.findByText('Вх. № 125 от 20.09.2026');
     rerender(<RecentDocumentsPanel refreshVersion={1} onOpenDocument={vi.fn()} />);
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    const pending = deferred<{ available: boolean; items: typeof items }>();
+    api.get.mockReturnValueOnce(pending.promise);
     await act(async () => { api.listeners.forEach((listener) => listener({ topic: 'resync' })); });
+    expect(screen.queryByText('Вх. № 125 от 20.09.2026')).not.toBeInTheDocument();
+    await act(async () => pending.resolve({ available: true, items: [] }));
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(3));
 });

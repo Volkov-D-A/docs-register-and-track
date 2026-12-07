@@ -30,8 +30,8 @@ help:
 help-checks:
 	@printf '%s\n' \
 	  'Этапы release-gate (можно запускать отдельно):' \
-	  '  release-assets-check docs-links-check go-test integration-test go-vet govulncheck' \
-	  '  frontend-ci frontend-lint frontend-test frontend-build npm-audit' \
+	  '  release-assets-check docs-links-check frontend-ci frontend-build go-test integration-test' \
+	  '  go-vet govulncheck frontend-lint frontend-test npm-audit' \
 	  'Дополнительные проверки, не входящие в release-gate:' \
 	  '  storage-smoke-test       Проверка production Compose и сохранности контролей' \
 	  '  db-performance-check     Измерения производительности PostgreSQL' \

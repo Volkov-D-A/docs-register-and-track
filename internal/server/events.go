@@ -86,10 +86,9 @@ func (api *managementAPI) sessionEvents(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 			for _, change := range visible {
-				if change.Resource == "resync" || change.VisibilityChanged {
+				if change.Resource == "resync" {
 					// Changed seeds and edges may affect any kind, including revoked
 					// cards. A global resync carries no document metadata.
-					change = liveevents.Change{Resource: "resync"}
 					if writeEvent(w, "resync", nil) != nil {
 						return
 					}
@@ -231,16 +230,8 @@ func (api *managementAPI) readableChanges(user *models.User, changes []liveevent
 		if err != nil {
 			continue
 		}
-		_, allowed := readable[id]
-		for _, previous := range change.PreviousReaders {
-			if previous == userID {
-				allowed = true
-			}
-		}
-		if allowed {
-			if document := readable[id]; document != nil {
-				change.DocumentKind = string(document.Kind)
-			}
+		if document := readable[id]; document != nil {
+			change.DocumentKind = string(document.Kind)
 			result = append(result, change)
 		}
 	}
