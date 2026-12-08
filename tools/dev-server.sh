@@ -20,4 +20,4 @@ fi
 
 # Compose recreates the server when the image changes and starts dependencies
 # on first use. The root Compose file uses only the local server image.
-docker compose -f docker-compose.yaml up -d --no-build --wait
+docker compose -f docker-compose.yaml up -d --no-build --wait --remove-orphans
