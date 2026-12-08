@@ -61,7 +61,9 @@ export DOCFLOW_INTEGRATION_DSN="postgres://docflow_integration:docflow_integrati
 export DOCFLOW_INTEGRATION_SERVER_URL="http://127.0.0.1:${DOCFLOW_SMOKE_SERVER_PORT:-58480}"
 export GOCACHE=${GOCACHE:-/tmp/go-build-cache}
 
+# The first TLS certificate may still be issuing after Compose starts Caddy.
 curl --fail --silent --show-error --insecure --resolve localhost:58443:127.0.0.1 \
+  --connect-timeout 2 --max-time 5 --retry 10 --retry-delay 1 --retry-max-time 30 --retry-all-errors \
   https://localhost:58443/api/v1/system/status > "$evidence/caddy-status.json"
 go test ./internal/server -run '^TestBuiltServerControlsIntegration$' -count=1 -v > "$evidence/seed.log"
 "${compose[@]}" restart docflow-server
