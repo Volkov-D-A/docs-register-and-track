@@ -1,7 +1,10 @@
+import { DocumentPersonInput } from './DocumentPersonInput';
 import React from 'react';
 import { Col, DatePicker, Form, Input, Row, Select } from 'antd';
 import locale from 'antd/es/date-picker/locale/ru_RU';
-import { DocumentContentField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
+import { NomenclatureField, DocumentContentField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
+
+import { useResolutionExecutorSearch } from '../../hooks/useReferenceSearch';
 
 type Option = {
     value: string;
@@ -28,17 +31,20 @@ const OutgoingLetterDocumentForm: React.FC<OutgoingLetterDocumentFormProps> = ({
     orgOptionsRecipient,
     selectedRegisterNomenclature,
     onRecipientOrgSearch,
-}) => (
-    <Form form={form} layout="vertical" onFinish={onFinish}>
+}) => {
+    const organization = Form.useWatch('recipientOrgName', form);
+    const executors = useResolutionExecutorSearch();
+    return (
+    <Form form={form} layout="vertical" onFinish={onFinish} onValuesChange={changed => {
+        if ('recipientOrgName' in changed) form.setFieldValue('addressee', undefined);
+    }}>
         {!isEdit && (
             <>
                 <Row gutter={16}>
-                    <Col span={12}>
-                        <Form.Item name="nomenclatureId" label="Дело" rules={[{ required: true, message: 'Выберите дело' }]}>
-                            <Select options={nomenclatures.map((n: any) => ({ value: n.id, label: `${n.index} — ${n.name}` }))} placeholder="Выберите дело" />
-                        </Form.Item>
+                    <Col span={16}>
+                        <NomenclatureField items={nomenclatures} />
                     </Col>
-                    <Col span={12}>
+                    <Col span={8}>
                         <Form.Item name="outgoingDate" label="Исходящая дата" rules={[{ required: true }]}>
                             <DatePicker style={{ width: '100%' }} format="DD.MM.YYYY" locale={locale} />
                         </Form.Item>
@@ -54,7 +60,7 @@ const OutgoingLetterDocumentForm: React.FC<OutgoingLetterDocumentFormProps> = ({
                         <PagesCountField label="Количество листов" required />
                     </Col>
                     <Col span={8}>
-                        <PagesCountField name="attachmentPagesCount" label="Количество листов приложения" required min={0} />
+                        <PagesCountField name="attachmentPagesCount" label="Листов приложения" required min={0} />
                     </Col>
                 </Row>
                 {selectedRegisterNomenclature?.numberingMode === 'manual_only' && (
@@ -74,7 +80,7 @@ const OutgoingLetterDocumentForm: React.FC<OutgoingLetterDocumentFormProps> = ({
                         <PagesCountField label="Количество листов" required />
                     </Col>
                     <Col span={8}>
-                        <PagesCountField name="attachmentPagesCount" label="Количество листов приложения" required min={0} />
+                        <PagesCountField name="attachmentPagesCount" label="Листов приложения" required min={0} />
                     </Col>
                 </Row>
                 <Row gutter={16}>
@@ -101,7 +107,7 @@ const OutgoingLetterDocumentForm: React.FC<OutgoingLetterDocumentFormProps> = ({
             </Col>
             <Col span={12}>
                 <Form.Item name="addressee" label="Адресат (ФИО)" rules={[{ required: true }]}>
-                    <Input />
+                    <DocumentPersonInput directory="contacts" organization={organization} />
                 </Form.Item>
             </Col>
         </Row>
@@ -109,18 +115,19 @@ const OutgoingLetterDocumentForm: React.FC<OutgoingLetterDocumentFormProps> = ({
         <Row gutter={16}>
             <Col span={12}>
                 <Form.Item name="senderSignatory" label="Кто подписывает" rules={[{ required: true }]}>
-                    <Input />
+                    <DocumentPersonInput directory="authors" />
                 </Form.Item>
             </Col>
             <Col span={12}>
                 <Form.Item name="senderExecutor" label="Исполнитель письма" rules={[{ required: true }]}>
-                    <Input />
+                    <Select showSearch={{ filterOption: false, onSearch: executors.search }} options={executors.options} placeholder="Введите часть имени" />
                 </Form.Item>
             </Col>
         </Row>
 
         <DocumentContentField rows={4} />
     </Form>
-);
+    );
+};
 
 export default OutgoingLetterDocumentForm;

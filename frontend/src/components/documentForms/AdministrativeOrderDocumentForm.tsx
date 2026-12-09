@@ -2,7 +2,7 @@ import React from 'react';
 import { Col, DatePicker, Form, Input, Row, Select, Switch, Tag } from 'antd';
 import locale from 'antd/es/date-picker/locale/ru_RU';
 import dayjs from 'dayjs';
-import { ManualRegistrationNumberField, PagesCountField } from './formBlocks';
+import { NomenclatureField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
 
 const { TextArea } = Input;
 
@@ -46,12 +46,10 @@ const AdministrativeOrderDocumentForm: React.FC<AdministrativeOrderDocumentFormP
         <Form form={form} layout="vertical" onFinish={onFinish}>
             {!isEdit && (
                 <Row gutter={16}>
-                    <Col span={12}>
-                        <Form.Item name="nomenclatureId" label="Дело" rules={[{ required: true, message: 'Выберите дело' }]}>
-                            <Select options={nomenclatures.map((n: any) => ({ value: n.id, label: `${n.index} — ${n.name}` }))} placeholder="Выберите дело" />
-                        </Form.Item>
+                    <Col span={16}>
+                        <NomenclatureField items={nomenclatures} />
                     </Col>
-                    <Col span={12}>
+                    <Col span={8}>
                         <Form.Item name="orderDate" label="Дата приказа" rules={[{ required: true, message: 'Укажите дату приказа' }]}>
                             <DatePicker style={{ width: '100%' }} format="DD.MM.YYYY" locale={locale} />
                         </Form.Item>

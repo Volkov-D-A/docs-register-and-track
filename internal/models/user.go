@@ -10,12 +10,14 @@ import (
 
 // User представляет собой сущность пользователя системы.
 type User struct {
-	ID                     uuid.UUID   `json:"-"`
-	Login                  string      `json:"login"`
-	PasswordHash           string      `json:"-"`
-	LastName               string      `json:"lastName"`
-	FirstName              string      `json:"firstName"`
-	Patronymic             string      `json:"patronymic"`
+	ID           uuid.UUID `json:"-"`
+	Login        string    `json:"login"`
+	PasswordHash string    `json:"-"`
+	LastName     string    `json:"lastName"`
+	FirstName    string    `json:"firstName"`
+	Patronymic   string    `json:"patronymic"`
+
+	Position               string      `json:"position"`
 	NoPatronymic           bool        `json:"noPatronymic"`
 	IsDocumentParticipant  bool        `json:"isDocumentParticipant"`
 	IsActive               bool        `json:"isActive"`
@@ -29,11 +31,13 @@ type User struct {
 
 // CreateUserRequest описывает полезную нагрузку для создания нового пользователя.
 type CreateUserRequest struct {
-	Login                  string `json:"login"`
-	Password               string `json:"password"`
-	LastName               string `json:"lastName"`
-	FirstName              string `json:"firstName"`
-	Patronymic             string `json:"patronymic"`
+	Login      string `json:"login"`
+	Password   string `json:"password"`
+	LastName   string `json:"lastName"`
+	FirstName  string `json:"firstName"`
+	Patronymic string `json:"patronymic"`
+
+	Position               string `json:"position"`
 	NoPatronymic           bool   `json:"noPatronymic"`
 	DepartmentID           string `json:"departmentId"`
 	IsDocumentParticipant  bool   `json:"isDocumentParticipant"`
@@ -42,11 +46,13 @@ type CreateUserRequest struct {
 
 // UpdateUserRequest описывает полезную нагрузку для обновления данных существующего пользователя администратором.
 type UpdateUserRequest struct {
-	ID                    string `json:"id"`
-	Login                 string `json:"login"`
-	LastName              string `json:"lastName"`
-	FirstName             string `json:"firstName"`
-	Patronymic            string `json:"patronymic"`
+	ID         string `json:"id"`
+	Login      string `json:"login"`
+	LastName   string `json:"lastName"`
+	FirstName  string `json:"firstName"`
+	Patronymic string `json:"patronymic"`
+
+	Position              string `json:"position"`
 	NoPatronymic          bool   `json:"noPatronymic"`
 	IsActive              bool   `json:"isActive"`
 	DepartmentID          string `json:"departmentId"`
@@ -55,19 +61,23 @@ type UpdateUserRequest struct {
 
 // UpdateProfileRequest описывает полезную нагрузку для обновления профиля самим пользователем.
 type UpdateProfileRequest struct {
-	Login        string `json:"login"`
-	LastName     string `json:"lastName"`
-	FirstName    string `json:"firstName"`
-	Patronymic   string `json:"patronymic"`
+	Login      string `json:"login"`
+	LastName   string `json:"lastName"`
+	FirstName  string `json:"firstName"`
+	Patronymic string `json:"patronymic"`
+
+	Position     string `json:"position"`
 	NoPatronymic bool   `json:"noPatronymic"`
 }
 
 // InitialSetupRequest creates the first administrator with the fixed login admin.
 type InitialSetupRequest struct {
-	Password     string `json:"password"`
-	LastName     string `json:"lastName"`
-	FirstName    string `json:"firstName"`
-	Patronymic   string `json:"patronymic"`
+	Password   string `json:"password"`
+	LastName   string `json:"lastName"`
+	FirstName  string `json:"firstName"`
+	Patronymic string `json:"patronymic"`
+
+	Position     string `json:"position"`
 	NoPatronymic bool   `json:"noPatronymic"`
 }
 

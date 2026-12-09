@@ -66,3 +66,16 @@ describe('critical administration tabs', () => {
     }
   });
 });
+
+test('audit journal shows the executor change with Russian labels and readable details', async () => {
+    const { default: AuditLogTab } = await import('../../src/features/settings/AuditLogTab');
+    const before = { name: 'Иванов', position: 'Инспектор', institution: 'УСЗН', isActive: true };
+    const after = { ...before, position: 'Начальник отдела', isActive: false };
+    installWailsMock({ AdminAuditLogService: { GetAll: vi.fn().mockResolvedValue({
+        items: [{ id: 'audit-1', action: 'DEADLINE_EXECUTOR_SAVE', details: JSON.stringify({ Before: before, After: after }) }],
+        total: 1,
+    }) } });
+    renderWithApp(<AuditLogTab />);
+    expect(await screen.findByText('Сохранение исполнителя контроля')).toBeInTheDocument();
+    expect(screen.getByText('Было: Иванов, УСЗН, Инспектор, действующий. Стало: Иванов, УСЗН, Начальник отдела, неактивный')).toBeInTheDocument();
+});

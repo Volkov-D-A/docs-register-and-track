@@ -49,7 +49,7 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		VALUES($1,'REP-C','2026-01-10',$2,1)`, visibleDoc, visibleOrg)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO outgoing_document_details(document_id,sender_signatory,sender_executor,recipient_org_id,addressee)
-		VALUES($1,'Signer','Executor',$2,'Addressee')`, hiddenDoc, hiddenOrg)
+		VALUES($1,NULL,NULL,$2,NULL)`, hiddenDoc, hiddenOrg)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES
 		('incoming_letter','user',$1,'register'),('incoming_letter','user',$2,'register'),('outgoing_letter','user',$2,'register')`, viewer.String(), admin.String())

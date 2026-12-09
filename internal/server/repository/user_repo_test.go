@@ -29,15 +29,15 @@ func TestUserRepository_GetByLogin(t *testing.T) {
 
 	t.Run("success without department", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{
-			"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "is_document_participant", "is_active", "failed_login_attempts",
+			"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "position", "is_document_participant", "is_active", "failed_login_attempts",
 			"password_changed_at", "password_change_required",
 			"d.id", "d.name",
 		}).AddRow(
-			id, login, "hash", "Test", "User", "", true, true, true, 0, now, false,
+			id, login, "hash", "Test", "User", "", true, "Инженер", true, true, 0, now, false,
 			nil, nil, // нет подразделения
 		)
 
-		expectedQuery := `SELECT u.id, u.login, u.password_hash, u.last_name, u.first_name, u.patronymic, u.no_patronymic, u.is_document_participant, u.is_active, u.failed_login_attempts,
+		expectedQuery := `SELECT u.id, u.login, u.password_hash, u.last_name, u.first_name, u.patronymic, u.no_patronymic, u.position, u.is_document_participant, u.is_active, u.failed_login_attempts,
 	       u.password_changed_at, u.password_change_required,
 	       d.id, d.name
 	FROM users u
@@ -61,7 +61,7 @@ func TestUserRepository_GetByLogin(t *testing.T) {
 	})
 
 	t.Run("not found", func(t *testing.T) {
-		expectedQuery := `SELECT u.id, u.login, u.password_hash, u.last_name, u.first_name, u.patronymic, u.no_patronymic, u.is_document_participant, u.is_active, u.failed_login_attempts,
+		expectedQuery := `SELECT u.id, u.login, u.password_hash, u.last_name, u.first_name, u.patronymic, u.no_patronymic, u.position, u.is_document_participant, u.is_active, u.failed_login_attempts,
 	       u.password_changed_at, u.password_change_required,
 	       d.id, d.name
 	FROM users u
@@ -86,9 +86,9 @@ func TestUserRepository_GetByIDKeepsAuthenticationStateAndDepartment(t *testing.
 	changedAt := time.Now().UTC()
 	mock.ExpectQuery(`SELECT(.*)FROM users u(.*)`).WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "is_document_participant", "is_active", "failed_login_attempts",
+			"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "position", "is_document_participant", "is_active", "failed_login_attempts",
 			"password_changed_at", "password_change_required", "d.id", "d.name",
-		}).AddRow(userID, "user", "hash", "Иванов", "Иван", "", true, true, true, 2, changedAt, true, departmentID, "Отдел"))
+		}).AddRow(userID, "user", "hash", "Иванов", "Иван", "", true, "Инженер", true, true, 2, changedAt, true, departmentID, "Отдел"))
 	mock.ExpectQuery(`SELECT permission FROM user_system_permissions`).WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"permission"}).AddRow("admin"))
 	user, err := NewUserRepository(database.Wrap(db)).GetByID(userID)
@@ -163,7 +163,7 @@ func TestUserRepositoryUpdateProfileWithOutboxIsAtomic(t *testing.T) {
 	effect := models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: "profile:update", Payload: `{}`}
 
 	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE users SET login`).WithArgs("renamed", "Renamed", "User", "", true, userID).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE users SET login`).WithArgs("renamed", "Renamed", "User", "", true, userID, "").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(effect.EventType, effect.DeduplicationKey, effect.Payload).WillReturnError(assert.AnError)
 	mock.ExpectRollback()
 
@@ -186,7 +186,7 @@ func TestUserRepository_CreateInitialAdmin(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM users`).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-		mock.ExpectQuery(`INSERT INTO users`).WithArgs("password-hash", "Иванов", "Иван", "", true).
+		mock.ExpectQuery(`INSERT INTO users`).WithArgs("password-hash", "Иванов", "Иван", "", true, "").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(userID))
 		mock.ExpectExec(`INSERT INTO user_system_permissions`).WithArgs(userID, models.SystemPermissionAdmin).
 			WillReturnResult(sqlmock.NewResult(1, 1))
@@ -210,7 +210,7 @@ func TestUserRepository_CreateInitialAdmin(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM users`).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-		mock.ExpectQuery(`INSERT INTO users`).WithArgs("password-hash", "Иванов", "Иван", "", true).
+		mock.ExpectQuery(`INSERT INTO users`).WithArgs("password-hash", "Иванов", "Иван", "", true, "").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(userID))
 		mock.ExpectExec(`INSERT INTO user_system_permissions`).WithArgs(userID, models.SystemPermissionAdmin).
 			WillReturnError(sql.ErrConnDone)
@@ -235,9 +235,9 @@ func TestUserRepository_GetAll(t *testing.T) {
 
 	mock.ExpectQuery(`SELECT(.*)FROM users u(.*)`).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "login", "last_name", "first_name", "patronymic", "no_patronymic", "is_document_participant", "is_active", "failed_login_attempts",
+			"id", "login", "last_name", "first_name", "patronymic", "no_patronymic", "position", "is_document_participant", "is_active", "failed_login_attempts",
 			"d.id", "d.name",
-		}).AddRow(uid, "user1", "User", "One", "", true, true, false, 5, depID, "IT Dept"))
+		}).AddRow(uid, "user1", "User", "One", "", true, "Инженер", true, false, 5, depID, "IT Dept"))
 
 	// Expect system permissions
 	mock.ExpectQuery(`SELECT(.*)FROM user_system_permissions(.*)`).
@@ -247,6 +247,7 @@ func TestUserRepository_GetAll(t *testing.T) {
 	users, err := repo.GetAll()
 	require.NoError(t, err)
 	require.Len(t, users, 1)
+	assert.Equal(t, "Инженер", users[0].Position)
 	assert.Equal(t, "user1", users[0].Login)
 	assert.Equal(t, 5, users[0].FailedLoginAttempts)
 	assert.Equal(t, []string{"admin"}, users[0].SystemPermissions)
@@ -277,7 +278,7 @@ func TestUserRepository_Create(t *testing.T) {
 		uid := uuid.New()
 
 		mock.ExpectQuery(`INSERT INTO users`).
-			WithArgs(req.Login, sqlmock.AnyArg(), req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, nil, req.IsDocumentParticipant, req.PasswordChangeRequired).
+			WithArgs(req.Login, sqlmock.AnyArg(), req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, nil, req.IsDocumentParticipant, req.PasswordChangeRequired, req.Position).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uid))
 
 		mock.ExpectCommit()
@@ -286,10 +287,10 @@ func TestUserRepository_Create(t *testing.T) {
 		mock.ExpectQuery(`SELECT(.*)FROM users u(.*)`).
 			WithArgs(uid).
 			WillReturnRows(sqlmock.NewRows([]string{
-				"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "is_document_participant", "is_active", "failed_login_attempts",
+				"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "position", "is_document_participant", "is_active", "failed_login_attempts",
 				"password_changed_at", "password_change_required",
 				"d.id", "d.name",
-			}).AddRow(uid, req.Login, "hash", req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, true, true, 0, time.Now(), false, nil, nil))
+			}).AddRow(uid, req.Login, "hash", req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.Position, true, true, 0, time.Now(), false, nil, nil))
 		mock.ExpectQuery(`SELECT permission FROM user_system_permissions WHERE user_id = \$1 AND is_allowed = true`).
 			WithArgs(uid).
 			WillReturnRows(sqlmock.NewRows([]string{"permission"}))
@@ -343,7 +344,7 @@ func TestUserRepository_Update(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE users SET`).
-		WithArgs(req.Login, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.IsActive, nil, req.IsDocumentParticipant, uid).
+		WithArgs(req.Login, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.IsActive, nil, req.IsDocumentParticipant, uid, req.Position).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`UPDATE server_sessions SET revoked_at`).
 		WithArgs(uid).
@@ -355,10 +356,10 @@ func TestUserRepository_Update(t *testing.T) {
 	mock.ExpectQuery(`SELECT(.*)FROM users u(.*)`).
 		WithArgs(uid).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "is_document_participant", "is_active", "failed_login_attempts",
+			"id", "login", "password_hash", "last_name", "first_name", "patronymic", "no_patronymic", "position", "is_document_participant", "is_active", "failed_login_attempts",
 			"password_changed_at", "password_change_required",
 			"d.id", "d.name",
-		}).AddRow(uid, req.Login, "hash", req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, true, req.IsActive, 0, time.Now(), false, nil, nil))
+		}).AddRow(uid, req.Login, "hash", req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.Position, true, req.IsActive, 0, time.Now(), false, nil, nil))
 	mock.ExpectQuery(`SELECT permission FROM user_system_permissions WHERE user_id = \$1 AND is_allowed = true`).
 		WithArgs(uid).
 		WillReturnRows(sqlmock.NewRows([]string{"permission"}))
@@ -399,7 +400,7 @@ func TestUserRepository_OtherMethods(t *testing.T) {
 		// Редактирование собственного профиля пользователем
 		mock.ExpectBegin()
 		mock.ExpectExec(`UPDATE users SET login(.*)last_name(.*)`).
-			WithArgs("newlog", "newname", "User", "", true, uid).
+			WithArgs("newlog", "newname", "User", "", true, uid, "").
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 

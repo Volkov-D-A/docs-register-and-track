@@ -263,7 +263,7 @@ func insertScopedOutgoing(t *testing.T, db *sql.DB, nom, creator, org uuid.UUID,
 	t.Helper()
 	id := uuid.New()
 	execSQL(t, db, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ($1, 'outgoing_letter', $2, $3, CURRENT_DATE, $4, $5, 1, $6)`, id, nom, number, models.DocumentTypeLetter, content, creator)
-	execSQL(t, db, `INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES ($1, 'Signer', 'Executor', $2, 'Addressee')`, id, org)
+	execSQL(t, db, `INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES ($1, NULL,NULL,$2,NULL)`, id, org)
 }
 
 func TestDocumentCursorTraversalWithEqualTimestampsIntegration(t *testing.T) {

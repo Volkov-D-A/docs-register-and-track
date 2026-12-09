@@ -1,8 +1,9 @@
+import { DocumentPersonInput } from './DocumentPersonInput';
 import React from 'react';
 import { Button, Col, DatePicker, Form, Input, Row, Select, Switch, Tooltip } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import locale from 'antd/es/date-picker/locale/ru_RU';
-import { PagesCountField } from './formBlocks';
+import { NomenclatureField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
 
 const { TextArea } = Input;
 
@@ -39,29 +40,27 @@ const CitizenAppealDocumentForm: React.FC<CitizenAppealDocumentFormProps> = ({
     executorOptions,
     onOrgSearch,
     onExecutorSearch,
-}) => (
+}) => {
+    const caseId = Form.useWatch('nomenclatureId', form);
+    const manualNumber = nomenclatures.find(item => item.id === caseId)?.numberingMode === 'manual_only';
+    return (
     <Form form={form} layout="vertical" onFinish={onFinish}>
         {!isEdit && (
             <Row gutter={16}>
-                <Col span={6}>
-                    <Form.Item name="nomenclatureId" label="Дело" rules={[{ required: true, message: 'Выберите дело' }]}>
-                        <Select
-                            placeholder="Выберите дело"
-                            options={nomenclatures.map((n: any) => ({ value: n.id, label: `${n.index} — ${n.name}` }))}
-                        />
-                    </Form.Item>
+                <Col span={9}>
+                    <NomenclatureField items={nomenclatures} />
                 </Col>
-                <Col span={6}>
+                <Col span={5}>
                     <Form.Item name="registrationDate" label="Дата регистрации" rules={[{ required: true, message: 'Укажите дату регистрации' }]}>
                         <DatePicker style={{ width: '100%' }} format="DD.MM.YYYY" locale={locale} />
                     </Form.Item>
                 </Col>
-                <Col span={6}>
+                <Col span={5}>
                     <Form.Item name="appealDate" label="Дата обращения" rules={[{ required: true, message: 'Укажите дату обращения' }]}>
                         <DatePicker style={{ width: '100%' }} format="DD.MM.YYYY" locale={locale} />
                     </Form.Item>
                 </Col>
-                <Col span={6}>
+                <Col span={5}>
                     <Form.Item
                         name="receivedFromPos"
                         label="Платформа обратной связи"
@@ -74,6 +73,7 @@ const CitizenAppealDocumentForm: React.FC<CitizenAppealDocumentFormProps> = ({
             </Row>
         )}
 
+        {!isEdit && manualNumber && <ManualRegistrationNumberField />}
         {isEdit && (
             <Row gutter={16}>
                 <Col span={8}>
@@ -126,7 +126,7 @@ const CitizenAppealDocumentForm: React.FC<CitizenAppealDocumentFormProps> = ({
                 <PagesCountField name="pagesCount" label="Количество листов" required min={1} />
             </Col>
             <Col span={6}>
-                <PagesCountField name="attachmentPagesCount" label="Количество листов приложения" required min={0} />
+                <PagesCountField name="attachmentPagesCount" label="Листов приложения" required min={0} />
             </Col>
             <Col span={6}>
                 <Form.Item name="hasEnvelope" label="Конверт" valuePropName="checked">
@@ -206,7 +206,7 @@ const CitizenAppealDocumentForm: React.FC<CitizenAppealDocumentFormProps> = ({
                                 <Row gutter={12}>
                                     <Col span={11}>
                                         <Form.Item {...restField} name={[field.name, 'resolutionAuthor']} label="Автор резолюции">
-                                            <Input />
+                                            <DocumentPersonInput directory="authors" />
                                         </Form.Item>
                                     </Col>
                                     <Col span={fields.length > 1 ? 11 : 13}>
@@ -243,6 +243,7 @@ const CitizenAppealDocumentForm: React.FC<CitizenAppealDocumentFormProps> = ({
             )}
         </Form.List>
     </Form>
-);
+    );
+};
 
 export default CitizenAppealDocumentForm;

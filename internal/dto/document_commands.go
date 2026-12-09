@@ -2,36 +2,38 @@ package dto
 
 // IncomingLetterRegisterRequest описывает команду регистрации входящего письма.
 type IncomingLetterRegisterRequest struct {
-	Link                 *DocumentRegistrationLinkRequest     `json:"link,omitempty"`
-	NomenclatureID       string                               `json:"nomenclatureId"`
-	IdempotencyKey       string                               `json:"idempotencyKey"`
-	DocumentTypeID       string                               `json:"documentTypeId"`
-	IncomingDate         string                               `json:"incomingDate"`
-	Correspondents       []IncomingLetterCorrespondentRequest `json:"correspondents"`
-	Content              string                               `json:"content"`
-	PagesCount           int                                  `json:"pagesCount"`
-	AttachmentPagesCount int                                  `json:"attachmentPagesCount"`
-	SenderSignatory      string                               `json:"senderSignatory"`
-	Resolution           string                               `json:"resolution"`
-	ResolutionAuthor     string                               `json:"resolutionAuthor"`
-	ResolutionExecutors  string                               `json:"resolutionExecutors"`
-	RegistrationNumber   string                               `json:"registrationNumber"`
-	AdminNumberOverride  *AdminNumberOverrideRequest          `json:"adminNumberOverride"`
+	Link                  *DocumentRegistrationLinkRequest     `json:"link,omitempty"`
+	NomenclatureID        string                               `json:"nomenclatureId"`
+	IdempotencyKey        string                               `json:"idempotencyKey"`
+	DocumentTypeID        string                               `json:"documentTypeId"`
+	IncomingDate          string                               `json:"incomingDate"`
+	Correspondents        []IncomingLetterCorrespondentRequest `json:"correspondents"`
+	Content               string                               `json:"content"`
+	PagesCount            int                                  `json:"pagesCount"`
+	AttachmentPagesCount  int                                  `json:"attachmentPagesCount"`
+	SenderSignatory       string                               `json:"senderSignatory"`
+	SignatoryOrganization string                               `json:"signatoryOrganization,omitempty"`
+	Resolution            string                               `json:"resolution"`
+	ResolutionAuthor      string                               `json:"resolutionAuthor"`
+	ResolutionExecutors   string                               `json:"resolutionExecutors"`
+	RegistrationNumber    string                               `json:"registrationNumber"`
+	AdminNumberOverride   *AdminNumberOverrideRequest          `json:"adminNumberOverride"`
 }
 
 // IncomingLetterUpdateRequest описывает команду обновления входящего письма.
 type IncomingLetterUpdateRequest struct {
-	ID                   string                               `json:"id"`
-	IdempotencyKey       string                               `json:"idempotencyKey,omitempty"`
-	DocumentTypeID       string                               `json:"documentTypeId"`
-	Correspondents       []IncomingLetterCorrespondentRequest `json:"correspondents"`
-	Content              string                               `json:"content"`
-	PagesCount           int                                  `json:"pagesCount"`
-	AttachmentPagesCount int                                  `json:"attachmentPagesCount"`
-	SenderSignatory      string                               `json:"senderSignatory"`
-	Resolution           string                               `json:"resolution"`
-	ResolutionAuthor     string                               `json:"resolutionAuthor"`
-	ResolutionExecutors  string                               `json:"resolutionExecutors"`
+	ID                    string                               `json:"id"`
+	IdempotencyKey        string                               `json:"idempotencyKey,omitempty"`
+	DocumentTypeID        string                               `json:"documentTypeId"`
+	Correspondents        []IncomingLetterCorrespondentRequest `json:"correspondents"`
+	Content               string                               `json:"content"`
+	PagesCount            int                                  `json:"pagesCount"`
+	AttachmentPagesCount  int                                  `json:"attachmentPagesCount"`
+	SenderSignatory       string                               `json:"senderSignatory"`
+	SignatoryOrganization string                               `json:"signatoryOrganization,omitempty"`
+	Resolution            string                               `json:"resolution"`
+	ResolutionAuthor      string                               `json:"resolutionAuthor"`
+	ResolutionExecutors   string                               `json:"resolutionExecutors"`
 }
 
 // IncomingLetterCorrespondentRequest описывает один набор реквизитов корреспондента.

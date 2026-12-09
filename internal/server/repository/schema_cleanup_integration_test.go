@@ -97,11 +97,11 @@ func TestIncomingDocumentDeepPagePlanIntegration(t *testing.T) {
 			TIMESTAMPTZ '2026-01-01 00:00:00+00' + (n-1)/2 * INTERVAL '1 minute'
 		FROM generate_series(1,24000) AS seq(n)`, visible, hidden, outgoing, owner)
 	execSQL(t, db, `INSERT INTO incoming_document_details(document_id,sender_signatory)
-		SELECT id,'Signer' FROM documents WHERE kind='incoming_letter'`)
+		SELECT id,NULL FROM documents WHERE kind='incoming_letter'`)
 	recipient := uuid.New()
 	execSQL(t, db, `INSERT INTO organizations(id,name) VALUES($1,'Plan recipient')`, recipient)
 	execSQL(t, db, `INSERT INTO outgoing_document_details(document_id,sender_signatory,sender_executor,recipient_org_id,addressee)
-		SELECT id,'Signer','Executor',$1,'Addressee' FROM documents WHERE kind='outgoing_letter'`, recipient)
+		SELECT id,NULL,NULL,$1,NULL FROM documents WHERE kind='outgoing_letter'`, recipient)
 	execSQL(t, db, `ANALYZE`)
 
 	// The anchor is roughly 4,000 matching rows into the result and shares

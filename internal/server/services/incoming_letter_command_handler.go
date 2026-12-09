@@ -121,23 +121,24 @@ func (h *IncomingLetterCommandHandler) Register(req dto.IncomingLetterRegisterRe
 	}
 
 	createReq := models.CreateIncomingDocRequest{
-		Link:                 link,
-		NomenclatureID:       nomID,
-		IdempotencyKey:       idempotencyKey,
-		AdminNumberOverride:  adminOverride,
-		DocumentTypeID:       docTypeID,
-		CreatedBy:            createdBy,
-		IncomingNumber:       incomingNumberStr,
-		IncomingDate:         incDate,
-		Correspondents:       correspondents,
-		Content:              req.Content,
-		PagesCount:           req.PagesCount,
-		AttachmentPagesCount: req.AttachmentPagesCount,
-		SenderSignatory:      req.SenderSignatory,
-		Resolution:           resPtr,
-		ResolutionAuthor:     resAuthorPtr,
-		ResolutionExecutors:  resExecutorsPtr,
-		CommandHash:          commandHash,
+		Link:                  link,
+		NomenclatureID:        nomID,
+		IdempotencyKey:        idempotencyKey,
+		AdminNumberOverride:   adminOverride,
+		DocumentTypeID:        docTypeID,
+		CreatedBy:             createdBy,
+		IncomingNumber:        incomingNumberStr,
+		IncomingDate:          incDate,
+		Correspondents:        correspondents,
+		Content:               req.Content,
+		PagesCount:            req.PagesCount,
+		AttachmentPagesCount:  req.AttachmentPagesCount,
+		SenderSignatory:       req.SenderSignatory,
+		SignatoryOrganization: req.SignatoryOrganization,
+		Resolution:            resPtr,
+		ResolutionAuthor:      resAuthorPtr,
+		ResolutionExecutors:   resExecutorsPtr,
+		CommandHash:           commandHash,
 	}
 	store, ok := h.repo.(ports.IncomingDocumentJournalStore)
 	if !ok {
@@ -208,7 +209,6 @@ func (h *IncomingLetterCommandHandler) CreateAdminDraft(req dto.AdminDraftCreate
 		Content:              adminDraftPlaceholder,
 		PagesCount:           1,
 		AttachmentPagesCount: 0,
-		SenderSignatory:      adminDraftPlaceholder,
 		CommandHash:          commandHash,
 	}
 	store, ok := h.repo.(ports.IncomingDocumentJournalStore)
@@ -281,19 +281,20 @@ func (h *IncomingLetterCommandHandler) Update(req dto.IncomingLetterUpdateReques
 	}
 
 	updateReq := models.UpdateIncomingDocRequest{
-		ID:                   uid,
-		ActorID:              actorID,
-		IdempotencyKey:       idempotencyKey,
-		CommandHash:          commandHash,
-		DocumentTypeID:       docTypeID,
-		Correspondents:       correspondents,
-		Content:              req.Content,
-		PagesCount:           req.PagesCount,
-		AttachmentPagesCount: req.AttachmentPagesCount,
-		SenderSignatory:      req.SenderSignatory,
-		Resolution:           resPtr,
-		ResolutionAuthor:     resAuthorPtr,
-		ResolutionExecutors:  resExecutorsPtr,
+		ID:                    uid,
+		ActorID:               actorID,
+		IdempotencyKey:        idempotencyKey,
+		CommandHash:           commandHash,
+		DocumentTypeID:        docTypeID,
+		Correspondents:        correspondents,
+		Content:               req.Content,
+		PagesCount:            req.PagesCount,
+		AttachmentPagesCount:  req.AttachmentPagesCount,
+		SenderSignatory:       req.SenderSignatory,
+		SignatoryOrganization: req.SignatoryOrganization,
+		Resolution:            resPtr,
+		ResolutionAuthor:      resAuthorPtr,
+		ResolutionExecutors:   resExecutorsPtr,
 	}
 	store, ok := h.repo.(ports.IncomingDocumentOutboxStore)
 	if !ok {

@@ -153,6 +153,16 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 		{"RESEXEC_DELETE", actor, "resolution-executor", executorID, ""},
 	}, audit)
 
+	const authorsPath = "/api/v1/references/people/authors"
+	requestNoContent(http.MethodPost, authorsPath, `{"name":"Иванов"}`)
+	var authorID string
+	require.NoError(t, db.QueryRow("SELECT id FROM resolution_authors WHERE name='Иванов'").Scan(&authorID))
+	assertReferenceList(authorsPath, referenceItem{authorID, "Иванов"})
+	requestNoContent(http.MethodPatch, authorsPath+"/"+authorID, `{"name":"Петров"}`)
+	assertReferenceList(authorsPath, referenceItem{authorID, "Петров"})
+	requestNoContent(http.MethodDelete, authorsPath+"/"+authorID, "")
+	assertReferenceList(authorsPath)
+
 	first := resolve("/api/v1/references/organizations/resolve", "Concurrent merge A")
 	second := resolve("/api/v1/references/organizations/resolve", "Concurrent merge B")
 	type mergeResult struct {

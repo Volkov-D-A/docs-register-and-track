@@ -338,7 +338,7 @@ func (t *deadlineTransaction) ControllerUserIDs() ([]uuid.UUID, error) {
 	return values, rows.Err()
 }
 
-const executorColumns = `e.id::text,COALESCE(e.user_id::text,''),COALESCE(u.full_name,e.name),e.institution,e.position,(e.is_active AND (e.user_id IS NULL OR (u.is_active AND u.is_document_participant))),e.version`
+const executorColumns = `e.id::text,COALESCE(e.user_id::text,''),COALESCE(u.full_name,e.name),CASE WHEN e.user_id IS NULL THEN e.institution ELSE COALESCE((SELECT value FROM system_settings WHERE key='organization_short_name'),'') END,COALESCE(u.position,e.position),(e.is_active AND (e.user_id IS NULL OR (u.is_active AND u.is_document_participant))),e.version`
 
 func scanDeadlineExecutor(row deadlineScanner) (*models.DeadlineExecutor, error) {
 	var e models.DeadlineExecutor

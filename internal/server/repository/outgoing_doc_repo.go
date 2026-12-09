@@ -86,12 +86,12 @@ func (r *OutgoingDocumentRepository) GetList(filter models.OutgoingDocumentFilte
 	limit := filter.PageSize + 1
 	query := fmt.Sprintf(`
 		SELECT 
-			d.id, d.nomenclature_id, n.index || ' — ' || n.name as nomenclature_name,
+			d.id, d.nomenclature_id, concat_ws(' — ', nullif(n.index,''), n.name) as nomenclature_name,
 			d.registration_number, d.registration_date,
 			d.document_type,
 			d.content, d.pages_count, d.attachment_pages_count,
-			out.sender_signatory, out.sender_executor,
-			out.recipient_org_id, ro.name as recipient_org_name, out.addressee,
+			COALESCE(out.sender_signatory,''), COALESCE(out.sender_executor,''),
+			out.recipient_org_id, ro.name as recipient_org_name, COALESCE(out.addressee,''),
 			u.full_name as created_by_name,
 			d.created_at, d.updated_at
 		FROM documents d
@@ -160,12 +160,12 @@ func (r *OutgoingDocumentRepository) GetByID(id uuid.UUID) (*models.OutgoingDocu
 	var doc models.OutgoingDocument
 	err := r.db.QueryRow(`
 		SELECT 
-			d.id, d.nomenclature_id, n.index || ' — ' || n.name as nomenclature_name,
+			d.id, d.nomenclature_id, concat_ws(' — ', nullif(n.index,''), n.name) as nomenclature_name,
 			d.registration_number, d.registration_date,
 			d.document_type,
 			d.content, d.pages_count, d.attachment_pages_count,
-			out.sender_signatory, out.sender_executor,
-			out.recipient_org_id, ro.name as recipient_org_name, out.addressee,
+			COALESCE(out.sender_signatory,''), COALESCE(out.sender_executor,''),
+			out.recipient_org_id, ro.name as recipient_org_name, COALESCE(out.addressee,''),
 			u.full_name as created_by_name,
 			d.created_at, d.updated_at
 		FROM documents d
@@ -280,8 +280,11 @@ func (r *OutgoingDocumentRepository) CreateWithJournal(req models.CreateOutgoing
 	if err != nil {
 		return nil, err
 	}
+	if err := saveOrganizationContact(tx, recipientID, req.Addressee); err != nil {
+		return nil, err
+	}
 	if _, err = tx.Exec(`
-		INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES ($1, $2, $3, $4, $5)`,
+		INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES ($1, NULLIF($2,''), NULLIF($3,''), $4, NULLIF($5,''))`,
 		id,
 		req.SenderSignatory, req.SenderExecutor,
 		recipientID, req.Addressee,
@@ -367,12 +370,15 @@ func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingD
 	if err != nil {
 		return nil, err
 	}
+	if err := saveOrganizationContact(tx, recipientID, req.Addressee); err != nil {
+		return nil, err
+	}
 	result, err = tx.Exec(`
 		UPDATE outgoing_document_details SET
-			sender_signatory = $1,
-			sender_executor = $2,
+			sender_signatory = NULLIF($1,''),
+			sender_executor = NULLIF($2,''),
 			recipient_org_id = $3,
-			addressee = $4
+			addressee = NULLIF($4,'')
 		WHERE document_id = $5
 	`,
 		req.SenderSignatory, req.SenderExecutor,

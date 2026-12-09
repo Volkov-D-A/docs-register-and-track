@@ -122,3 +122,5 @@ func (c *Client) do(ctx context.Context, method, path, login, password string, b
 	}
 	return &status, nil
 }
+
+func (c *Client) ServerURL() string { return c.baseURL }

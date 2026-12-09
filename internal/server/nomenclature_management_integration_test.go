@@ -55,7 +55,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	token := loginBody.AccessToken
 	year := time.Now().In(models.OrganizationLocation()).Year()
 
-	createBody := fmt.Sprintf(`{"name":"Incoming","index":"01-01","year":%d,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number","startNumber":0}`, year)
+	createBody := fmt.Sprintf(`{"name":"Incoming","index":"01-01","year":%d,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number","startNumber":1}`, year)
 	create := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(createBody))
 	create.Header.Set("Authorization", "Bearer "+token)
 	createResult := httptest.NewRecorder()
@@ -88,7 +88,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 
 	var updated dto.Nomenclature
 	require.NoError(t, json.NewDecoder(updateResult.Body).Decode(&updated))
-	expected := dto.Nomenclature{ID: created.ID, Name: "Incoming updated", Index: "01-02", Year: year, KindCode: "incoming_letter", Separator: "-", NumberingMode: "number_only", NextNumber: nextNumber}
+	expected := dto.Nomenclature{ID: created.ID, Name: "Incoming updated", Index: "01-02", Year: year, KindCode: "incoming_letter", Separator: "", NumberingMode: "number_only", NextNumber: nextNumber}
 	require.Equal(t, expected, updated)
 	persisted, err := nomenclature.GetByID(uuid.MustParse(created.ID))
 	require.NoError(t, err)

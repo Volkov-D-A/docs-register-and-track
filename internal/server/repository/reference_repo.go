@@ -172,10 +172,21 @@ func (r *ReferenceRepository) MergeOrganizationsWithOutbox(sourceID, targetID uu
 			return err
 		}
 	}
+	if _, err := tx.Exec(`INSERT INTO organization_contacts(organization_id,name)
+        SELECT $1,name FROM organization_contacts WHERE organization_id=$2
+        ON CONFLICT (organization_id,name) DO NOTHING`, targetID, sourceID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`UPDATE document_correspondent_registrations SET correspondent_org_id = $1 WHERE correspondent_org_id = $2`, targetID, sourceID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`UPDATE incoming_document_details SET signatory_org_id=$1 WHERE signatory_org_id=$2`, targetID, sourceID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`UPDATE outgoing_document_details SET recipient_org_id = $1 WHERE recipient_org_id = $2`, targetID, sourceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM organization_contacts WHERE organization_id=$1`, sourceID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM organizations WHERE id = $1`, sourceID); err != nil {

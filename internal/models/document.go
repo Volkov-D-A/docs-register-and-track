@@ -80,7 +80,8 @@ type IncomingDocument struct {
 	Correspondents []DocumentCorrespondentRegistration `json:"correspondents,omitempty"`
 
 	// Подписант
-	SenderSignatory string `json:"senderSignatory"`
+	SenderSignatory       string `json:"senderSignatory"`
+	SignatoryOrganization string `json:"signatoryOrganization,omitempty"`
 
 	// Резолюция
 	Resolution          *string `json:"resolution,omitempty"`
@@ -327,40 +328,42 @@ type GraphData struct {
 
 // CreateIncomingDocRequest — запрос на создание входящего документа (уровень репозитория).
 type CreateIncomingDocRequest struct {
-	Link                 *DocumentRegistrationLink
-	NomenclatureID       uuid.UUID
-	IdempotencyKey       uuid.UUID
-	AdminNumberOverride  *AdminNumberOverride
-	DocumentTypeID       string
-	CreatedBy            uuid.UUID
-	IncomingNumber       string
-	IncomingDate         time.Time
-	Correspondents       []DocumentCorrespondentRegistration
-	Content              string
-	PagesCount           int
-	AttachmentPagesCount int
-	SenderSignatory      string
-	Resolution           *string
-	ResolutionAuthor     *string
-	ResolutionExecutors  *string
-	CommandHash          string
+	Link                  *DocumentRegistrationLink
+	NomenclatureID        uuid.UUID
+	IdempotencyKey        uuid.UUID
+	AdminNumberOverride   *AdminNumberOverride
+	DocumentTypeID        string
+	CreatedBy             uuid.UUID
+	IncomingNumber        string
+	IncomingDate          time.Time
+	Correspondents        []DocumentCorrespondentRegistration
+	Content               string
+	PagesCount            int
+	AttachmentPagesCount  int
+	SenderSignatory       string
+	SignatoryOrganization string
+	Resolution            *string
+	ResolutionAuthor      *string
+	ResolutionExecutors   *string
+	CommandHash           string
 }
 
 // UpdateIncomingDocRequest — запрос на обновление входящего документа (уровень репозитория).
 type UpdateIncomingDocRequest struct {
-	ID                   uuid.UUID
-	ActorID              uuid.UUID
-	IdempotencyKey       uuid.UUID
-	CommandHash          string
-	DocumentTypeID       string
-	Correspondents       []DocumentCorrespondentRegistration
-	Content              string
-	PagesCount           int
-	AttachmentPagesCount int
-	SenderSignatory      string
-	Resolution           *string
-	ResolutionAuthor     *string
-	ResolutionExecutors  *string
+	ID                    uuid.UUID
+	ActorID               uuid.UUID
+	IdempotencyKey        uuid.UUID
+	CommandHash           string
+	DocumentTypeID        string
+	Correspondents        []DocumentCorrespondentRegistration
+	Content               string
+	PagesCount            int
+	AttachmentPagesCount  int
+	SenderSignatory       string
+	SignatoryOrganization string
+	Resolution            *string
+	ResolutionAuthor      *string
+	ResolutionExecutors   *string
 }
 
 // CreateOutgoingDocRequest — запрос на создание исходящего документа (уровень репозитория).

@@ -64,16 +64,50 @@ func (api *managementAPI) listActiveNomenclature(w http.ResponseWriter, r *http.
 	writeJSON(w, http.StatusOK, dto.MapNomenclatures(items))
 }
 
+func normalizeNomenclatureFields(mode string, index, separator *string) error {
+	*index = strings.TrimSpace(*index)
+	*separator = strings.TrimSpace(*separator)
+	switch mode {
+	case "index_and_number":
+		if *index == "" || *separator == "" {
+			return models.NewBadRequest("для нумерации по индексу нужны индекс и разделитель")
+		}
+	case "manual_only", "number_only":
+		*separator = ""
+	default:
+		return models.NewBadRequest("неизвестный режим нумерации")
+	}
+	return nil
+}
+
+func caseTitle(name, index string) string {
+	title := fmt.Sprintf("«%s»", name)
+	if index != "" {
+		title += fmt.Sprintf(" (%s)", index)
+	}
+	return title
+}
+
 func (api *managementAPI) createNomenclature(w http.ResponseWriter, r *http.Request) {
 	var req nomenclatureCreateRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
-	if req.StartNumber < 1 {
-		req.StartNumber = 1
+	if err := normalizeNomenclatureFields(req.NumberingMode, &req.Index, &req.Separator); err != nil {
+		writeUserError(w, err)
+		return
 	}
-	effect, err := nomenclatureAuditEffect(r, "nomenclature:"+uuid.NewString()+":create", "NOMENCLATURE_CREATE", fmt.Sprintf("Создано дело «%s» (%s), вид: %s, год: %d, стартовый номер: %d", req.Name, req.Index, req.KindCode, req.Year, req.StartNumber))
+	details := fmt.Sprintf("Создано дело %s, вид: %s, год: %d", caseTitle(req.Name, req.Index), models.DocumentKind(req.KindCode).Label(), req.Year)
+	if req.NumberingMode == "manual_only" {
+		req.StartNumber = 1
+	} else if req.StartNumber < 1 {
+		writeUserError(w, models.NewBadRequest("укажите положительный стартовый номер"))
+		return
+	} else {
+		details += fmt.Sprintf(", стартовый номер: %d", req.StartNumber)
+	}
+	effect, err := nomenclatureAuditEffect(r, "nomenclature:"+uuid.NewString()+":create", "NOMENCLATURE_CREATE", details)
 	if err != nil {
 		writeUserError(w, err)
 		return
@@ -96,7 +130,11 @@ func (api *managementAPI) updateNomenclature(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
-	effect, err := nomenclatureAuditEffect(r, "nomenclature:"+id.String()+":update:"+uuid.NewString(), "NOMENCLATURE_UPDATE", fmt.Sprintf("Обновлено дело «%s» (%s)", req.Name, req.Index))
+	if err := normalizeNomenclatureFields(req.NumberingMode, &req.Index, &req.Separator); err != nil {
+		writeUserError(w, err)
+		return
+	}
+	effect, err := nomenclatureAuditEffect(r, "nomenclature:"+id.String()+":update:"+uuid.NewString(), "NOMENCLATURE_UPDATE", "Обновлено дело "+caseTitle(req.Name, req.Index))
 	if err != nil {
 		writeUserError(w, err)
 		return

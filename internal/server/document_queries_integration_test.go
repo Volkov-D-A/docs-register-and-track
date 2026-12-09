@@ -40,6 +40,7 @@ func TestDocumentQueryAPIReturnsListAndCardWithServerAccessIntegration(t *testin
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO organizations (id, name) VALUES ($1, 'Document Query Organization')`, organizationID)
 	require.NoError(t, err)
+	integrationdb.SeedLetterStaff(t, db, "Signer", "Executor")
 	documentRepo := repository.NewOutgoingDocumentRepository(db)
 	documentRepo.SetOutbox(repository.NewOutboxRepository(db))
 	document, err := documentRepo.CreateWithJournal(models.CreateOutgoingDocRequest{CommandHash: "repository-fixture-hash",
@@ -100,6 +101,7 @@ func TestDocumentSearchAPIIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO organizations (id, name) VALUES ($1, 'Администрация')`, orgID)
 	require.NoError(t, err)
+	integrationdb.SeedLetterStaff(t, db, "Иванов", "Сидоров")
 	repo := repository.NewOutgoingDocumentRepository(db)
 	repo.SetOutbox(repository.NewOutboxRepository(db))
 	document, err := repo.CreateWithJournal(models.CreateOutgoingDocRequest{CommandHash: "repository-fixture-hash",
@@ -131,6 +133,9 @@ func TestDocumentSearchAPIIntegration(t *testing.T) {
 	rawCard, err := json.Marshal(largeContent)
 	require.NoError(t, err)
 	require.Greater(t, 100*len(rawCard), decoderLimit)
+	integrationdb.SeedLetterStaff(t, db, strings.Repeat("<", 255), "Executor")
+	_, err = db.Exec("INSERT INTO organization_contacts(organization_id,name) VALUES($1,$2)", orgID, strings.Repeat("Я", 255))
+	require.NoError(t, err)
 	_, err = db.Exec(`WITH inserted AS (
 		INSERT INTO documents(kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
 		SELECT 'outgoing_letter',$1,'LARGE-'||n,DATE '2026-10-01','Письмо',$2,$3 FROM generate_series(1,100) AS n

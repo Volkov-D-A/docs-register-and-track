@@ -36,7 +36,7 @@ func TestReportingAggregatesIntegration(t *testing.T) {
 		($1,'C-1','2026-02-10',$2,1),($1,'C-2','2026-02-10',$3,2),($1,'C-3','2026-02-10',$2,3)`, incoming, firstOrg, secondOrg)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO outgoing_document_details(document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES
-		($1, 'Signer', 'Executor', $2, 'Addressee')`, outgoing, firstOrg)
+		($1, NULL,NULL,$2,NULL)`, outgoing, firstOrg)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO document_deadline_controls(id,document_id,executor_id,created_by,subject,status,due_date,created_at,executed_on,completed_at,completed_by) VALUES
  ($3,$1,$2,$2,'First','completed','2026-02-12','2026-02-10 08:00:00+00','2026-02-12','2026-02-12 08:00:00+00',$2),
@@ -111,7 +111,7 @@ func TestReportingRejectsTooManyAggregateRowsIntegration(t *testing.T) {
 	execSQL(t, sqlDB, `INSERT INTO organizations(id,name)
 		SELECT md5('org-'||n)::uuid,'Volume '||n FROM generate_series(1,$1) AS n`, maxReportRows+1)
 	execSQL(t, sqlDB, `INSERT INTO outgoing_document_details(document_id,sender_signatory,sender_executor,recipient_org_id,addressee)
-		SELECT md5('doc-'||n)::uuid,'Signer','Executor',md5('org-'||n)::uuid,'Addressee'
+		SELECT md5('doc-'||n)::uuid,NULL,NULL,md5('org-'||n)::uuid,NULL
 		FROM generate_series(1,$1) AS n`, maxReportRows+1)
 
 	repo := NewReportingRepository(db).ForUser(user)

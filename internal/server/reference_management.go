@@ -12,6 +12,9 @@ import (
 )
 
 type referenceManagementStore interface {
+	ListDocumentPeople(string, string) ([]dto.DocumentPerson, error)
+	SaveDocumentPerson(string, uuid.UUID, string, []models.OutboxEvent) error
+	DeleteDocumentPerson(string, uuid.UUID, []models.OutboxEvent) error
 	GetAllOrganizations() ([]models.Organization, error)
 	FindOrCreateOrganization(string) (*models.Organization, error)
 	SearchOrganizations(string) ([]models.Organization, error)
@@ -198,4 +201,54 @@ func parseReferenceID(w http.ResponseWriter, raw, message string) (uuid.UUID, bo
 func referenceAuditEffect(r *http.Request, key, action, details string) (models.OutboxEvent, error) {
 	auth := authenticatedFromContext(r.Context())
 	return userAuditEffect(auth.User, key, action, details)
+}
+
+func (api *managementAPI) listDocumentPeople(w http.ResponseWriter, r *http.Request) {
+	people, err := api.references.ListDocumentPeople(r.PathValue("directory"), r.URL.Query().Get("organization"))
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, people)
+}
+
+func (api *managementAPI) saveDocumentPerson(w http.ResponseWriter, r *http.Request) {
+	var req referenceNameRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
+		return
+	}
+	var id uuid.UUID
+	if r.Method == http.MethodPatch {
+		var ok bool
+		id, ok = parseReferenceID(w, r.PathValue("id"), "неверный ID записи справочника")
+		if !ok {
+			return
+		}
+	}
+	effect, err := referenceAuditEffect(r, "person:"+uuid.NewString(), "REFERENCE_PERSON_SAVE", fmt.Sprintf("Сохранена запись справочника «%s»", req.Name))
+	if err == nil {
+		err = api.references.SaveDocumentPerson(r.PathValue("directory"), id, req.Name, []models.OutboxEvent{effect})
+	}
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (api *managementAPI) deleteDocumentPerson(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseReferenceID(w, r.PathValue("id"), "неверный ID записи справочника")
+	if !ok {
+		return
+	}
+	effect, err := referenceAuditEffect(r, "person:"+id.String()+":delete", "REFERENCE_PERSON_DELETE", "Удалена запись справочника (ID: "+id.String()+")")
+	if err == nil {
+		err = api.references.DeleteDocumentPerson(r.PathValue("directory"), id, []models.OutboxEvent{effect})
+	}
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

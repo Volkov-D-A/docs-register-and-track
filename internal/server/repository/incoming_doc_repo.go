@@ -29,15 +29,16 @@ func NewIncomingDocumentRepository(db *database.DB) *IncomingDocumentRepository 
 
 // incomingDocSelectBase — базовый SELECT с JOIN'ами для входящих документов.
 const incomingDocSelectBase = `
-	SELECT d.id, d.nomenclature_id, n.index || ' — ' || n.name,
+	SELECT d.id, d.nomenclature_id, concat_ws(' — ', nullif(n.index,''), n.name),
 		d.registration_number, d.registration_date,
 		d.document_type,
 		d.content, d.pages_count, d.attachment_pages_count,
-		inc.sender_signatory,
+		COALESCE(inc.sender_signatory,''), COALESCE(signer_org.name,''),
 		u.full_name,
 		d.created_at, d.updated_at
 	FROM documents d
 	JOIN incoming_document_details inc ON inc.document_id = d.id
+    LEFT JOIN organizations signer_org ON signer_org.id=inc.signatory_org_id
 	LEFT JOIN nomenclature n ON d.nomenclature_id = n.id
 	LEFT JOIN users u ON d.created_by = u.id`
 
@@ -49,7 +50,7 @@ func scanIncomingDoc(scanner interface{ Scan(...interface{}) error }) (*models.I
 		&doc.IncomingNumber, &doc.IncomingDate,
 		&doc.DocumentTypeID,
 		&doc.Content, &doc.PagesCount, &doc.AttachmentPagesCount,
-		&doc.SenderSignatory,
+		&doc.SenderSignatory, &doc.SignatoryOrganization,
 		&doc.CreatedByName,
 		&doc.CreatedAt, &doc.UpdatedAt,
 	)
@@ -651,17 +652,21 @@ func (r *IncomingDocumentRepository) CreateWithJournal(req models.CreateIncoming
 		return nil, fmt.Errorf("failed to create document root: %w", err)
 	}
 
+	if err := replaceCorrespondents(tx, id, req.Correspondents); err != nil {
+		return nil, err
+	}
+	orgID, err := resolveIncomingSignatory(tx, req.Correspondents, req.SenderSignatory, req.SignatoryOrganization)
+	if err != nil {
+		return nil, err
+	}
 	if _, err = tx.Exec(`
-		INSERT INTO incoming_document_details (document_id, sender_signatory) VALUES ($1, $2)`,
+		INSERT INTO incoming_document_details (document_id, sender_signatory, signatory_org_id) VALUES ($1, NULLIF($2,''), $3)`,
 		id,
-		req.SenderSignatory,
+		req.SenderSignatory, orgID,
 	); err != nil {
 		return nil, fmt.Errorf("failed to create incoming document details: %w", err)
 	}
 
-	if err := replaceCorrespondents(tx, id, req.Correspondents); err != nil {
-		return nil, err
-	}
 	if err := replaceResolution(tx, id, req.Resolution, req.ResolutionAuthor, req.ResolutionExecutors); err != nil {
 		return nil, err
 	}
@@ -719,20 +724,24 @@ func (r *IncomingDocumentRepository) UpdateWithOutbox(req models.UpdateIncomingD
 		return nil, fmt.Errorf("failed to update document root: %w", err)
 	}
 
+	if err := replaceCorrespondents(tx, req.ID, req.Correspondents); err != nil {
+		return nil, err
+	}
+	orgID, err := resolveIncomingSignatory(tx, req.Correspondents, req.SenderSignatory, req.SignatoryOrganization)
+	if err != nil {
+		return nil, err
+	}
 	if _, err = tx.Exec(`
 		UPDATE incoming_document_details SET
-			sender_signatory = $1
+			sender_signatory = NULLIF($1,''), signatory_org_id=$3
 		WHERE document_id = $2
 	`,
 		req.SenderSignatory,
-		req.ID,
+		req.ID, orgID,
 	); err != nil {
 		return nil, fmt.Errorf("failed to update incoming document details: %w", err)
 	}
 
-	if err := replaceCorrespondents(tx, req.ID, req.Correspondents); err != nil {
-		return nil, err
-	}
 	if err := replaceResolution(tx, req.ID, req.Resolution, req.ResolutionAuthor, req.ResolutionExecutors); err != nil {
 		return nil, err
 	}

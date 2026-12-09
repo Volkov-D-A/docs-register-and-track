@@ -381,7 +381,9 @@ func TestDeadlineSeriesAuthorDeactivationAndPermissionRevocationIntegration(t *t
 func TestDeadlineExecutorDirectoryEligibilityAndDefaultDateIntegration(t *testing.T) {
 	f := newDeadlineFixture(t)
 	ctx := context.Background()
-	_, err := f.db.Exec(`UPDATE users SET first_name='Renamed',is_document_participant=false WHERE id=$1`, f.users[2])
+	_, err := f.db.Exec(`UPDATE system_settings SET value='УСЗН' WHERE key='organization_short_name'`)
+	require.NoError(t, err)
+	_, err = f.db.Exec(`UPDATE users SET first_name='Renamed',position='Инспектор',is_document_participant=false WHERE id=$1`, f.users[2])
 	require.NoError(t, err)
 	eligible, err := f.service(0).ListExecutors(ctx, false)
 	require.NoError(t, err)
@@ -397,6 +399,8 @@ func TestDeadlineExecutorDirectoryEligibilityAndDefaultDateIntegration(t *testin
 		if e.UserID == f.users[2].String() {
 			count++
 			require.Equal(t, "Test Renamed", e.Name)
+			require.Equal(t, "Инспектор", e.Position)
+			require.Equal(t, "УСЗН", e.Institution)
 			require.False(t, e.IsActive)
 		}
 	}

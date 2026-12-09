@@ -1,9 +1,10 @@
 import { UserNameFields, type UserNameValues } from '../components/UserNameFields';
 import React, { useEffect, useState } from 'react';
-import { Form, Input, Button, Card, Typography, Alert, Space, Modal } from 'antd';
+import { Form, Input, Button, Card, Typography, Alert, Checkbox, App, Space, Modal } from 'antd';
 import { UserOutlined, LockOutlined, SettingOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../store/useAuthStore';
 import { NeedsInitialSetup, InitialSetup } from '../../wailsjs/go/services/AuthService';
+import { Read, Save, Forget } from '../../wailsjs/go/services/CredentialService';
 import { formatAppError, getAppErrorCode } from '../utils/appError';
 
 const { Title, Text } = Typography;
@@ -15,6 +16,7 @@ const { Title, Text } = Typography;
 const LoginPage: React.FC = () => {
     const { login, changeRequiredPassword, isLoading, error, clearError } = useAuthStore();
     const [form] = Form.useForm();
+    const [lastLogin] = useState(() => localStorage.getItem('docflow.lastLogin') || '');
     const [requiredPasswordForm] = Form.useForm();
     const [setupMode, setSetupMode] = useState(false);
     const [setupLoading, setSetupLoading] = useState(false);
@@ -36,9 +38,32 @@ const LoginPage: React.FC = () => {
             });
     }, []);
 
+    const { message } = App.useApp();
+    const [remember, setRemember] = useState(false);
+    useEffect(() => {
+        if (!lastLogin || checking || setupMode) return;
+        let active = true;
+        void Promise.resolve().then(() => Read(lastLogin)).then(password => {
+            if (active && password && form.getFieldValue('login') === lastLogin && !form.isFieldTouched('password')) {
+                form.setFieldValue('password', password);
+                setRemember(true);
+            }
+        }).catch(() => undefined);
+        return () => { active = false; };
+    }, [checking, setupMode, form, lastLogin]);
+
+    const savePassword = async (name: string, password: string) => {
+        if (remember) {
+            try { await Save(name, password); }
+            catch { void message.warning('Вход выполнен. Системное хранилище не сохранило пароль.'); }
+        }
+    };
+
     const onLoginFinish = async (values: { login: string; password: string }) => {
         try {
+            localStorage.setItem('docflow.lastLogin', values.login);
             await login(values.login, values.password);
+            await savePassword(values.login, values.password);
         } catch (err: unknown) {
             if (getAppErrorCode(err) === 'PASSWORD_CHANGE_REQUIRED') {
                 setPasswordChangeCredentials(values);
@@ -66,6 +91,7 @@ const LoginPage: React.FC = () => {
             setPasswordChangeCredentials(null);
             requiredPasswordForm.resetFields();
             await login(passwordChangeCredentials.login, values.newPassword);
+            await savePassword(passwordChangeCredentials.login, values.newPassword);
         } catch (err: unknown) {
             setPasswordChangeError(formatAppError(err, 'Ошибка смены пароля'));
         }
@@ -79,7 +105,7 @@ const LoginPage: React.FC = () => {
         setSetupLoading(true);
         setSetupError(null);
         try {
-            await InitialSetup({ password: values.password, lastName: values.lastName, firstName: values.firstName, patronymic: values.noPatronymic ? '' : (values.patronymic || ''), noPatronymic: !!values.noPatronymic });
+            await InitialSetup({ position: values.position || '', password: values.password, lastName: values.lastName, firstName: values.firstName, patronymic: values.noPatronymic ? '' : (values.patronymic || ''), noPatronymic: !!values.noPatronymic });
             setSetupSuccess(true);
             setTimeout(() => {
                 setSetupMode(false);
@@ -214,6 +240,13 @@ const LoginPage: React.FC = () => {
                             <Form
                                 form={form}
                                 name="login"
+                                initialValues={{ login: lastLogin }}
+                                onValuesChange={(changed) => {
+                                    if ('login' in changed) {
+                                        form.setFieldValue('password', '');
+                                        setRemember(false);
+                                    }
+                                }}
                                 onFinish={onLoginFinish}
                                 layout="vertical"
                                 size="large"
@@ -225,7 +258,7 @@ const LoginPage: React.FC = () => {
                                     <Input
                                         prefix={<UserOutlined />}
                                         placeholder="Логин"
-                                        autoFocus
+                                        autoFocus={!lastLogin}
                                     />
                                 </Form.Item>
 
@@ -236,7 +269,19 @@ const LoginPage: React.FC = () => {
                                     <Input.Password
                                         prefix={<LockOutlined />}
                                         placeholder="Пароль"
+                                        autoFocus={!!lastLogin}
                                     />
+                                </Form.Item>
+
+                                <Form.Item>
+                                    <Checkbox checked={remember} onChange={async event => {
+                                        const enabled = event.target.checked;
+                                        setRemember(enabled);
+                                        if (!enabled && form.getFieldValue('login')) {
+                                            try { await Forget(form.getFieldValue('login')); }
+                                            catch { void message.error('Не удалось удалить пароль из системного хранилища'); }
+                                        }
+                                    }}>Запомнить пароль</Checkbox>
                                 </Form.Item>
 
                                 <Form.Item>

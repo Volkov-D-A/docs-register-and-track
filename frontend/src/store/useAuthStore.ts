@@ -97,7 +97,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             set({
                 user: {
                     id: user.id,
-                    login: user.login,
+                    login: user.login, position: user.position,
                     fullName: user.fullName,
                     lastName: user.lastName, firstName: user.firstName, patronymic: user.patronymic, noPatronymic: user.noPatronymic,
                     isDocumentParticipant: user.isDocumentParticipant ?? false,

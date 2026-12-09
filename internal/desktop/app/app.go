@@ -160,6 +160,8 @@ func newWailsOptionsWithDependencies(
 		},
 		Bind: []interface{}{
 			authService,
+			desktopservices.NewCredentialService(serverClient.ServerURL()),
+			desktopservices.NewDocumentPeopleService(serverClient),
 			userService,
 			nomenclatureService,
 			referenceService,

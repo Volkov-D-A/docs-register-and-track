@@ -36,7 +36,7 @@ func TestSearchOutboxAndJournalIndexPlansIntegration(t *testing.T) {
 			CASE WHEN n%30=0 THEN 'ремонт водопровода' ELSE 'ремонт дороги' END,$2
 		FROM generate_series(1,12000) n`, mainNom, owner)
 	execSQL(t, db, `INSERT INTO incoming_document_details(document_id,sender_signatory)
-		SELECT id,'Signer' FROM documents`)
+		SELECT id,NULL FROM documents`)
 	execSQL(t, db, `INSERT INTO document_journal(document_id,user_id,action,details,created_at)
 		SELECT md5('doc-'||CASE WHEN n<=2000 THEN 1 ELSE (n-1)%12000+1 END)::uuid,
 			md5('user-'||((n-1)%12000+1))::uuid,'INDEX','sample',

@@ -39,24 +39,25 @@ type rollbackRequest struct {
 }
 
 type managementAPI struct {
-	reportExports                      atomic.Int32
-	deadlines                          func(*models.User) deadlineControlAPI
-	events                             *liveevents.Bus
-	replacementRequests                sync.RWMutex
-	replacementPending                 atomic.Bool
-	backupService                      *backup.Service
-	backupPending                      atomic.Bool
-	cfg                                *config.Config
-	serverBuild                        buildinfo.Identity
-	serverVersion                      string
-	readinessCheck                     func(context.Context, *config.Config) error
-	metrics                            *observability.Registry
-	migrations                         migrationStore
-	lifecycle                          migrationLifecycle
-	users                              adminUserStore
-	userCommands                       userManagementStore
-	userAccess                         userAccessManagementStore
-	departments                        departmentManagementStore
+	reportExports       atomic.Int32
+	deadlines           func(*models.User) deadlineControlAPI
+	events              *liveevents.Bus
+	replacementRequests sync.RWMutex
+	replacementPending  atomic.Bool
+	backupService       *backup.Service
+	backupPending       atomic.Bool
+	cfg                 *config.Config
+	serverBuild         buildinfo.Identity
+	serverVersion       string
+	readinessCheck      func(context.Context, *config.Config) error
+	metrics             *observability.Registry
+	migrations          migrationStore
+	lifecycle           migrationLifecycle
+	users               adminUserStore
+	userCommands        userManagementStore
+	userAccess          userAccessManagementStore
+	departments         departmentManagementStore
+
 	references                         referenceManagementStore
 	nomenclature                       nomenclatureManagementStore
 	settings                           settingsManagementStore
@@ -166,8 +167,9 @@ func newManagementAPI(app *App) *managementAPI {
 		userCommands:   users,
 		userAccess:     access,
 
-		departments:  departments,
-		references:   references,
+		departments: departments,
+		references:  references,
+
 		nomenclature: nomenclature,
 		settings:     settings,
 		eventAccess: func(user *models.User) eventDocumentAccess {
@@ -285,6 +287,10 @@ func (api *managementAPI) Handler() http.Handler {
 	mux.Handle("PATCH /api/v1/references/organizations/{id}", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.updateOrganization)))
 	mux.Handle("DELETE /api/v1/references/organizations/{id}", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.deleteOrganization)))
 	mux.Handle("POST /api/v1/references/organizations/{id}/merge", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.mergeOrganization)))
+	mux.Handle("GET /api/v1/references/people/{directory}", api.requireSession(http.HandlerFunc(api.listDocumentPeople)))
+	mux.Handle("POST /api/v1/references/people/{directory}", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.saveDocumentPerson)))
+	mux.Handle("DELETE /api/v1/references/people/{directory}/{id}", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.deleteDocumentPerson)))
+	mux.Handle("PATCH /api/v1/references/people/{directory}/{id}", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.saveDocumentPerson)))
 	mux.Handle("GET /api/v1/references/resolution-executors", api.requireSession(http.HandlerFunc(api.listResolutionExecutors)))
 	mux.Handle("PATCH /api/v1/references/resolution-executors/{id}", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.updateResolutionExecutor)))
 	mux.Handle("DELETE /api/v1/references/resolution-executors/{id}", api.requirePermission(models.SystemPermissionReferences, http.HandlerFunc(api.deleteResolutionExecutor)))

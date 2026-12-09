@@ -118,3 +118,28 @@ func referenceItemPath(prefix, id, message string) (string, error) {
 	}
 	return prefix + url.PathEscape(id), nil
 }
+
+func (c *Client) ListDocumentPeople(ctx context.Context, directory, organization string) ([]dto.DocumentPerson, error) {
+	var result []dto.DocumentPerson
+	path := "/api/v1/references/people/" + url.PathEscape(directory) + "?organization=" + url.QueryEscape(organization)
+	err := c.doUserRequest(ctx, http.MethodGet, path, nil, http.StatusOK, &result)
+	return result, err
+}
+
+func (c *Client) SaveDocumentPerson(ctx context.Context, directory, id, name string) error {
+	path := "/api/v1/references/people/" + url.PathEscape(directory)
+	method := http.MethodPost
+	if id != "" {
+		method = http.MethodPatch
+		path += "/" + url.PathEscape(id)
+	}
+	return c.doUserRequest(ctx, method, path, referenceNameRequest{Name: name}, http.StatusNoContent, nil)
+}
+
+func (c *Client) DeleteDocumentPerson(ctx context.Context, directory, id string) error {
+	path, err := referenceItemPath("/api/v1/references/people/"+url.PathEscape(directory)+"/", id, "неверный ID записи справочника")
+	if err != nil {
+		return err
+	}
+	return c.doUserRequest(ctx, http.MethodDelete, path, nil, http.StatusNoContent, nil)
+}

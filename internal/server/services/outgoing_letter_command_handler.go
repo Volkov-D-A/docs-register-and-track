@@ -172,10 +172,8 @@ func (h *OutgoingLetterCommandHandler) CreateAdminDraft(req dto.AdminDraftCreate
 		Content:              adminDraftPlaceholder,
 		PagesCount:           1,
 		AttachmentPagesCount: 0,
-		SenderSignatory:      adminDraftPlaceholder,
-		SenderExecutor:       adminDraftPlaceholder,
-		Addressee:            adminDraftPlaceholder,
-		CommandHash:          commandHash,
+
+		CommandHash: commandHash,
 	}
 	var res *models.OutgoingDocument
 	store, ok := h.repo.(ports.OutgoingDocumentJournalStore)

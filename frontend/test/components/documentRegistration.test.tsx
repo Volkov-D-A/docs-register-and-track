@@ -169,6 +169,7 @@ describe('document registration frontend flow', () => {
   });
 
   test('outgoing form enforces required fields and manual numbering', async () => {
+    installWailsMock({ DocumentPeopleService: { List: vi.fn().mockResolvedValue([]) } });
     const onFinish = vi.fn();
     const Harness = () => {
       const [form] = Form.useForm();
@@ -194,4 +195,41 @@ describe('document registration frontend flow', () => {
     expect(await screen.findByText('Выберите дело')).toBeInTheDocument();
     expect(onFinish).not.toHaveBeenCalled();
   });
+});
+
+test('incoming letter offers contacts only for the selected correspondent organization', async () => {
+    const { default: IncomingLetterDocumentForm } = await import('../../src/components/documentForms/IncomingLetterDocumentForm');
+    const list = vi.fn().mockResolvedValue([]);
+    installWailsMock({ DocumentPeopleService: { List: list } });
+    const Harness = () => {
+        const [form] = Form.useForm();
+        return <>
+            <IncomingLetterDocumentForm form={form} isEdit onFinish={vi.fn()} nomenclatures={[]} docTypes={[]}
+                executorOptions={[]} orgOptionsSender={[]} onSenderOrgSearch={vi.fn()} onExecutorSearch={vi.fn()} />
+            <Button onClick={() => form.setFieldsValue({ correspondents: [{ correspondentName: 'Первая' }] })}>Одна организация</Button>
+            <Button onClick={() => form.setFieldsValue({ correspondents: [{ correspondentName: 'Первая' }, { correspondentName: 'Вторая' }] })}>Две организации</Button>
+        </>;
+    };
+    const user = userEvent.setup();
+    renderWithApp(<Harness />);
+    await user.click(screen.getByText('Одна организация'));
+    await waitFor(() => expect(list).toHaveBeenCalledWith('contacts', 'Первая'));
+    await user.click(screen.getByText('Две организации'));
+    expect(screen.getByLabelText('Подписант')).toBeDisabled();
+    await user.click(screen.getByLabelText('Организация подписанта'));
+    await user.click(await screen.findByText('Вторая', { selector: '.ant-select-item-option-content' }));
+    await waitFor(() => expect(list).toHaveBeenCalledWith('contacts', 'Вторая'));
+    expect(screen.getByLabelText('Подписант')).toBeEnabled();
+});
+
+test('a case without an index shows its complete name and permits wrapping in the dropdown', async () => {
+    const { NomenclatureField } = await import('../../src/components/documentForms/formBlocks');
+    const name = 'Обращения граждан по вопросам предоставления мер социальной поддержки';
+    renderWithApp(<Form><NomenclatureField items={[{ id: 'case-1', index: '', name }]} /></Form>);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'Дело' }));
+    const optionText = await screen.findByText(name);
+    expect(optionText).toHaveStyle({ whiteSpace: 'normal', overflowWrap: 'anywhere' });
+    await user.click(optionText);
+    expect(screen.getByRole('combobox', { name: 'Дело' }).closest('[title]')).toHaveAttribute('title', name);
 });

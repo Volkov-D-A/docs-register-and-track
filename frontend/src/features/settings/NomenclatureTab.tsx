@@ -25,6 +25,8 @@ const NomenclatureTab: React.FC = () => {
   const adminCreateSubmitting = useRef(false);
   const { getKey: getAdminCreateKey, reset: resetAdminCreateCommand } = useDocumentCommandKey();
   const [form] = Form.useForm();
+  const numberingMode = Form.useWatch('numberingMode', form);
+  const indexed = numberingMode === 'index_and_number';
   const [adminCreateForm] = Form.useForm();
   const organizationDay = useOrganizationDay();
   const currentYear = Number(organizationDay.slice(0, 4));
@@ -57,11 +59,11 @@ const NomenclatureTab: React.FC = () => {
     try {
       if (editItem) {
         const { Update } = await import('../../../wailsjs/go/services/NomenclatureService');
-        await Update(editItem.id, values.name, values.index, values.year, values.kindCode, values.separator, values.numberingMode, values.isActive);
+        await Update(editItem.id, values.name, values.index || '', values.year, values.kindCode, indexed ? values.separator : '', values.numberingMode, values.isActive);
       } else {
         const { Create } = await import('../../../wailsjs/go/services/NomenclatureService');
         const startNumber = typeof values.nextNumber === 'number' ? values.nextNumber : 1;
-        await Create(values.name, values.index, values.year, values.kindCode, values.separator, values.numberingMode, startNumber);
+        await Create(values.name, values.index || '', values.year, values.kindCode, indexed ? values.separator : '', values.numberingMode, startNumber);
       }
       message.success(editItem ? 'Правило нумерации обновлено' : 'Правило нумерации создано');
       setModalOpen(false);
@@ -160,7 +162,7 @@ const NomenclatureTab: React.FC = () => {
         </Tag>
       ),
     },
-    { title: 'След. номер', dataIndex: 'nextNumber', key: 'nextNumber', width: 100 },
+    { title: 'След. номер', dataIndex: 'nextNumber', key: 'nextNumber', width: 100, render: (value: number, item: { numberingMode: string }) => item.numberingMode === 'manual_only' ? '—' : value },
     {
       title: 'Активно', dataIndex: 'isActive', key: 'isActive', width: 80,
       render: (value: boolean) => value ? <Tag color="green">Да</Tag> : <Tag color="red">Нет</Tag>,
@@ -226,7 +228,14 @@ const NomenclatureTab: React.FC = () => {
         confirmLoading={loading}
       >
         <Form form={form} layout="vertical" onFinish={onSave}>
-          <Form.Item name="index" label="Индекс" rules={[{ required: true }]}>
+          <Form.Item name="numberingMode" label="Режим нумерации" rules={[{ required: true }]}>
+            <Select>
+              <Select.Option value="index_and_number">Индекс + номер</Select.Option>
+              <Select.Option value="number_only">Только номер</Select.Option>
+              <Select.Option value="manual_only">Номер вводится вручную</Select.Option>
+            </Select>
+          </Form.Item>
+          <Form.Item name="index" label="Индекс" rules={[{ required: indexed, whitespace: true }]}>
             <Input placeholder="01-01" />
           </Form.Item>
           <Form.Item name="name" label="Наименование" rules={[{ required: true }]}>
@@ -242,17 +251,11 @@ const NomenclatureTab: React.FC = () => {
               ))}
             </Select>
           </Form.Item>
-          <Form.Item name="separator" label="Разделитель" rules={[{ required: true }]}>
+          <Form.Item hidden={!indexed} name="separator" label="Разделитель" rules={[{ required: indexed, whitespace: true }]}>
             <Input maxLength={10} placeholder="/" />
           </Form.Item>
-          <Form.Item name="numberingMode" label="Режим нумерации" rules={[{ required: true }]}>
-            <Select>
-              <Select.Option value="index_and_number">Индекс + номер</Select.Option>
-              <Select.Option value="number_only">Только номер</Select.Option>
-              <Select.Option value="manual_only">Номер вводится вручную</Select.Option>
-            </Select>
-          </Form.Item>
-          {!editItem && (
+
+          {!editItem && numberingMode !== 'manual_only' && (
             <Form.Item name="nextNumber" label="Начать нумерацию с номера" rules={[{ required: true }]}>
               <InputNumber min={1} precision={0} style={{ width: '100%' }} />
             </Form.Item>
@@ -266,7 +269,7 @@ const NomenclatureTab: React.FC = () => {
       </Modal>
 
       <Modal
-        title={adminCreateItem ? `Создать документ: ${adminCreateItem.index}` : 'Создать документ'}
+        title={adminCreateItem ? `Создать документ: ${adminCreateItem.index || adminCreateItem.name}` : 'Создать документ'}
         open={adminCreateModalOpen}
         onCancel={() => {
           if (adminCreateSubmitting.current) return;

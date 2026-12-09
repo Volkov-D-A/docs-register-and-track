@@ -92,7 +92,7 @@ const UsersTab: React.FC = () => {
     setEditItem(record);
     setDocumentAccessCollapseKeys([]);
     form.resetFields();
-    form.setFieldsValue({ login: record.login, lastName: record.lastName, firstName: record.firstName, patronymic: record.patronymic, noPatronymic: record.noPatronymic, isActive: record.isActive, departmentId: record.department?.id, documentAccess: buildEmptyDocumentAccess(), systemPermissions: [], isDocumentParticipant: record.isDocumentParticipant });
+    form.setFieldsValue({ login: record.login, position: record.position, lastName: record.lastName, firstName: record.firstName, patronymic: record.patronymic, noPatronymic: record.noPatronymic, isActive: record.isActive, departmentId: record.department?.id, documentAccess: buildEmptyDocumentAccess(), systemPermissions: [], isDocumentParticipant: record.isDocumentParticipant });
     setModalOpen(true);
 
     try {
@@ -140,6 +140,7 @@ const UsersTab: React.FC = () => {
         await UpdateUser({
           id: editItem.id,
           login: values.login,
+          position: values.position || '',
           lastName: values.lastName,
           firstName: values.firstName,
           patronymic: values.noPatronymic ? '' : (values.patronymic || ''),
@@ -153,6 +154,7 @@ const UsersTab: React.FC = () => {
         const { CreateUser } = await import('../../../wailsjs/go/services/UserService');
         const createdUser = await CreateUser({
           login: values.login,
+          position: values.position || '',
           password: values.password || '',
           lastName: values.lastName,
           firstName: values.firstName,

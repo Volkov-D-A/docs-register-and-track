@@ -35,12 +35,12 @@ func TestGraphCardReadersLoadOnlyUsedAssociationsIntegration(t *testing.T) {
 	outgoingID := ids[models.DocumentKindOutgoingLetter]
 	appealID := ids[models.DocumentKindCitizenAppeal]
 	orderID := ids[models.DocumentKindAdministrativeOrder]
-	execSQL(t, sqlDB, `INSERT INTO incoming_document_details (document_id, sender_signatory) VALUES ($1, 'Signer')`, incomingID)
+	execSQL(t, sqlDB, `INSERT INTO incoming_document_details (document_id, sender_signatory) VALUES ($1, NULL)`, incomingID)
 	execSQL(t, sqlDB, `INSERT INTO citizen_appeal_details (document_id, appeal_date, applicant_full_name, registration_address, appeal_type, applicant_category) VALUES ($1, '2026-09-01', 'Applicant', 'Address', 'заявление', 'person')`, appealID)
 	execSQL(t, sqlDB, `INSERT INTO administrative_order_details (document_id, title, execution_controller) VALUES ($1, 'Order title', 'Controller')`, orderID)
 	orgID := uuid.New()
 	execSQL(t, sqlDB, `INSERT INTO organizations (id, name) VALUES ($1, 'First correspondent')`, orgID)
-	execSQL(t, sqlDB, `INSERT INTO outgoing_document_details (document_id, recipient_org_id, sender_signatory, sender_executor, addressee) VALUES ($1, $2, 'Signer', 'Executor', 'Addressee')`, outgoingID, orgID)
+	execSQL(t, sqlDB, `INSERT INTO outgoing_document_details (document_id, recipient_org_id, sender_signatory, sender_executor, addressee) VALUES ($1, $2, NULL, NULL, NULL)`, outgoingID, orgID)
 	for _, docID := range []uuid.UUID{incomingID, appealID} {
 		execSQL(t, sqlDB, `INSERT INTO document_correspondent_registrations (document_id, registration_number, registration_date, correspondent_org_id) VALUES ($1, 'CORR/1', '2026-09-01', $2)`, docID, orgID)
 		execSQL(t, sqlDB, `INSERT INTO document_resolutions (document_id, resolution) VALUES ($1, 'Unused resolution')`, docID)
@@ -56,7 +56,7 @@ func TestGraphCardReadersLoadOnlyUsedAssociationsIntegration(t *testing.T) {
 		number := []string{"GI/2", "GI/3"}[i]
 		execSQL(t, sqlDB, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by)
 			SELECT $1, kind, nomenclature_id, $2, registration_date, document_type, content, created_by FROM documents WHERE id = $3`, id, number, incomingID)
-		execSQL(t, sqlDB, `INSERT INTO incoming_document_details (document_id, sender_signatory) VALUES ($1, 'Signer')`, id)
+		execSQL(t, sqlDB, `INSERT INTO incoming_document_details (document_id, sender_signatory) VALUES ($1, NULL)`, id)
 		execSQL(t, sqlDB, `INSERT INTO document_correspondent_registrations (document_id, registration_number, registration_date, correspondent_org_id)
 			VALUES ($1, $2, '2026-09-01', $3)`, id, number, secondOrgID)
 	}

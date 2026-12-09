@@ -39,7 +39,8 @@ vi.mock('../../src/hooks/useDocumentListPage', () => ({
   }),
 }));
 vi.mock('../../src/hooks/useNomenclaturesForKind', () => ({ useNomenclaturesForKind: () => [] }));
-vi.mock('../../src/hooks/useReferenceSearch', () => ({ useOrganizationSearch: () => ({ options: [], search: vi.fn() }) }));
+vi.mock('../../wailsjs/go/services/DocumentPeopleService', () => ({ List: vi.fn().mockResolvedValue([]) }));
+vi.mock('../../src/hooks/useReferenceSearch', () => ({ useResolutionExecutorSearch: () => ({ options: [], search: vi.fn() }), useOrganizationSearch: () => ({ options: [], search: vi.fn() }) }));
 vi.mock('../../src/hooks/useDocumentRegistrationActions', () => ({
   useDocumentRegistrationActions: () => ({ registerSubmitting: false, editSubmitting: false, registerDocument: vi.fn(), updateDocument: vi.fn(), resetUpdateCommand: vi.fn() }),
 }));
@@ -52,7 +53,7 @@ test('OutgoingPage confirms before discarding a touched registration form', asyn
   renderWithApp(<OutgoingPage />);
 
   await user.click(screen.getByRole('button', { name: 'open registration' }));
-  await user.type(screen.getByLabelText('Адресат (ФИО)'), 'Получатель');
+  await user.type(screen.getByLabelText('Содержание'), 'Письмо получателю');
   await user.click(screen.getByRole('button', { name: 'close registration' }));
 
     expect((await screen.findAllByText('Закрыть без сохранения?')).length).toBeGreaterThan(0);

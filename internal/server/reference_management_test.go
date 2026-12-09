@@ -14,6 +14,7 @@ import (
 )
 
 type fakeReferenceManagementStore struct {
+	referenceManagementStore
 	organizations []models.Organization
 	executors     []models.ResolutionExecutor
 	method        string
@@ -145,4 +146,48 @@ func TestReferenceMutationAPIRejectsMissingPermission(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, response.Code)
 	assert.Empty(t, store.method)
+}
+
+func (s *fakeReferenceManagementStore) SaveDocumentPerson(directory string, id uuid.UUID, name string, effects []models.OutboxEvent) error {
+	s.method = "save-" + directory
+	return nil
+}
+
+func (s *fakeReferenceManagementStore) DeleteDocumentPerson(directory string, id uuid.UUID, effects []models.OutboxEvent) error {
+	s.method = "delete-" + directory
+	return nil
+}
+
+func TestDocumentPeopleMutationPermissions(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		permissions []string
+		status      int
+	}{
+		{"without permission", nil, http.StatusForbidden},
+		{"reference manager", []string{models.SystemPermissionReferences}, http.StatusNoContent},
+		{"administrator without reference permission", []string{models.SystemPermissionAdmin}, http.StatusForbidden},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			api, _, token := authenticatedUserAPI(t, test.permissions)
+			store := &fakeReferenceManagementStore{}
+			api.references = store
+			for _, directory := range []string{"authors", "contacts"} {
+				for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodDelete} {
+					if directory == "contacts" && method == http.MethodPost {
+						continue
+					}
+					path := "/api/v1/references/people/" + directory
+					if method != http.MethodPost {
+						path += "/" + uuid.NewString()
+					}
+					req := httptest.NewRequest(method, path, strings.NewReader(`{"name":"Иванов"}`))
+					req.Header.Set("Authorization", "Bearer "+token)
+					response := httptest.NewRecorder()
+					api.Handler().ServeHTTP(response, req)
+					require.Equal(t, test.status, response.Code, "%s %s", method, path)
+				}
+			}
+		})
+	}
 }

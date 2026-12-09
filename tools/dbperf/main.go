@@ -233,6 +233,9 @@ func seed(db *sql.DB, count int) uuid.UUID {
 	mustExec(db, `INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('outgoing_letter','user',$1,'register')`, userID.String())
 	mustExec(db, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode) VALUES ($1, 'Performance', 'PF', 2026, 'outgoing_letter', '/', 'index_and_number')`, nomID)
 	mustExec(db, `INSERT INTO organizations (id, name) VALUES ($1, 'Performance Org')`, orgID)
+	mustExec(db, "INSERT INTO resolution_authors(name) VALUES('Signer')")
+	mustExec(db, "INSERT INTO resolution_executors(name) VALUES('Executor')")
+	mustExec(db, "INSERT INTO organization_contacts(organization_id,name) VALUES($1,'Addressee')", orgID)
 	tx, err := db.Begin()
 	if err != nil {
 		fail("begin seed transaction: %v", err)

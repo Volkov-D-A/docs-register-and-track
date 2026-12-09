@@ -46,6 +46,7 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO organizations (id, name) VALUES ($1, 'Source Organization'), ($2, 'Target Organization')`, sourceOrgID, targetOrgID)
 	require.NoError(t, err)
+	integrationdb.SeedLetterStaff(t, db, "Signer", "Executor")
 	documents := repository.NewOutgoingDocumentRepository(db)
 	documents.SetOutbox(repository.NewOutboxRepository(db))
 	documentDate := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)

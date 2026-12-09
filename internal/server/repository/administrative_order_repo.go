@@ -88,7 +88,7 @@ func (r *AdministrativeOrderRepository) GetList(filter models.DocumentFilter) (*
 
 	query := fmt.Sprintf(`
 		SELECT
-			d.id, d.nomenclature_id, n.index || ' — ' || n.name as nomenclature_name,
+			d.id, d.nomenclature_id, concat_ws(' — ', nullif(n.index,''), n.name) as nomenclature_name,
 			d.registration_number, d.registration_date, ord.title, d.pages_count,
 			ord.execution_controller, ord.execution_deadline, ord.is_active, ord.cancelled_at,
 			u.full_name as created_by_name,
@@ -158,7 +158,7 @@ func (r *AdministrativeOrderRepository) GetList(filter models.DocumentFilter) (*
 func (r *AdministrativeOrderRepository) GetByID(id uuid.UUID) (*models.AdministrativeOrderDocument, error) {
 	row := r.db.QueryRow(`
 		SELECT
-			d.id, d.nomenclature_id, n.index || ' — ' || n.name as nomenclature_name,
+			d.id, d.nomenclature_id, concat_ws(' — ', nullif(n.index,''), n.name) as nomenclature_name,
 			d.registration_number, d.registration_date, ord.title, d.pages_count,
 			ord.execution_controller, ord.execution_deadline, ord.is_active, ord.cancelled_at,
 			u.full_name as created_by_name,

@@ -95,7 +95,7 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	_, err = f.db.Exec(`INSERT INTO organizations(id,name) VALUES($1,'Linked organization')`, hiddenOrg)
 	require.NoError(t, err)
 	_, err = f.db.Exec(`INSERT INTO outgoing_document_details(document_id,sender_signatory,sender_executor,recipient_org_id,addressee)
-		VALUES($1,'Signer','Executor',$2,'Addressee')`, f.docs[3], hiddenOrg)
+		VALUES($1,NULL,NULL,$2,NULL)`, f.docs[3], hiddenOrg)
 	require.NoError(t, err)
 	filteredRequest := models.ReportRequest{
 		Template: "organizations", StartDate: "2026-09-01", EndDate: "2026-10-31",

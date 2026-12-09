@@ -94,7 +94,7 @@ const DocumentKindPage: React.FC<DocumentKindPageProps> = ({
                     value={filterNomenclatureIds}
                     onChange={(vals: string[]) => { setFilterNomenclatureIds(vals); setPage(1); }}
                     allowClear
-                    options={nomenclatures.map((n: any) => ({ value: n.id, label: `${n.index} — ${n.name}` }))}
+                    options={nomenclatures.map((n: any) => ({ value: n.id, label: n.index ? `${n.index} — ${n.name}` : n.name }))}
                 />
             ) : undefined}
             onSearch={onSearch}

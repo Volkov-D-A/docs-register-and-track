@@ -28,6 +28,7 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO user_system_permissions (user_id,permission,is_allowed) VALUES ($1,'admin',TRUE)`, userID)
 	require.NoError(t, err)
+	integrationdb.SeedLetterStaff(t, db, "Signer", "Executor")
 	api := newIntegrationManagementAPI(t, &App{db: db, cfg: &config.Config{Server: config.ServerConfig{SessionTTLHours: 12}}, metrics: observability.NewRegistry(32)})
 	token := ""
 	request := func(method, path, key string, payload any) *httptest.ResponseRecorder {

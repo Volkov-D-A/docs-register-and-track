@@ -11,6 +11,7 @@ export const buildIncomingLetterEditFormValues = (record: any) => ({
     pagesCount: record.pagesCount,
     attachmentPagesCount: record.attachmentPagesCount,
     senderSignatory: record.senderSignatory,
+    signatoryOrganization: record.signatoryOrganization,
     resolution: record.resolution || '',
     resolutionAuthor: record.resolutionAuthor || '',
     resolutionExecutors: record.resolutionExecutors ? record.resolutionExecutors.split('; ').filter((s: string) => s) : [],

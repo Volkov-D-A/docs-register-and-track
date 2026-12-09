@@ -4,12 +4,14 @@ import "time"
 
 // User описывает DTO пользователя.
 type User struct {
-	ID                    string      `json:"id"`
-	Login                 string      `json:"login"`
-	FullName              string      `json:"fullName"`
-	LastName              string      `json:"lastName"`
-	FirstName             string      `json:"firstName"`
-	Patronymic            string      `json:"patronymic"`
+	ID         string `json:"id"`
+	Login      string `json:"login"`
+	FullName   string `json:"fullName"`
+	LastName   string `json:"lastName"`
+	FirstName  string `json:"firstName"`
+	Patronymic string `json:"patronymic"`
+
+	Position              string      `json:"position"`
 	NoPatronymic          bool        `json:"noPatronymic"`
 	IsDocumentParticipant bool        `json:"isDocumentParticipant"`
 	IsActive              bool        `json:"isActive"`
@@ -97,7 +99,8 @@ type IncomingDocument struct {
 
 	Correspondents []DocumentCorrespondentRegistration `json:"correspondents,omitempty"`
 
-	SenderSignatory string `json:"senderSignatory"`
+	SenderSignatory       string `json:"senderSignatory"`
+	SignatoryOrganization string `json:"signatoryOrganization,omitempty"`
 
 	Resolution          *string   `json:"resolution,omitempty"`
 	ResolutionAuthor    *string   `json:"resolutionAuthor,omitempty"`
@@ -244,6 +247,7 @@ type DocumentListItem struct {
 	OutgoingDate                *time.Time                                `json:"outgoingDate,omitempty"`
 	Correspondents              []DocumentCorrespondentRegistration       `json:"correspondents,omitempty"`
 	SenderSignatory             string                                    `json:"senderSignatory,omitempty"`
+	SignatoryOrganization       string                                    `json:"signatoryOrganization,omitempty"`
 	Resolution                  *string                                   `json:"resolution,omitempty"`
 	ResolutionAuthor            *string                                   `json:"resolutionAuthor,omitempty"`
 	ResolutionExecutors         *string                                   `json:"resolutionExecutors,omitempty"`
@@ -353,4 +357,10 @@ type CursorResult[T any] struct {
 	PageSize   int    `json:"pageSize"`
 	NextCursor string `json:"nextCursor,omitempty"`
 	HasMore    bool   `json:"hasMore"`
+}
+
+type DocumentPerson struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Organization string `json:"organization"`
 }

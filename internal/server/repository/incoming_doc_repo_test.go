@@ -34,7 +34,7 @@ func TestIncomingDocumentRepository_GetByID(t *testing.T) {
 			"registration_number", "registration_date",
 			"document_type",
 			"content", "pages_count", "attachment_pages_count",
-			"sender_signatory",
+			"sender_signatory", "signatory_organization",
 			"created_by_name",
 			"created_at", "updated_at",
 		}).AddRow(
@@ -42,7 +42,7 @@ func TestIncomingDocumentRepository_GetByID(t *testing.T) {
 			"ВХ-123", now,
 			models.DocumentTypeLetter,
 			"Содержание документа", 5, 2,
-			"Иванов И.И.",
+			"Иванов И.И.", "Орг 1",
 			"Создатель",
 			now, now,
 		)
@@ -158,13 +158,13 @@ func TestIncomingDocumentRepository_Create(t *testing.T) {
 	mock.ExpectQuery(`INSERT INTO documents`).WithArgs(
 		models.DocumentKindIncomingLetter, req.NomenclatureID, req.IncomingNumber, req.IncomingDate, req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.CreatedBy,
 	).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(docID))
-	mock.ExpectExec(`INSERT INTO incoming_document_details`).WithArgs(
-		docID,
-		req.SenderSignatory,
-	).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`DELETE FROM document_correspondent_registrations`).WithArgs(docID).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO document_correspondent_registrations`).WithArgs(
 		docID, req.Correspondents[0].RegistrationNumber, req.Correspondents[0].RegistrationDate, req.Correspondents[0].CorrespondentOrgID, req.Correspondents[0].Position,
+	).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`INSERT INTO incoming_document_details`).WithArgs(
+		docID,
+		req.SenderSignatory, nil,
 	).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`DELETE FROM document_resolutions`).WithArgs(docID).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(models.OutboxEventJournal, "incoming:"+docID.String()+":create:journal", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -178,13 +178,13 @@ func TestIncomingDocumentRepository_Create(t *testing.T) {
 		"registration_number", "registration_date",
 		"document_type",
 		"content", "pages_count", "attachment_pages_count",
-		"sender_signatory",
+		"sender_signatory", "signatory_organization",
 		"created_by_name",
 		"created_at", "updated_at",
 	}).AddRow(
 		docID, uuid.New(), "01-01", "ВХ-001", now,
 		models.DocumentTypeLetter, "Текст", 0, 0, "",
-		"", now, now,
+		"", "", now, now,
 	)
 
 	mock.ExpectQuery(regexp.QuoteMeta(expectedQuery)).WithArgs(docID).WillReturnRows(rows)
@@ -344,10 +344,11 @@ func TestIncomingDocumentRepository_CreateDetailsInsertError(t *testing.T) {
 		req.AttachmentPagesCount,
 		req.CreatedBy,
 	).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(docID))
+	mock.ExpectExec(`DELETE FROM document_correspondent_registrations`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`INSERT INTO incoming_document_details`).WithArgs(
 		docID,
 
-		req.SenderSignatory,
+		req.SenderSignatory, nil,
 	).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
 
@@ -383,17 +384,17 @@ func TestIncomingDocumentRepository_GetList(t *testing.T) {
 			"registration_number", "registration_date",
 			"document_type",
 			"content", "pages_count", "attachment_pages_count",
-			"sender_signatory",
+			"sender_signatory", "signatory_organization",
 			"created_by_name",
 			"created_at", "updated_at",
 		}).AddRow(
 			docID, uuid.New(), "01-01", "ВХ-001", now,
 			models.DocumentTypeLetter, "Текст", 0, 0, "",
-			"", now, now,
+			"", "", now, now,
 		).AddRow(
 			docID2, uuid.New(), "01-02", "ВХ-002", now,
 			models.DocumentTypeLetter, "Текст 2", 1, 0, "",
-			"", now, now,
+			"", "", now, now,
 		)
 		mock.ExpectQuery(regexp.QuoteMeta(incomingDocSelectBase)).WillReturnRows(rows)
 		mock.ExpectQuery(`SELECT cr\.id, cr\.document_id, cr\.registration_number, cr\.registration_date`).WithArgs(sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{
@@ -450,7 +451,7 @@ func TestIncomingDocumentRepository_GetList(t *testing.T) {
 				"registration_number", "registration_date",
 				"document_type",
 				"content", "pages_count", "attachment_pages_count",
-				"sender_signatory",
+				"sender_signatory", "signatory_organization",
 				"created_by_name",
 				"created_at", "updated_at",
 			}))
@@ -476,7 +477,7 @@ func TestIncomingDocumentRepository_GetList(t *testing.T) {
 				"registration_number", "registration_date",
 				"document_type",
 				"content", "pages_count", "attachment_pages_count",
-				"sender_signatory",
+				"sender_signatory", "signatory_organization",
 				"created_by_name",
 				"created_at", "updated_at",
 			}))
@@ -517,13 +518,13 @@ func TestIncomingDocumentRepository_Update(t *testing.T) {
 	mock.ExpectExec(`UPDATE documents SET`).WithArgs(
 		req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.ID, models.DocumentKindIncomingLetter,
 	).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(`UPDATE incoming_document_details SET`).WithArgs(
-		req.SenderSignatory,
-		req.ID,
-	).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`DELETE FROM document_correspondent_registrations`).WithArgs(docID).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO document_correspondent_registrations`).WithArgs(
 		docID, req.Correspondents[0].RegistrationNumber, req.Correspondents[0].RegistrationDate, req.Correspondents[0].CorrespondentOrgID, req.Correspondents[0].Position,
+	).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`UPDATE incoming_document_details SET`).WithArgs(
+		req.SenderSignatory,
+		req.ID, nil,
 	).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`DELETE FROM document_resolutions`).WithArgs(docID).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectDocumentCommandCompletion(mock, req.ActorID, "documents.update:"+string(models.DocumentKindIncomingLetter), req.IdempotencyKey, req.CommandHash, docID)
@@ -536,13 +537,13 @@ func TestIncomingDocumentRepository_Update(t *testing.T) {
 		"registration_number", "registration_date",
 		"document_type",
 		"content", "pages_count", "attachment_pages_count",
-		"sender_signatory",
+		"sender_signatory", "signatory_organization",
 		"created_by_name",
 		"created_at", "updated_at",
 	}).AddRow(
 		docID, uuid.New(), "01-01", "ВХ-001", now,
 		models.DocumentTypeLetter, "Обновленное содержание", 0, 0, "",
-		"", now, now,
+		"", "", now, now,
 	)
 
 	mock.ExpectQuery(regexp.QuoteMeta(expectedQuery)).WithArgs(docID).WillReturnRows(rows)
@@ -631,8 +632,9 @@ func TestIncomingDocumentRepository_UpdateErrors(t *testing.T) {
 		mock.ExpectExec(`UPDATE documents SET`).
 			WithArgs(req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.ID, models.DocumentKindIncomingLetter).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`DELETE FROM document_correspondent_registrations`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE incoming_document_details SET`).
-			WithArgs(req.SenderSignatory, req.ID).
+			WithArgs(req.SenderSignatory, req.ID, nil).
 			WillReturnError(sql.ErrConnDone)
 		mock.ExpectRollback()
 

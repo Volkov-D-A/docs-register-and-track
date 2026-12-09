@@ -14,6 +14,7 @@ CREATE TABLE users (
     last_name VARCHAR(100) NOT NULL CHECK (length(btrim(last_name)) > 0),
     first_name VARCHAR(100) NOT NULL CHECK (length(btrim(first_name)) > 0),
     patronymic VARCHAR(100) NOT NULL DEFAULT '',
+    position VARCHAR(500) NOT NULL DEFAULT '',
     no_patronymic BOOLEAN NOT NULL DEFAULT false,
     full_name TEXT GENERATED ALWAYS AS (
         last_name || ' ' || first_name || CASE WHEN no_patronymic THEN '' ELSE ' ' || patronymic END
@@ -97,8 +98,11 @@ CREATE TABLE nomenclature (
     ),
     next_number INT NOT NULL DEFAULT 1,
     is_active BOOLEAN NOT NULL DEFAULT true,
-    UNIQUE (index, year, kind_code)
+    CHECK (next_number >= 1),
+    CHECK (numbering_mode <> 'index_and_number' OR (btrim(index) <> '' AND btrim(separator) <> ''))
 );
+
+CREATE UNIQUE INDEX nomenclature_index_year_kind ON nomenclature (index, year, kind_code) WHERE index <> '';
 
 CREATE INDEX idx_nomenclature_year ON nomenclature (year);
 
@@ -134,6 +138,17 @@ CREATE TABLE IF NOT EXISTS department_nomenclature (
 CREATE TABLE organizations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid (),
     name VARCHAR(500) NOT NULL UNIQUE
+);
+
+CREATE TABLE resolution_authors (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(255) NOT NULL UNIQUE CHECK (btrim(name) <> '')
+);
+CREATE TABLE organization_contacts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id UUID NOT NULL REFERENCES organizations(id),
+    name VARCHAR(255) NOT NULL CHECK (btrim(name) <> ''),
+    UNIQUE (organization_id, name)
 );
 
 -- 8. Resolution Executors (справочник исполнителей резолюции)
@@ -233,7 +248,7 @@ CREATE TABLE document_resolutions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     resolution TEXT,
-    resolution_author VARCHAR(255),
+    resolution_author VARCHAR(255) REFERENCES resolution_authors(name) ON UPDATE CASCADE,
     resolution_executors TEXT,
     position INT NOT NULL DEFAULT 1,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -244,16 +259,19 @@ CREATE INDEX idx_document_resolutions_document_position ON document_resolutions 
 -- 11. Incoming Document Details
 CREATE TABLE incoming_document_details (
     document_id UUID PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
-    sender_signatory VARCHAR(255) NOT NULL
+    sender_signatory VARCHAR(255),
+    signatory_org_id UUID,
+    FOREIGN KEY (signatory_org_id, sender_signatory) REFERENCES organization_contacts(organization_id, name) MATCH FULL ON UPDATE CASCADE
 );
 
 -- 12. Outgoing Document Details
 CREATE TABLE outgoing_document_details (
     document_id UUID PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
-    sender_signatory VARCHAR(255) NOT NULL,
-    sender_executor VARCHAR(255) NOT NULL,
+    sender_signatory VARCHAR(255) REFERENCES resolution_authors(name) ON UPDATE CASCADE,
+    sender_executor VARCHAR(500) REFERENCES resolution_executors(name) ON UPDATE CASCADE,
     recipient_org_id UUID NOT NULL REFERENCES organizations(id),
-    addressee VARCHAR(255) NOT NULL
+    addressee VARCHAR(255),
+    FOREIGN KEY (recipient_org_id, addressee) REFERENCES organization_contacts(organization_id, name) ON UPDATE CASCADE
 );
 
 CREATE INDEX idx_outgoing_doc_details_recipient ON outgoing_document_details (recipient_org_id);

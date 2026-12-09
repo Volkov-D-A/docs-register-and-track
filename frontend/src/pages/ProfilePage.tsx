@@ -1,3 +1,4 @@
+import { Read, Save } from '../../wailsjs/go/services/CredentialService';
 import { UserNameFields, type UserNameValues } from '../components/UserNameFields';
 import React, { useState, useEffect } from 'react';
 import { Card, Form, Input, Button, Typography, Space, Descriptions, Tag, Row, Col, App, Segmented } from 'antd';
@@ -26,7 +27,7 @@ const ProfilePage: React.FC = () => {
     useEffect(() => {
         if (isEditingProfile && user) {
             profileForm.setFieldsValue({
-                login: user.login,
+                login: user.login, position: user.position,
                 lastName: user.lastName, firstName: user.firstName, patronymic: user.patronymic, noPatronymic: user.noPatronymic,
             });
         }
@@ -56,6 +57,11 @@ const ProfilePage: React.FC = () => {
     const handleChangePassword = async (values: any) => {
         try {
             await changePassword(values.oldPassword, values.newPassword);
+            try {
+                if (await Read(user.login)) await Save(user.login, values.newPassword);
+            } catch {
+                message.warning('Не удалось обновить сохранённый пароль в системном хранилище');
+            }
             message.success('Пароль успешно изменён. Войдите снова');
             passwordForm.resetFields();
             setIsChangingPassword(false);
@@ -92,6 +98,7 @@ const ProfilePage: React.FC = () => {
                                 <Descriptions column={1} bordered size="small">
                                     <Descriptions.Item label="Фамилия">{user.lastName}</Descriptions.Item>
                                     <Descriptions.Item label="Имя">{user.firstName}</Descriptions.Item>
+                                    <Descriptions.Item label="Должность">{user.position || '—'}</Descriptions.Item>
                                     <Descriptions.Item label="Отчество">{user.noPatronymic ? 'Нет отчества' : user.patronymic}</Descriptions.Item>
                                     <Descriptions.Item label="Логин">{user.login}</Descriptions.Item>
                                     <Descriptions.Item label="Подразделение">

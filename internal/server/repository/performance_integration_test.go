@@ -61,6 +61,8 @@ func seedPerformanceDocuments(tb testing.TB, db *sql.DB, count int) (uuid.UUID, 
 	nomID, orgID := uuid.New(), uuid.New()
 	execSQL(tb, db, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode) VALUES ($1, 'Performance', 'PF', 2026, 'outgoing_letter', '/', 'index_and_number')`, nomID)
 	execSQL(tb, db, `INSERT INTO organizations (id, name) VALUES ($1, 'Performance Org')`, orgID)
+	integrationdb.SeedLetterStaff(tb, db, "Signer", "Executor")
+	execSQL(tb, db, "INSERT INTO organization_contacts(organization_id,name) VALUES($1,'Addressee')", orgID)
 	for i := 0; i < count; i++ {
 		id := uuid.New()
 		date := time.Date(2026, time.Month(i%12+1), 1, 0, 0, 0, 0, time.UTC)

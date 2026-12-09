@@ -26,7 +26,7 @@ func NewCitizenAppealRepository(db *database.DB) *CitizenAppealRepository {
 }
 
 const citizenAppealSelectBase = `
-	SELECT d.id, d.nomenclature_id, n.index || ' — ' || n.name,
+	SELECT d.id, d.nomenclature_id, concat_ws(' — ', nullif(n.index,''), n.name),
 		d.registration_number, d.registration_date,
 		ca.appeal_date,
 		d.document_type,

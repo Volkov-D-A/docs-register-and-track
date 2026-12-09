@@ -50,7 +50,7 @@ func TestIncomingLetterCommandHandler_CreateAdminDraft(t *testing.T) {
 			assert.Equal(t, registrationDate, req.IncomingDate)
 			assert.Equal(t, adminDraftPlaceholder, req.Content)
 			assert.Equal(t, 1, req.PagesCount)
-			assert.Equal(t, adminDraftPlaceholder, req.SenderSignatory)
+			assert.Empty(t, req.SenderSignatory)
 			require.Len(t, req.Correspondents, 1)
 			assert.Equal(t, adminDraftPlaceholder, req.Correspondents[0].RegistrationNumber)
 			assert.Equal(t, registrationDate, req.Correspondents[0].RegistrationDate)
@@ -98,9 +98,9 @@ func TestOutgoingLetterCommandHandler_CreateAdminDraft(t *testing.T) {
 		assert.Equal(t, registrationDate, req.OutgoingDate)
 		assert.Equal(t, adminDraftPlaceholder, req.Content)
 		assert.Equal(t, 1, req.PagesCount)
-		assert.Equal(t, adminDraftPlaceholder, req.SenderSignatory)
-		assert.Equal(t, adminDraftPlaceholder, req.SenderExecutor)
-		assert.Equal(t, adminDraftPlaceholder, req.Addressee)
+		assert.Empty(t, req.SenderSignatory)
+		assert.Empty(t, req.SenderExecutor)
+		assert.Empty(t, req.Addressee)
 		assertAdminDraftOverride(t, req.AdminNumberOverride)
 		return true
 	}), "ADMIN_DRAFT_CREATE", "Создан административный черновик. Рег. номер: %s").Return(&models.OutgoingDocument{

@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 export interface UserNameValues {
     lastName: string;
     firstName: string;
+    position?: string;
     patronymic: string;
     noPatronymic: boolean;
 }
@@ -18,6 +19,7 @@ export function UserNameFields({ itemStyle }: { itemStyle?: CSSProperties }) {
     const form = Form.useFormInstance();
     const noPatronymic = Form.useWatch('noPatronymic', form) ?? false;
     return <>
+        <Form.Item name="position" label="Должность" style={itemStyle}><Input maxLength={500} /></Form.Item>
         <Form.Item name="lastName" label="Фамилия" rules={nameRules('фамилию')} style={itemStyle}>
             <Input />
         </Form.Item>

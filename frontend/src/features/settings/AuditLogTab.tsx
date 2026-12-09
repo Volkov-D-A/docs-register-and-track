@@ -4,6 +4,29 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { formatAppError } from '../../utils/appError';
 
 const actionLabels: Record<string, string> = {
+  REFERENCE_PERSON_DELETE: 'Удаление записи справочника',
+  REFERENCE_PERSON_SAVE: 'Сохранение записи справочника',
+  RESEXEC_UPDATE: 'Обновление исполнителя резолюции',
+  RESEXEC_DELETE: 'Удаление исполнителя резолюции',
+  USER_ACCESS_UPDATE: 'Изменение прав пользователя',
+  USER_PROFILE_UPDATE: 'Обновление профиля',
+  USER_PASSWORD_CHANGED: 'Смена пароля',
+  USER_LOCKED: 'Блокировка пользователя',
+  USER_LOCK_PROTECTED: 'Защита учётной записи от блокировки',
+  ADMIN_DRAFT_CREATE: 'Создание черновика',
+  LINK_CREATE: 'Создание связи документов',
+  LINK_DELETE: 'Удаление связи документов',
+  DEADLINE_EXECUTOR_SAVE: 'Сохранение исполнителя контроля',
+  DEADLINE_CONTROL_CREATE: 'Постановка на контроль',
+  DEADLINE_CONTROL_UPDATE: 'Изменение контроля',
+  DEADLINE_CONTROL_COMPLETE: 'Исполнение контроля',
+  DEADLINE_CONTROL_CANCEL: 'Отмена контроля',
+  DEADLINE_SERIES_CREATE: 'Создание серии контроля',
+  DEADLINE_SERIES_UPDATE: 'Изменение серии контроля',
+  DEADLINE_SERIES_RESUME: 'Возобновление серии контроля',
+  DEADLINE_SERIES_STOP: 'Остановка серии контроля',
+  DEADLINE_SERIES_AUTO_STOP: 'Автоматическая остановка серии контроля',
+  ORDER_ACKNOWLEDGE: 'Ознакомление с приказом',
   BACKUP: 'Резервное копирование',
   SETTINGS_UPDATE: 'Изменение настроек',
   USER_CREATE: 'Создание пользователя',
@@ -74,7 +97,15 @@ const AuditLogTab: React.FC = () => {
         return <Tag color={color}>{label}</Tag>;
       },
     },
-    { title: 'Подробности', dataIndex: 'details', key: 'details' },
+    { title: 'Подробности', dataIndex: 'details', key: 'details', render: (details: string, record: { action: string }) => {
+      if (record.action !== 'DEADLINE_EXECUTOR_SAVE') return details;
+      try {
+        const { Before, After } = JSON.parse(details);
+        const description = (person: { name: string; institution: string; position: string; isActive: boolean }) =>
+          [person.name, person.institution, person.position, person.isActive ? 'действующий' : 'неактивный'].filter(Boolean).join(', ');
+        return Before ? `Было: ${description(Before)}. Стало: ${description(After)}` : `Добавлен исполнитель: ${description(After)}`;
+      } catch { return details; }
+    } },
   ];
 
   return (

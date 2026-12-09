@@ -620,6 +620,7 @@ export namespace dto {
 	    outgoingDate?: any;
 	    correspondents?: DocumentCorrespondentRegistration[];
 	    senderSignatory?: string;
+	    signatoryOrganization?: string;
 	    resolution?: string;
 	    resolutionAuthor?: string;
 	    resolutionExecutors?: string;
@@ -673,6 +674,7 @@ export namespace dto {
 	        this.outgoingDate = this.convertValues(source["outgoingDate"], null);
 	        this.correspondents = this.convertValues(source["correspondents"], DocumentCorrespondentRegistration);
 	        this.senderSignatory = source["senderSignatory"];
+	        this.signatoryOrganization = source["signatoryOrganization"];
 	        this.resolution = source["resolution"];
 	        this.resolutionAuthor = source["resolutionAuthor"];
 	        this.resolutionExecutors = source["resolutionExecutors"];
@@ -844,6 +846,7 @@ export namespace dto {
 	    attachmentPagesCount: number;
 	    correspondents?: DocumentCorrespondentRegistration[];
 	    senderSignatory: string;
+	    signatoryOrganization?: string;
 	    resolution?: string;
 	    resolutionAuthor?: string;
 	    resolutionExecutors?: string;
@@ -870,6 +873,7 @@ export namespace dto {
 	        this.attachmentPagesCount = source["attachmentPagesCount"];
 	        this.correspondents = this.convertValues(source["correspondents"], DocumentCorrespondentRegistration);
 	        this.senderSignatory = source["senderSignatory"];
+	        this.signatoryOrganization = source["signatoryOrganization"];
 	        this.resolution = source["resolution"];
 	        this.resolutionAuthor = source["resolutionAuthor"];
 	        this.resolutionExecutors = source["resolutionExecutors"];
@@ -971,6 +975,22 @@ export namespace dto {
 	    }
 	}
 	
+	export class DocumentPerson {
+	    id: string;
+	    name: string;
+	    organization: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DocumentPerson(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.organization = source["organization"];
+	    }
+	}
 	
 	export class DocumentSearchItem {
 	    id: string;
@@ -1288,6 +1308,7 @@ export namespace dto {
 	    lastName: string;
 	    firstName: string;
 	    patronymic: string;
+	    position: string;
 	    noPatronymic: boolean;
 	    isDocumentParticipant: boolean;
 	    isActive: boolean;
@@ -1308,6 +1329,7 @@ export namespace dto {
 	        this.lastName = source["lastName"];
 	        this.firstName = source["firstName"];
 	        this.patronymic = source["patronymic"];
+	        this.position = source["position"];
 	        this.noPatronymic = source["noPatronymic"];
 	        this.isDocumentParticipant = source["isDocumentParticipant"];
 	        this.isActive = source["isActive"];
@@ -1819,6 +1841,7 @@ export namespace models {
 	    lastName: string;
 	    firstName: string;
 	    patronymic: string;
+	    position: string;
 	    noPatronymic: boolean;
 	    departmentId: string;
 	    isDocumentParticipant: boolean;
@@ -1834,6 +1857,7 @@ export namespace models {
 	        this.lastName = source["lastName"];
 	        this.firstName = source["firstName"];
 	        this.patronymic = source["patronymic"];
+	        this.position = source["position"];
 	        this.noPatronymic = source["noPatronymic"];
 	        this.departmentId = source["departmentId"];
 	        this.isDocumentParticipant = source["isDocumentParticipant"];
@@ -2653,6 +2677,7 @@ export namespace models {
 	    lastName: string;
 	    firstName: string;
 	    patronymic: string;
+	    position: string;
 	    noPatronymic: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -2665,6 +2690,7 @@ export namespace models {
 	        this.lastName = source["lastName"];
 	        this.firstName = source["firstName"];
 	        this.patronymic = source["patronymic"];
+	        this.position = source["position"];
 	        this.noPatronymic = source["noPatronymic"];
 	    }
 	}
@@ -3140,6 +3166,7 @@ export namespace models {
 	    lastName: string;
 	    firstName: string;
 	    patronymic: string;
+	    position: string;
 	    noPatronymic: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -3152,6 +3179,7 @@ export namespace models {
 	        this.lastName = source["lastName"];
 	        this.firstName = source["firstName"];
 	        this.patronymic = source["patronymic"];
+	        this.position = source["position"];
 	        this.noPatronymic = source["noPatronymic"];
 	    }
 	}
@@ -3225,6 +3253,7 @@ export namespace models {
 	    lastName: string;
 	    firstName: string;
 	    patronymic: string;
+	    position: string;
 	    noPatronymic: boolean;
 	    isActive: boolean;
 	    departmentId: string;
@@ -3241,6 +3270,7 @@ export namespace models {
 	        this.lastName = source["lastName"];
 	        this.firstName = source["firstName"];
 	        this.patronymic = source["patronymic"];
+	        this.position = source["position"];
 	        this.noPatronymic = source["noPatronymic"];
 	        this.isActive = source["isActive"];
 	        this.departmentId = source["departmentId"];

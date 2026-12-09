@@ -1,3 +1,4 @@
+import { DocumentPeopleTab } from './DocumentPeopleTab';
 import DeadlineExecutorsTab from './DeadlineExecutorsTab';
 import React, { useState } from 'react';
 import { Alert, App, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Typography } from 'antd';
@@ -278,6 +279,8 @@ export const ReferenceDirectoriesTab: React.FC = () => (
       { key: 'organizations', label: 'Организации', icon: <BankOutlined />, children: <OrganizationsTab /> },
       { key: 'deadlineExecutors', label: 'Исполнители контроля', icon: <SolutionOutlined />, children: <DeadlineExecutorsTab /> },
       { key: 'resolutionExecutors', label: 'Исполнители резолюций', icon: <SolutionOutlined />, children: <ResolutionExecutorsTab /> },
+      { key: 'authors', label: 'Авторы резолюций', children: <DocumentPeopleTab directory="authors" /> },
+      { key: 'contacts', label: 'Внешние подписанты и адресаты', children: <DocumentPeopleTab directory="contacts" /> },
     ]}
   />
 );

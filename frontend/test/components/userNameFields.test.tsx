@@ -45,14 +45,15 @@ test('initial administrator form sends separate names with no editable login', a
     installWailsMock({ AuthService: { NeedsInitialSetup: vi.fn().mockResolvedValue(true), InitialSetup: setup } });
     renderWithApp(<LoginPage />);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('Фамилия'), 'Иванов');
+    await user.type(await screen.findByLabelText('Должность'), 'Директор');
+    await user.type(screen.getByLabelText('Фамилия'), 'Иванов');
     await user.type(screen.getByLabelText('Имя'), 'Иван');
     await user.click(screen.getByRole('checkbox', { name: 'Нет отчества' }));
     expect(screen.getByDisplayValue('admin')).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText('Пароль'), { target: { value: 'AdminPassw0rd!' } });
     fireEvent.change(screen.getByPlaceholderText('Подтвердите пароль'), { target: { value: 'AdminPassw0rd!' } });
     await user.click(screen.getByRole('button', { name: /Создать администратора/ }));
-    await waitFor(() => expect(setup).toHaveBeenCalledWith({ password: 'AdminPassw0rd!', lastName: 'Иванов', firstName: 'Иван', patronymic: '', noPatronymic: true }));
+    await waitFor(() => expect(setup).toHaveBeenCalledWith({ position: 'Директор', password: 'AdminPassw0rd!', lastName: 'Иванов', firstName: 'Иван', patronymic: '', noPatronymic: true }));
 });
 
 test.each([
@@ -62,6 +63,7 @@ test.each([
 ] as const)('login shows the message for %s', async (code, status, expected) => {
     const { useAuthStore } = await import('../../src/store/useAuthStore');
     const previous = useAuthStore.getState();
+    localStorage.removeItem('docflow.lastLogin');
     const requestId = '435a3c95-0024-4907-b2df-de1b5b5c31bc';
     const login = vi.fn().mockRejectedValue(JSON.stringify({ code, status, message: 'строка сервера', requestId }));
     installWailsMock({ AuthService: { NeedsInitialSetup: vi.fn().mockResolvedValue(false), Login: login } });

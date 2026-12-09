@@ -20,6 +20,7 @@ import (
 
 func TestDocumentRegistrationIdempotencyIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
+	integrationdb.SeedLetterStaff(t, sqlDB, "Signer", "Executor")
 	defer sqlDB.Close()
 
 	db := database.Wrap(sqlDB)
@@ -126,6 +127,7 @@ func TestDocumentRegistrationIdempotencyIntegration(t *testing.T) {
 
 func TestDocumentRegistrationConcurrencyIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
+	integrationdb.SeedLetterStaff(t, sqlDB, "Signer", "Executor")
 	defer sqlDB.Close()
 
 	db := database.Wrap(sqlDB)
@@ -325,7 +327,7 @@ func TestJournalRetentionFKIntegration(t *testing.T) {
 		INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ($1, 'outgoing_letter', $2, '03-03/1', DATE '2026-05-28', $3, 'retention', 1, $4)`,
 		docID, nomID, models.DocumentTypeLetter, userID)
 	execSQL(t, sqlDB, `
-		INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES ($1, 'Signer', 'Executor', $2, 'Addressee')`,
+		INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee) VALUES ($1, NULL,NULL,$2,NULL)`,
 		docID, insertOrganization(t, sqlDB, "Retention Org"))
 	execSQL(t, sqlDB, `
 		INSERT INTO document_journal (document_id, user_id, action, details)

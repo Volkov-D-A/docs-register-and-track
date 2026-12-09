@@ -32,12 +32,15 @@ func TestDocumentSearchIntegration(t *testing.T) {
 		return id
 	}
 	incoming := insert(models.DocumentKindIncomingLetter, "О ремонте дороги и ёлке")
-	execSQL(t, db, `INSERT INTO incoming_document_details (document_id, sender_signatory)
-        VALUES ($1, 'Иванов И.И.')`, incoming)
+	execSQL(t,db,`INSERT INTO organization_contacts(organization_id,name) VALUES($1,'Иванов И.И.')`,org)
+    execSQL(t, db, `INSERT INTO incoming_document_details (document_id, sender_signatory,signatory_org_id)
+        VALUES ($1, 'Иванов И.И.',$2)`, incoming,org)
 	execSQL(t, db, `INSERT INTO document_correspondent_registrations (document_id, registration_number, registration_date, correspondent_org_id, position)
         VALUES ($1, '1', CURRENT_DATE, $2, 1), ($1, '2', CURRENT_DATE, $2, 2)`, incoming, org)
 	execSQL(t, db, `INSERT INTO document_resolutions (document_id, resolution, position)
         VALUES ($1, 'Первичная резолюция', 1), ($1, 'Подготовить ответ', 2)`, incoming)
+	integrationdb.SeedLetterStaff(t, db, "Сидоров", "Неиндексируемый")
+	execSQL(t, db, "INSERT INTO organization_contacts(organization_id,name) VALUES($1,'Петров')", org)
 	outgoing := insert(models.DocumentKindOutgoingLetter, "Согласование проекта")
 	execSQL(t, db, `INSERT INTO outgoing_document_details (document_id, sender_signatory, sender_executor, recipient_org_id, addressee)
         VALUES ($1, 'Сидоров', 'Неиндексируемый', $2, 'Петров')`, outgoing, org)

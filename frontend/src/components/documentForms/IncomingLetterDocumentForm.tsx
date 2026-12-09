@@ -1,8 +1,9 @@
+import { DocumentPersonInput } from './DocumentPersonInput';
 import React from 'react';
 import { Button, Col, DatePicker, Form, Input, Row, Select, Tooltip } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import locale from 'antd/es/date-picker/locale/ru_RU';
-import { DocumentContentField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
+import { NomenclatureField, DocumentContentField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
 
 const { TextArea } = Input;
 
@@ -35,20 +36,28 @@ const IncomingLetterDocumentForm: React.FC<IncomingLetterDocumentFormProps> = ({
     executorOptions,
     onSenderOrgSearch,
     onExecutorSearch,
-}) => (
-    <Form form={form} layout="vertical" onFinish={onFinish}>
+}) => {
+    const senders = Form.useWatch('correspondents', form) || [];
+    const organizations = [...new Set<string>(senders.map((s: { correspondentName?: string }) => s?.correspondentName).filter(Boolean))];
+    const selectedOrganization = Form.useWatch('signatoryOrganization', form);
+    const organization = organizations.length === 1 ? organizations[0] : selectedOrganization;
+    return (
+    <Form form={form} layout="vertical" onFinish={onFinish}
+        onValuesChange={(changed, values) => {
+            if ('signatoryOrganization' in changed) form.setFieldValue('senderSignatory', undefined);
+            if ('correspondents' in changed) {
+                const remaining = [...new Set<string>((values.correspondents || []).map((s: { correspondentName?: string }) => s?.correspondentName).filter(Boolean))];
+                const next = remaining.length === 1 ? remaining[0] : organizations.length > 1 && remaining.includes(organization) ? organization : undefined;
+                if (next !== organization) form.setFieldValue('senderSignatory', undefined);
+                form.setFieldValue('signatoryOrganization', next);
+            }
+        }}>
         {!isEdit && (
             <Row gutter={16}>
-                <Col span={8}>
-                    <Form.Item name="nomenclatureId" label="Дело" rules={[{ required: true }]}>
-                        <Select placeholder="Выберите дело">
-                            {nomenclatures.map((n: any) => (
-                                <Select.Option key={n.id} value={n.id}>{n.index} — {n.name}</Select.Option>
-                            ))}
-                        </Select>
-                    </Form.Item>
+                <Col span={12}>
+                    <NomenclatureField items={nomenclatures} />
                 </Col>
-                <Col span={8}>
+                <Col span={6}>
                     <Form.Item name="documentTypeId" label="Тип документа" rules={[{ required: true }]}>
                         <Select placeholder="Выберите тип">
                             {docTypes.map((t: any) => (
@@ -57,7 +66,7 @@ const IncomingLetterDocumentForm: React.FC<IncomingLetterDocumentFormProps> = ({
                         </Select>
                     </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col span={6}>
                     <Form.Item name="incomingDate" label="Дата регистрации" rules={[{ required: true }]}>
                         <DatePicker style={{ width: '100%' }} format="DD.MM.YYYY" locale={locale} />
                     </Form.Item>
@@ -148,17 +157,21 @@ const IncomingLetterDocumentForm: React.FC<IncomingLetterDocumentFormProps> = ({
                 </div>
             )}
         </Form.List>
+        <Form.Item name="signatoryOrganization" label="Организация подписанта" hidden={organizations.length < 2}
+            rules={[{ required: organizations.length > 1, message: 'Выберите организацию подписанта' }]}>
+            <Select options={organizations.map(name => ({ value: name, label: name }))} />
+        </Form.Item>
         <Row gutter={16}>
             <Col span={8}>
                 <Form.Item name="senderSignatory" label="Подписант" rules={[{ required: true, message: 'Укажите подписанта' }]}>
-                    <Input />
+                    <DocumentPersonInput directory="contacts" organization={organization} />
                 </Form.Item>
             </Col>
             <Col span={8}>
                 <PagesCountField label="Количество листов" required />
             </Col>
             <Col span={8}>
-                <PagesCountField name="attachmentPagesCount" label="Количество листов приложения" required min={0} />
+                <PagesCountField name="attachmentPagesCount" label="Листов приложения" required min={0} />
             </Col>
         </Row>
         <DocumentContentField />
@@ -168,7 +181,7 @@ const IncomingLetterDocumentForm: React.FC<IncomingLetterDocumentFormProps> = ({
         <Row gutter={16}>
             <Col span={12}>
                 <Form.Item name="resolutionAuthor" label="Автор резолюции">
-                    <Input placeholder="Необязательно" />
+                    <DocumentPersonInput directory="authors" />
                 </Form.Item>
             </Col>
             <Col span={12}>
@@ -186,6 +199,7 @@ const IncomingLetterDocumentForm: React.FC<IncomingLetterDocumentFormProps> = ({
             </Col>
         </Row>
     </Form>
-);
+    );
+};
 
 export default IncomingLetterDocumentForm;

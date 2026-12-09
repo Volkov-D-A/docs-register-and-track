@@ -87,11 +87,12 @@ func TestNomenclatureMutationAPIRequiresAdminAndPersistsAudit(t *testing.T) {
 	store := &fakeNomenclatureManagementStore{}
 	api.nomenclature = store
 
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(`{"name":"Incoming","index":"01-01","year":2026,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number","startNumber":0}`))
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(`{"name":"Incoming","index":"01-01","year":2026,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number","startNumber":1}`))
 	create.Header.Set("Authorization", "Bearer "+token)
 	createResponse := httptest.NewRecorder()
 	api.Handler().ServeHTTP(createResponse, create)
 	require.Equal(t, http.StatusCreated, createResponse.Code, createResponse.Body.String())
+	assert.Contains(t, store.effects[0].Payload, "Входящее письмо")
 	assert.Equal(t, "create", store.method)
 	assert.Equal(t, 1, store.startNumber)
 	require.Len(t, store.effects, 1)
@@ -159,4 +160,16 @@ func TestActiveNomenclatureUsesOrganizationNewYear(t *testing.T) {
 			time.Sleep(time.Second)
 		}
 	})
+}
+
+func TestNomenclatureFieldsByMode(t *testing.T) {
+	for _, mode := range []string{"number_only", "manual_only"} {
+		index, separator := " ", "/"
+		require.NoError(t, normalizeNomenclatureFields(mode, &index, &separator))
+		assert.Empty(t, index)
+		assert.Empty(t, separator)
+	}
+	for _, fields := range [][2]string{{"", "/"}, {"01", " "}} {
+		require.Error(t, normalizeNomenclatureFields("index_and_number", &fields[0], &fields[1]))
+	}
 }

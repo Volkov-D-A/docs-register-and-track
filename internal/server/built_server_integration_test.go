@@ -78,6 +78,7 @@ func TestBuiltServerControlsIntegration(t *testing.T) {
 		require.NoError(t, err)
 		_, err = db.Exec(`INSERT INTO organizations(id,name) VALUES($1,'Control Organization')`, org)
 		require.NoError(t, err)
+		integrationdb.SeedLetterStaff(t, db, "Signer", "Executor")
 		documents := repository.NewOutgoingDocumentRepository(db)
 		documents.SetOutbox(repository.NewOutboxRepository(db))
 		doc, err := documents.CreateWithJournal(models.CreateOutgoingDocRequest{CommandHash: "repository-fixture-hash", NomenclatureID: nom, IdempotencyKey: uuid.New(), DocumentTypeID: models.DocumentTypeLetter, RecipientOrgID: org, CreatedBy: user, OutgoingDate: time.Now().UTC(), Content: "Control persistence", PagesCount: 1, SenderSignatory: "Signer", SenderExecutor: "Executor", Addressee: "Addressee"}, "CREATE", "Created %s")
