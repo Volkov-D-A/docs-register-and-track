@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { App, Button, Form, Input, Modal, Popconfirm, Space, Table } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined } from '@ant-design/icons';
 import { Delete, List, Save } from '../../../wailsjs/go/services/DocumentPeopleService';
 import { useDirectoryCrud } from '../../hooks/useDirectoryCrud';
 import { formatAppError } from '../../utils/appError';
@@ -19,7 +19,11 @@ export function DocumentPeopleTab({ directory }: { directory: 'authors' | 'conta
         form.setFieldsValue({ name: person?.name || '' });
     }
     return <>
-        {directory === 'authors' && <Button icon={<PlusOutlined />} onClick={() => open()}>Добавить автора</Button>}
+        {directory === 'authors' && (
+            <Space style={{ marginBottom: 16 }}>
+                <Button type="primary" onClick={() => open()}>Добавить автора</Button>
+            </Space>
+        )}
         <Table rowKey="id" dataSource={data} loading={loading} columns={[
             ...(directory === 'contacts' ? [{ title: 'Организация', dataIndex: 'organization' }] : []),
             { title: 'ФИО', dataIndex: 'name' },

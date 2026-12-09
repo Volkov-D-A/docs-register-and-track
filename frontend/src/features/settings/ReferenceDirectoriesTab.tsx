@@ -2,7 +2,7 @@ import { DocumentPeopleTab } from './DocumentPeopleTab';
 import DeadlineExecutorsTab from './DeadlineExecutorsTab';
 import React, { useState } from 'react';
 import { Alert, App, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Typography } from 'antd';
-import { BankOutlined, DeleteOutlined, EditOutlined, SolutionOutlined, SwapOutlined } from '@ant-design/icons';
+import { BankOutlined, ContactsOutlined, FormOutlined, DeleteOutlined, EditOutlined, SolutionOutlined, SwapOutlined } from '@ant-design/icons';
 
 import { formatAppError } from '../../utils/appError';
 import { confirmDiscardFormChanges } from '../../utils/dirtyForm';
@@ -279,8 +279,8 @@ export const ReferenceDirectoriesTab: React.FC = () => (
       { key: 'organizations', label: 'Организации', icon: <BankOutlined />, children: <OrganizationsTab /> },
       { key: 'deadlineExecutors', label: 'Исполнители контроля', icon: <SolutionOutlined />, children: <DeadlineExecutorsTab /> },
       { key: 'resolutionExecutors', label: 'Исполнители резолюций', icon: <SolutionOutlined />, children: <ResolutionExecutorsTab /> },
-      { key: 'authors', label: 'Авторы резолюций', children: <DocumentPeopleTab directory="authors" /> },
-      { key: 'contacts', label: 'Внешние подписанты и адресаты', children: <DocumentPeopleTab directory="contacts" /> },
+      { key: 'authors', label: 'Авторы резолюций', icon: <FormOutlined aria-hidden="true" />, children: <DocumentPeopleTab directory="authors" /> },
+      { key: 'contacts', label: 'Внешние подписанты и адресаты', icon: <ContactsOutlined aria-hidden="true" />, children: <DocumentPeopleTab directory="contacts" /> },
     ]}
   />
 );

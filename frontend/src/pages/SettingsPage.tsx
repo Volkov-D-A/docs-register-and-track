@@ -3,7 +3,6 @@ import { Spin, Tabs, Typography } from 'antd';
 import { DatabaseOutlined, FileSearchOutlined, BookOutlined, ApartmentOutlined, TeamOutlined, SettingOutlined, InboxOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../store/useAuthStore';
 import NomenclatureTab from '../features/settings/NomenclatureTab';
-import { DocumentPeopleTab } from '../features/settings/DocumentPeopleTab';
 import DepartmentsTab from '../features/settings/DepartmentsTab';
 import UsersTab from '../features/settings/UsersTab';
 import SystemSettingsTab from '../features/settings/SystemSettingsTab';
@@ -28,10 +27,6 @@ const SettingsPage: React.FC = () => {
       { key: 'nomenclature', label: 'Номенклатура', icon: <BookOutlined />, children: <NomenclatureTab /> },
     ] : []),
     ...(canAccessAdminSettings ? [
-      ...(hasSystemPermission('references') ? [
-        { key: 'authors', label: 'Авторы резолюций', children: <DocumentPeopleTab directory="authors" /> },
-        { key: 'contacts', label: 'Внешние подписанты и адресаты', children: <DocumentPeopleTab directory="contacts" /> },
-      ] : []),
       { key: 'departments', label: 'Отделы', icon: <ApartmentOutlined />, children: <DepartmentsTab /> },
       { key: 'users', label: 'Пользователи', icon: <TeamOutlined />, children: <UsersTab /> },
       { key: 'system', label: 'Настройки', icon: <SettingOutlined />, children: <SystemSettingsTab /> },
