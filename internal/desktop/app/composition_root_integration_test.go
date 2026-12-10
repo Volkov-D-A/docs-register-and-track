@@ -43,6 +43,8 @@ changes:
 	}
 	require.ElementsMatch(t, []string{
 		"*services.AuthService",
+		"*services.CredentialService",
+		"*services.DocumentPeopleService",
 		"*services.UserService",
 		"*services.NomenclatureService",
 		"*services.ReferenceService",
