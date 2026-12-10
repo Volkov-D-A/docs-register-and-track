@@ -53,7 +53,7 @@ func TestWorkspaceAndStatisticsAPIEnforceServerPermissionsIntegration(t *testing
 	} {
 		nom, number := uuid.New(), fmt.Sprintf("ST/%d", i+1)
 		_, err := db.Exec(`INSERT INTO nomenclature (id, name, index, year, kind_code)
-			VALUES ($1, 'Statistics fixture', $2, $3, $4)`, nom, number, year, fixture.kind)
+			VALUES ($1, 'Statistics fixture ' || $2, $2, $3, $4)`, nom, number, year, fixture.kind)
 		require.NoError(t, err)
 		_, err = db.Exec(`INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6, 'Statistics fixture', $7)`, uuid.New(), fixture.kind, nom, number, fixture.date, fixture.docType, fixture.registrar)
