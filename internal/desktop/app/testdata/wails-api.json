@@ -15,6 +15,11 @@
     "NeedsInitialSetup",
     "UpdateProfile"
   ],
+  "CredentialService": [
+    "Forget",
+    "Read",
+    "Save"
+  ],
   "DeadlineControlService": [
     "Cancel",
     "Complete",
@@ -47,6 +52,11 @@
     "GetByID",
     "GetList",
     "Search"
+  ],
+  "DocumentPeopleService": [
+    "Delete",
+    "List",
+    "Save"
   ],
   "DocumentRegistrationService": [
     "CreateAdminDraft",

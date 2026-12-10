@@ -202,4 +202,24 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE payload->>'Action' = 'ORG_MERGE'`).Scan(&effects))
 	require.Equal(t, 2, effects)
 
+	t.Run("contact referenced only by incoming letter", func(t *testing.T) {
+		nom, doc, contact := uuid.New(), uuid.New(), uuid.New()
+		_, err := db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Письма','ВХ',2026,'incoming_letter')`, nom)
+		require.NoError(t, err)
+		_, err = db.Exec(`INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
+            VALUES($1,'incoming_letter',$2,'1','2026-01-01','Письмо','Текст',$3)`, doc, nom, userID)
+		require.NoError(t, err)
+		_, err = db.Exec(`INSERT INTO organization_contacts(id,organization_id,name) VALUES($1,$2,'Подписант')`, contact, survivor)
+		require.NoError(t, err)
+		_, err = db.Exec(`INSERT INTO incoming_document_details(document_id,signatory_org_id,sender_signatory) VALUES($1,$2,'Подписант')`, doc, survivor)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/references/people/contacts/"+contact.String(), nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		api.Handler().ServeHTTP(response, req)
+		require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+		require.Contains(t, response.Body.String(), "используется в документе")
+		assertReferenceList("/api/v1/references/people/contacts", referenceItem{contact.String(), "Подписант"})
+	})
+
 }

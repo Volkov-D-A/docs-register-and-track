@@ -24,7 +24,7 @@ func TestWorkspaceRecentDocumentsIntegration(t *testing.T) {
 		nom := uuid.New()
 		nomenclatures[id] = nom
 		execSQL(t, db, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode)
-            VALUES ($1, 'Recent', $2, 2026, $3, '/', 'index_and_number')`, nom, number, kind)
+            VALUES ($1, 'Recent ' || $2, $2, 2026, $3, '/', 'index_and_number')`, nom, number, kind)
 		execSQL(t, db, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, 'Письмо', 'Content fallback', $6, $7, '2026-10-01')`,
 			id, kind, nom, number, documentDate, user, registeredAt)

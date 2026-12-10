@@ -209,7 +209,7 @@ func writeUserError(w http.ResponseWriter, err error) {
 		case "outgoing_document_details_sender_signatory_fkey", "document_resolutions_resolution_author_fkey":
 			writeAPIError(w, http.StatusConflict, "conflict", models.NewConflictWrapped("автор отсутствует в справочнике или используется в документе", err))
 			return
-		case "outgoing_document_details_recipient_org_id_addressee_fkey", "incoming_document_details_signatory_org_id_sender_signatory_fkey":
+		case "outgoing_document_details_recipient_org_id_addressee_fkey", "fk_incoming_signatory_contact":
 			writeAPIError(w, http.StatusConflict, "conflict", models.NewConflictWrapped("подписант или адресат используется в документе", err))
 			return
 		case "outgoing_document_details_sender_executor_fkey":

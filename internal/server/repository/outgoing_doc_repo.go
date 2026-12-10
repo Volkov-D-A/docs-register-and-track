@@ -270,7 +270,7 @@ func (r *OutgoingDocumentRepository) CreateWithJournal(req models.CreateOutgoing
 	).Scan(&id)
 	if err != nil {
 
-		if isUniqueViolation(err, "idx_documents_kind_registration_number_year") {
+		if isUniqueViolation(err, "idx_documents_case_registration_number") {
 			return nil, models.NewConflict("документ с таким регистрационным номером уже существует")
 		}
 		return nil, fmt.Errorf("failed to create document root: %w", err)
@@ -278,6 +278,10 @@ func (r *OutgoingDocumentRepository) CreateWithJournal(req models.CreateOutgoing
 
 	recipientID, err := resolveOutgoingRecipient(tx, req.RecipientOrgID, req.RecipientOrgName)
 	if err != nil {
+		return nil, err
+	}
+	req.SenderExecutor = strings.TrimSpace(req.SenderExecutor)
+	if err := saveLetterExecutor(tx, req.SenderExecutor); err != nil {
 		return nil, err
 	}
 	if err := saveOrganizationContact(tx, recipientID, req.Addressee); err != nil {
@@ -370,6 +374,10 @@ func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingD
 	if err != nil {
 		return nil, err
 	}
+	req.SenderExecutor = strings.TrimSpace(req.SenderExecutor)
+	if err := saveLetterExecutor(tx, req.SenderExecutor); err != nil {
+		return nil, err
+	}
 	if err := saveOrganizationContact(tx, recipientID, req.Addressee); err != nil {
 		return nil, err
 	}
@@ -406,4 +414,12 @@ func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingD
 	}
 
 	return r.GetByID(req.ID)
+}
+
+func saveLetterExecutor(tx *sql.Tx, name string) error {
+	if name == "" {
+		return nil
+	}
+	_, err := tx.Exec("INSERT INTO resolution_executors(name) VALUES($1) ON CONFLICT(name) DO NOTHING", name)
+	return err
 }

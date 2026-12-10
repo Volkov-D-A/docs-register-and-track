@@ -1,6 +1,6 @@
 import { DocumentPersonInput } from './DocumentPersonInput';
 import React from 'react';
-import { Col, DatePicker, Form, Input, Row, Select } from 'antd';
+import { AutoComplete, Col, DatePicker, Form, Input, Row, Select } from 'antd';
 import locale from 'antd/es/date-picker/locale/ru_RU';
 import { NomenclatureField, DocumentContentField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
 
@@ -119,8 +119,8 @@ const OutgoingLetterDocumentForm: React.FC<OutgoingLetterDocumentFormProps> = ({
                 </Form.Item>
             </Col>
             <Col span={12}>
-                <Form.Item name="senderExecutor" label="Исполнитель письма" rules={[{ required: true }]}>
-                    <Select showSearch={{ filterOption: false, onSearch: executors.search }} options={executors.options} placeholder="Введите часть имени" />
+                <Form.Item name="senderExecutor" label="Исполнитель письма" rules={[{ required: true, whitespace: true }]}>
+                    <AutoComplete onSearch={executors.search} options={executors.options} placeholder="Введите имя или выберите из списка" />
                 </Form.Item>
             </Col>
         </Row>

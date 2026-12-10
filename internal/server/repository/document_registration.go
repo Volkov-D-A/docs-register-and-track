@@ -158,7 +158,6 @@ func shiftRegistrationNumbersTx(tx *sql.Tx, kind models.DocumentKind, nomenclatu
 		FROM documents
 		WHERE kind = $1
 			AND nomenclature_id = $2
-			AND EXTRACT(YEAR FROM registration_date) = (SELECT year FROM nomenclature WHERE id = $2)
 		ORDER BY registration_number DESC
 		FOR UPDATE
 	`, kind, nomenclatureID)
@@ -191,7 +190,7 @@ func shiftRegistrationNumbersTx(tx *sql.Tx, kind models.DocumentKind, nomenclatu
 		return docs[i].number > docs[j].number
 	})
 	for _, doc := range docs {
-		newNumber := formatDocumentNumber(index, separator, numberingMode, doc.number+1)
+		newNumber := formatDocumentNumberWithSuffix(index, separator, numberingMode, doc.number+1, "")
 		if err := updateDocumentRegistrationNumberTx(tx, doc.id, newNumber); err != nil {
 			return err
 		}

@@ -20,7 +20,7 @@ import (
 
 func TestDocumentRegistrationIdempotencyIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
-	integrationdb.SeedLetterStaff(t, sqlDB, "Signer", "Executor")
+	execSQL(t, sqlDB, "INSERT INTO resolution_authors(name) VALUES('Signer')")
 	defer sqlDB.Close()
 
 	db := database.Wrap(sqlDB)
@@ -90,6 +90,7 @@ func TestDocumentRegistrationIdempotencyIntegration(t *testing.T) {
 	failingReq := firstReq
 	failingReq.IdempotencyKey = uuid.New()
 	failingReq.RecipientOrgID = uuid.New()
+	failingReq.SenderExecutor = "Rollback"
 	_, err = repo.CreateWithJournal(failingReq, "CREATE", "Created %s")
 	if err == nil {
 		t.Fatalf("expected failing create with invalid recipient org")
@@ -97,6 +98,7 @@ func TestDocumentRegistrationIdempotencyIntegration(t *testing.T) {
 	assertScalar(t, sqlDB, `SELECT next_number FROM nomenclature WHERE id = $1`, []any{nomID}, 2)
 	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1 AND kind = 'outgoing_letter'`, []any{userID}, 1)
 
+	assertScalar(t, sqlDB, "SELECT COUNT(*) FROM resolution_executors WHERE name='Rollback'", nil, 0)
 	secondReq := firstReq
 	secondReq.IdempotencyKey = uuid.New()
 	secondReq.Content = "second"
@@ -104,6 +106,7 @@ func TestDocumentRegistrationIdempotencyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second create: %v", err)
 	}
+	assertScalar(t, sqlDB, "SELECT COUNT(*) FROM resolution_executors WHERE name='Executor'", nil, 1)
 	if second.OutgoingNumber != "01-01/2" {
 		t.Fatalf("second number = %q, want 01-01/2", second.OutgoingNumber)
 	}
@@ -384,15 +387,20 @@ func TestDatabaseConstraintsIntegration(t *testing.T) {
 	var pgErr *pq.Error
 	require.ErrorAs(t, err, &pgErr)
 	require.Equal(t, pq.ErrorCode("23505"), pgErr.Code)
-	require.Equal(t, "idx_documents_kind_registration_number_year", pgErr.Constraint)
+	require.Equal(t, "idx_documents_case_registration_number", pgErr.Constraint)
 
 	incomingNom := uuid.New()
 	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Constraint incoming','04-04-IN',2026,'incoming_letter')`, incomingNom)
 	execSQL(t, sqlDB, `INSERT INTO documents(kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
 		VALUES('incoming_letter',$1,'04-04/1','2026-05-28',$2,'another kind',$3)`, incomingNom, models.DocumentTypeLetter, userID)
+	otherCase := uuid.New()
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Other outgoing','04-04',2026,'outgoing_letter')`, otherCase)
+	_, err = sqlDB.Exec(`INSERT INTO nomenclature(name,index,year,kind_code) VALUES('Other outgoing','another',2026,'outgoing_letter')`)
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "nomenclature_name_year_kind", pgErr.Constraint)
 	execSQL(t, sqlDB, `
-		INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ('outgoing_letter', $1, '04-04/1', DATE '2027-05-28', $2, 'another year', 1, $3)`,
-		nomID, models.DocumentTypeLetter, userID)
+		INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ('outgoing_letter', $1, '04-04/1', DATE '2026-05-28', $2, 'another case', 1, $3)`,
+		otherCase, models.DocumentTypeLetter, userID)
 	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1`, []any{userID}, 3)
 
 }
@@ -444,4 +452,40 @@ func assertScalar(t *testing.T, db *sql.DB, query string, args []any, want int) 
 	if got != want {
 		t.Fatalf("scalar %s = %d, want %d", strings.TrimSpace(query), got, want)
 	}
+}
+
+func TestIndependentCaseNumbersIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	wrapped := database.Wrap(db)
+	repo := NewOutgoingDocumentRepository(wrapped)
+	repo.SetOutbox(NewOutboxRepository(wrapped))
+	user := insertIntegrationUser(t, db, "registrar")
+	org := insertOrganization(t, db, "Получатель")
+	cases := []uuid.UUID{uuid.New(), uuid.New()}
+	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_code,numbering_mode)
+        VALUES($1,'Переписка','',2026,'outgoing_letter','number_only'),($2,'Обращения','',2026,'outgoing_letter','number_only')`, cases[0], cases[1])
+	execSQL(t, db, "INSERT INTO resolution_authors(name) VALUES('Автор')")
+	register := func(id uuid.UUID, override *models.AdminNumberOverride) *models.OutgoingDocument {
+		doc, err := repo.CreateWithJournal(models.CreateOutgoingDocRequest{
+			NomenclatureID: id, IdempotencyKey: uuid.New(), CommandHash: "registration",
+			CreatedBy: user, RecipientOrgID: org, OutgoingDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+			DocumentTypeID: models.DocumentTypeLetter, Content: "Письмо", PagesCount: 1,
+			SenderSignatory: "Автор", SenderExecutor: "Исполнитель", AdminNumberOverride: override,
+		}, "CREATE", "Документ %s")
+		require.NoError(t, err)
+		return doc
+	}
+	first, other := register(cases[0], nil), register(cases[1], nil)
+	require.Equal(t, "1", first.OutgoingNumber)
+	require.Equal(t, "1", other.OutgoingNumber)
+	inserted := register(cases[0], &models.AdminNumberOverride{Mode: models.AdminNumberModeInsertShift, Number: 1})
+	require.Equal(t, "1", inserted.OutgoingNumber)
+	shifted, err := repo.GetByID(first.ID)
+	require.NoError(t, err)
+	require.Equal(t, "2", shifted.OutgoingNumber)
+	unchanged, err := repo.GetByID(other.ID)
+	require.NoError(t, err)
+	require.Equal(t, "1", unchanged.OutgoingNumber)
+	require.Equal(t, "2", register(cases[1], nil).OutgoingNumber)
+	require.Equal(t, "3", register(cases[0], nil).OutgoingNumber)
 }

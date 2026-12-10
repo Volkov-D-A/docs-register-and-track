@@ -72,6 +72,7 @@ func resolveIncomingSignatory(tx *sql.Tx, senders []models.DocumentCorrespondent
 	if len(senders) == 0 {
 		return nil, models.NewBadRequest("для подписанта нужна организация")
 	}
+	organization = strings.TrimSpace(organization)
 	sender := senders[0]
 	if organization != "" {
 		selected := false

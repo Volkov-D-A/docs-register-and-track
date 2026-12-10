@@ -46,7 +46,7 @@ interface AuthState {
     isLoading: boolean;
     error: string | null;
 
-    login: (username: string, password: string) => Promise<void>;
+    login: (username: string, password: string) => Promise<boolean>;
     logout: () => Promise<void>;
     changePassword: (oldPassword: string, newPassword: string) => Promise<void>;
     changeRequiredPassword: (login: string, oldPassword: string, newPassword: string) => Promise<void>;
@@ -85,11 +85,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         try {
             const user = await Login(username, password);
             const session = await GetSessionState();
-            if (get().authAttempt !== attempt) return;
+            if (get().authAttempt !== attempt) return false;
             if (!session.authenticated || session.userId !== user.id || session.revision < get().sessionRevision) {
                 get().sessionEnded(session);
                 set({ isLoading: false });
-                return;
+                return false;
             }
             clearSessionData();
             const systemPermissions = user.systemPermissions || [];
@@ -112,13 +112,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                 error: null,
                 isLoading: false,
             });
+            return true;
         } catch (err: unknown) {
-            if (get().authAttempt !== attempt || get().sessionRevision !== revision) return;
+            if (get().authAttempt !== attempt || get().sessionRevision !== revision) return false;
             if (getAppErrorCode(err) === 'PASSWORD_CHANGE_REQUIRED') {
                 set({ error: null, isLoading: false });
                 throw err;
             }
             set({ error: formatAuthError(err), isLoading: false });
+            return false;
         }
     },
 

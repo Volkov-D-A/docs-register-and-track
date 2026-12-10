@@ -78,7 +78,7 @@ func TestIncomingSignatoryOrganizationIntegration(t *testing.T) {
 		_, err := register(both, invalid)
 		require.Error(t, err)
 	}
-	multi, err := register(both, "Вторая")
+	multi, err := register(both, "  Вторая\t")
 	require.NoError(t, err)
 	require.Equal(t, "Вторая", multi.SignatoryOrganization)
 	directory := NewReferenceRepository(wrapped)

@@ -62,8 +62,9 @@ const LoginPage: React.FC = () => {
     const onLoginFinish = async (values: { login: string; password: string }) => {
         try {
             localStorage.setItem('docflow.lastLogin', values.login);
-            await login(values.login, values.password);
-            await savePassword(values.login, values.password);
+            if (await login(values.login, values.password)) {
+                await savePassword(values.login, values.password);
+            }
         } catch (err: unknown) {
             if (getAppErrorCode(err) === 'PASSWORD_CHANGE_REQUIRED') {
                 setPasswordChangeCredentials(values);
@@ -90,8 +91,9 @@ const LoginPage: React.FC = () => {
             setPasswordChangeOpen(false);
             setPasswordChangeCredentials(null);
             requiredPasswordForm.resetFields();
-            await login(passwordChangeCredentials.login, values.newPassword);
-            await savePassword(passwordChangeCredentials.login, values.newPassword);
+            if (await login(passwordChangeCredentials.login, values.newPassword)) {
+                await savePassword(passwordChangeCredentials.login, values.newPassword);
+            }
         } catch (err: unknown) {
             setPasswordChangeError(formatAppError(err, 'Ошибка смены пароля'));
         }

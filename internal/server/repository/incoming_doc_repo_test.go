@@ -246,7 +246,7 @@ func TestIncomingDocumentRepository_CreateRootInsertErrors(t *testing.T) {
 	}{
 		{
 			name:       "registration number conflict",
-			insertErr:  &pq.Error{Code: "23505", Constraint: "idx_documents_kind_registration_number_year"},
+			insertErr:  &pq.Error{Code: "23505", Constraint: "idx_documents_case_registration_number"},
 			wantErr:    "документ с таким регистрационным номером уже существует",
 			wantAppErr: true,
 		},

@@ -333,7 +333,7 @@ func (r *CitizenAppealRepository) CreateWithJournal(req models.CreateCitizenAppe
 	).Scan(&id)
 	if err != nil {
 
-		if isUniqueViolation(err, "idx_documents_kind_registration_number_year") {
+		if isUniqueViolation(err, "idx_documents_case_registration_number") {
 			return nil, models.NewConflict("документ с таким регистрационным номером уже существует")
 		}
 		return nil, fmt.Errorf("failed to create citizen appeal root: %w", err)

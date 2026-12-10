@@ -9,7 +9,7 @@ test('restores a saved login, focuses the password, and forgets the OS credentia
     localStorage.setItem('docflow.lastLogin', 'ivan');
     const forget = vi.fn().mockResolvedValue(undefined);
     const save = vi.fn();
-    const login = vi.fn().mockResolvedValue(undefined);
+    const login = vi.fn().mockResolvedValue(true);
     useAuthStore.setState({ login });
     installWailsMock({
         AuthService: { NeedsInitialSetup: vi.fn().mockResolvedValue(false) },
@@ -32,7 +32,7 @@ test('restores a saved login, focuses the password, and forgets the OS credentia
 
 test('saves the password only after successful login and keeps only the login in local storage', async () => {
     localStorage.removeItem('docflow.lastLogin');
-    const pending = deferred<void>();
+    const pending = deferred<boolean>();
     const login = vi.fn().mockReturnValue(pending.promise);
     const save = vi.fn().mockResolvedValue(undefined);
     useAuthStore.setState({ login });
@@ -50,7 +50,7 @@ test('saves the password only after successful login and keeps only the login in
     await user.click(screen.getByRole('button', { name: 'Войти' }));
     await waitFor(() => expect(login).toHaveBeenCalledWith('anna', 'test-secret'));
     expect(save).not.toHaveBeenCalled();
-    pending.resolve();
+    pending.resolve(true);
     await waitFor(() => expect(save).toHaveBeenCalledWith('anna', 'test-secret'));
     expect(localStorage.getItem('docflow.lastLogin')).toBe('anna');
     expect(Object.values(localStorage)).not.toContain('test-secret');
@@ -60,7 +60,7 @@ test('saves the password only after successful login and keeps only the login in
 test('replaces a remembered temporary password after a required password change', async () => {
     localStorage.setItem('docflow.lastLogin', 'ivan');
     const login = vi.fn().mockRejectedValueOnce(JSON.stringify({ code: 'PASSWORD_CHANGE_REQUIRED', status: 403 }))
-        .mockResolvedValueOnce(undefined);
+        .mockResolvedValueOnce(true);
     const changeRequiredPassword = vi.fn().mockResolvedValue(undefined);
     useAuthStore.setState({ login, changeRequiredPassword });
     const save = vi.fn().mockResolvedValue(undefined);
@@ -80,5 +80,26 @@ test('replaces a remembered temporary password after a required password change'
     expect(changeRequiredPassword).toHaveBeenCalledWith('ivan', 'Temporary123!', 'Replacement123!');
     expect(login).toHaveBeenLastCalledWith('ivan', 'Replacement123!');
     expect(save).toHaveBeenCalledTimes(1);
+    localStorage.removeItem('docflow.lastLogin');
+});
+
+test('a rejected login leaves the stored password intact', async () => {
+    localStorage.setItem('docflow.lastLogin', 'ivan');
+    useAuthStore.setState(useAuthStore.getInitialState(), true);
+    const save = vi.fn();
+    const login = vi.fn().mockRejectedValue(JSON.stringify({ code: 'INVALID_CREDENTIALS', status: 401 }));
+    installWailsMock({
+        AuthService: { NeedsInitialSetup: vi.fn().mockResolvedValue(false), Login: login },
+        CredentialService: { Read: vi.fn().mockResolvedValue('saved-secret'), Save: save },
+    });
+    const user = userEvent.setup();
+    renderWithApp(<LoginPage />);
+    const password = await screen.findByDisplayValue('saved-secret');
+    await user.clear(password);
+    await user.type(password, 'typo');
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    expect(await screen.findByText(/Неверный логин или пароль/)).toBeInTheDocument();
+    expect(login).toHaveBeenCalledWith('ivan', 'typo');
+    expect(save).not.toHaveBeenCalled();
     localStorage.removeItem('docflow.lastLogin');
 });

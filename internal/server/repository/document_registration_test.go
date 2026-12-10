@@ -175,7 +175,7 @@ func TestResolveAdminRegistrationNumberTx(t *testing.T) {
 			WithArgs(nomenclatureID).
 			WillReturnRows(sqlmock.NewRows([]string{"index", "separator", "numbering_mode", "next_number", "kind_code", "is_active"}).
 				AddRow("26-01-27", "/", numberingModeIndexAndNumber, 31, string(models.DocumentKindIncomingLetter), true))
-		mock.ExpectQuery(`SELECT id, registration_number\s+FROM documents\s+WHERE kind = \$1\s+AND nomenclature_id = \$2\s+AND EXTRACT\(YEAR FROM registration_date\) = \(SELECT year FROM nomenclature WHERE id = \$2\)\s+ORDER BY registration_number DESC\s+FOR UPDATE`).
+		mock.ExpectQuery(`SELECT id, registration_number\s+FROM documents\s+WHERE kind = \$1\s+AND nomenclature_id = \$2\s+ORDER BY registration_number DESC\s+FOR UPDATE`).
 			WithArgs(models.DocumentKindIncomingLetter, nomenclatureID).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "registration_number"}).
 				AddRow(doc30, "26-01-27/30").

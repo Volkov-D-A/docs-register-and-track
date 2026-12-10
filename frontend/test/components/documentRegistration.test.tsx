@@ -233,3 +233,26 @@ test('a case without an index shows its complete name and permits wrapping in th
     await user.click(optionText);
     expect(screen.getByRole('combobox', { name: 'Дело' }).closest('[title]')).toHaveAttribute('title', name);
 });
+
+test('outgoing letter accepts an executor absent from the directory', async () => {
+    const search = vi.fn().mockResolvedValue([]);
+    installWailsMock({
+        DocumentPeopleService: { List: vi.fn().mockResolvedValue([]) },
+        ReferenceService: { SearchResolutionExecutors: search },
+    });
+    const Harness = () => {
+        const [form] = Form.useForm();
+        const value = Form.useWatch('senderExecutor', form);
+        return <>
+            <OutgoingLetterDocumentForm form={form} isEdit onFinish={vi.fn()} nomenclatures={[]}
+                docTypes={[]} orgOptionsRecipient={[]} onRecipientOrgSearch={vi.fn()} />
+            <output>{value}</output>
+        </>;
+    };
+    const user = userEvent.setup();
+    renderWithApp(<Harness />);
+    await user.type(screen.getByLabelText('Исполнитель письма'), 'Иванов');
+    await user.tab();
+    await waitFor(() => expect(search).toHaveBeenCalledWith('Иванов'));
+    expect(screen.getByRole('status')).toHaveTextContent('Иванов');
+});

@@ -98,7 +98,7 @@ describe('session invalidation', () => {
         await waitFor(() => expect(api.GetSessionState).toHaveBeenCalled());
         useAuthStore.getState().sessionEnded(state(3));
         snapshot.resolve(state(2, true));
-        await login;
+        expect(await login).toBe(false);
         expect(useAuthStore.getState().isAuthenticated).toBe(false);
         expect(useAuthStore.getState().sessionRevision).toBe(3);
     });
@@ -110,7 +110,7 @@ describe('session invalidation', () => {
         const login = useAuthStore.getState().login('user', 'password');
         useAuthStore.getState().sessionEnded(state(2));
         loginResult.resolve(user);
-        await login;
+        expect(await login).toBe(true);
         expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, sessionRevision: 3, error: null });
         useAuthStore.getState().sessionEnded(state(2));
         expect(useAuthStore.getState().isAuthenticated).toBe(true);
@@ -135,7 +135,7 @@ describe('session invalidation', () => {
         const login = useAuthStore.getState().login('user', 'password');
         await useAuthStore.getState().logout();
         response.resolve(user);
-        await login;
+        expect(await login).toBe(false);
         expect(useAuthStore.getState().isAuthenticated).toBe(false);
     });
 

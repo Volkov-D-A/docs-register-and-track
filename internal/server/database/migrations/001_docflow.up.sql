@@ -102,7 +102,7 @@ CREATE TABLE nomenclature (
     CHECK (numbering_mode <> 'index_and_number' OR (btrim(index) <> '' AND btrim(separator) <> ''))
 );
 
-CREATE UNIQUE INDEX nomenclature_index_year_kind ON nomenclature (index, year, kind_code) WHERE index <> '';
+CREATE UNIQUE INDEX nomenclature_name_year_kind ON nomenclature (name, year, kind_code);
 
 CREATE INDEX idx_nomenclature_year ON nomenclature (year);
 
@@ -209,8 +209,8 @@ CREATE TABLE documents (
 
 CREATE INDEX idx_documents_nomenclature ON documents (nomenclature_id);
 CREATE INDEX idx_documents_registration_date ON documents (registration_date);
-CREATE UNIQUE INDEX idx_documents_kind_registration_number_year
-    ON documents (kind, registration_number, EXTRACT(YEAR FROM registration_date));
+CREATE UNIQUE INDEX idx_documents_case_registration_number
+    ON documents (nomenclature_id, registration_number);
 CREATE INDEX idx_documents_created_at ON documents (created_at);
 CREATE INDEX idx_documents_kind_created_at ON documents (kind, created_at DESC);
 -- Matches the actual document-list scope and ORDER BY created_at DESC.
@@ -261,7 +261,7 @@ CREATE TABLE incoming_document_details (
     document_id UUID PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
     sender_signatory VARCHAR(255),
     signatory_org_id UUID,
-    FOREIGN KEY (signatory_org_id, sender_signatory) REFERENCES organization_contacts(organization_id, name) MATCH FULL ON UPDATE CASCADE
+    CONSTRAINT fk_incoming_signatory_contact FOREIGN KEY (signatory_org_id, sender_signatory) REFERENCES organization_contacts(organization_id, name) MATCH FULL ON UPDATE CASCADE
 );
 
 -- 12. Outgoing Document Details
