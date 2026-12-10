@@ -129,6 +129,7 @@ export default function DeadlineControls({ documentId = '', documentKind = '', s
     } catch (error) { message.error(formatAppError(error)); }
   };
   const name = (id: string) => executors.find((executor) => executor.id === id)?.name || id;
+  const assignableExecutors = executors.filter((executor) => executor.isActive);
   const seriesCanManage = !!series && result?.items.some((item) => item.seriesId === series.id && item.canManage);
   const setDeadline = (preset: string) => {
     setPeriodOpen(false);
@@ -186,8 +187,8 @@ export default function DeadlineControls({ documentId = '', documentKind = '', s
         </Form.Item>}
         {isDetailsEditor && <>
           <Form.Item name="subject" label="Предмет контроля" rules={[{ required: true, whitespace: true, message: 'Укажите предмет контроля' }]}><Input.TextArea maxLength={2000} /></Form.Item>
-          <Form.Item name="executorId" label="Исполнитель" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" options={executors.map((item) => ({ value: item.id, label: item.name + (item.institution ? ` · ${item.institution}` : ''), disabled: !item.isActive }))} /></Form.Item>
-          <Form.Item name="coExecutorIds" label="Соисполнители"><Select mode="multiple" showSearch optionFilterProp="label" options={executors.filter((item) => item.id !== selectedExecutor).map((item) => ({ value: item.id, label: item.name, disabled: !item.isActive }))} /></Form.Item>
+          <Form.Item name="executorId" label="Исполнитель" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" labelRender={({ label, value }) => label ?? name(String(value))} options={assignableExecutors.map((item) => ({ value: item.id, label: item.name + (item.institution ? ` · ${item.institution}` : '') }))} /></Form.Item>
+          <Form.Item name="coExecutorIds" label="Соисполнители"><Select mode="multiple" showSearch optionFilterProp="label" labelRender={({ label, value }) => label ?? name(String(value))} options={assignableExecutors.filter((item) => item.id !== selectedExecutor).map((item) => ({ value: item.id, label: item.name }))} /></Form.Item>
           <Form.Item name="dueDate" label={isSeriesEditor ? 'Первый плановый срок' : 'Срок'} rules={[{ required: true }]} getValueProps={(value: string) => ({ value: value ? dayjs(value).locale('ru') : null })} normalize={(value: dayjs.Dayjs | null) => value?.format('YYYY-MM-DD') || ''}><DatePicker locale={ruDatePicker} format="DD.MM.YYYY" placeholder="ДД.ММ.ГГГГ" disabled={editor?.mode === 'series-edit'} /></Form.Item>
           {editor?.mode === 'edit' && <Form.Item name="changeReason" label="Причина переноса срока"><Input.TextArea maxLength={2000} /></Form.Item>}
           {isSeriesEditor && <>

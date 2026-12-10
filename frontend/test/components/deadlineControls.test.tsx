@@ -197,3 +197,17 @@ test('controls do not poll every minute but reload when the organization day cha
     expect(api.List).toHaveBeenCalledTimes(4);
   } finally { unmount(); vi.useRealTimers(); }
 });
+
+test.each(['Исполнитель', 'Соисполнители'])('%s offers only assignable people', async (field) => {
+  api.canCreate = true;
+  api.ListExecutors.mockResolvedValue([
+    { id: 'person-1', name: 'Прежний исполнитель', isActive: false },
+    { id: 'person-2', name: 'Доступный исполнитель', isActive: true },
+  ]);
+  renderWithApp(<DeadlineControls documentId="doc-1" documentKind="incoming_letter" />);
+  expect(await screen.findByText('Прежний исполнитель')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Установить контроль' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: field }));
+  expect(await screen.findByText('Доступный исполнитель')).toBeInTheDocument();
+  expect(screen.getAllByText('Прежний исполнитель')).toHaveLength(1);
+});
