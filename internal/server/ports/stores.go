@@ -74,6 +74,7 @@ type UserEventStore interface {
 
 // WorkspaceStore reads counts and bounded previews under server-resolved scopes.
 type WorkspaceStore interface {
+	Registrations(map[models.DocumentKind]models.DocumentAccessScope, string, models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error)
 	RecentDocuments(map[models.DocumentKind]models.DocumentAccessScope) ([]models.WorkspaceDocument, error)
 }
 

@@ -207,6 +207,7 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 	}
 	documentDomainAccess := true
 	writeJSON(w, http.StatusOK, &dto.CurrentAccessSummary{
+		IsDocumentParticipant: user.IsDocumentParticipant,
 		Sections: dto.AccessSections{
 			Dashboard:  documentDomainAccess,
 			Incoming:   pageAccess[string(models.DocumentKindIncomingLetter)],

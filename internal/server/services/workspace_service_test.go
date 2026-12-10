@@ -84,3 +84,7 @@ func TestWorkspaceRecentDocumentsRequireConfiguredAccess(t *testing.T) {
 	require.Nil(t, result)
 	require.Nil(t, store.documentScopes)
 }
+
+func (s *workspaceStoreStub) Registrations(map[models.DocumentKind]models.DocumentAccessScope, string, models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error) {
+	return &models.RegistrationDeskPage{}, nil
+}

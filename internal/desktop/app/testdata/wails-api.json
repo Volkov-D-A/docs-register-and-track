@@ -153,6 +153,7 @@
     "UpdateUser"
   ],
   "WorkspaceService": [
-    "GetRecentDocuments"
+    "GetRecentDocuments",
+    "Registrations"
   ]
 }

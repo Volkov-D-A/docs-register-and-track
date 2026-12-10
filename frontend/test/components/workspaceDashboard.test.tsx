@@ -4,15 +4,16 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import DeadlineDashboardPage from '../../src/pages/DeadlineDashboardPage';
 import { deadlinesChanged, organizationToday } from '../../src/features/deadlines/deadlineEvents';
 import { deferred, renderWithApp } from '../componentTestUtils';
-const api = vi.hoisted(() => ({ List: vi.fn(), ListExecutors: vi.fn(), listeners: [] as Array<(event: { topic: string; resource?: string }) => void> }));
+const api = vi.hoisted(() => ({ canExecute: true, canControl: true, Registrations: vi.fn(), List: vi.fn(), ListExecutors: vi.fn(), listeners: [] as Array<(event: { topic: string; resource?: string }) => void> }));
 vi.mock('../../wailsjs/go/services/DeadlineControlService', () => api);
+vi.mock('../../wailsjs/go/services/WorkspaceService', () => api);
 vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string; resource?: string }) => void) => { api.listeners.push(listener); return () => { api.listeners = api.listeners.filter((item) => item !== listener); }; } }));
-vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({ useCurrentAccessSummary: () => ({ hasAnyAction: () => true, registrationKinds: [] }) }));
+vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({ useCurrentAccessSummary: () => ({ summary: { isDocumentParticipant: api.canExecute }, hasAnyAction: () => api.canControl, registrationKinds: [{ code: "incoming_letter", label: "Входящее", pageKey: "incoming" }] }) }));
 vi.mock('../../src/components/RecentDocumentsPanel', () => ({ default: () => null }));
 vi.mock('../../src/components/DocumentSearchPanel', () => ({ default: () => null }));
 vi.mock('../../src/components/WorkspaceUserEventsPanel', () => ({ default: () => null }));
 vi.mock('../../src/components/DocumentViewModal', () => ({ default: () => null }));
-beforeEach(() => { api.ListExecutors.mockResolvedValue([]); });
+beforeEach(() => { api.canExecute = true; api.canControl = true; api.ListExecutors.mockResolvedValue([]); });
 test('dashboard navigation uses the same scope and dates as its counter', async () => {
   api.List.mockResolvedValue({ total: 3, items: [] });
   const open = vi.fn();
@@ -114,4 +115,32 @@ test('dashboard discards a response arriving between access invalidation and ref
   } finally {
     vi.useRealTimers();
   }
+});
+
+test.each([
+  [false, true, false],
+  [true, false, true],
+])('single deadline mode for executor=%s controller=%s', async (executor, controller, mine) => {
+  api.canExecute = executor;
+  api.canControl = controller;
+  api.List.mockClear().mockResolvedValue({ items: [], total: 0 });
+  renderWithApp(<DeadlineDashboardPage onOpenControls={vi.fn()} onOpenRegister={vi.fn()} />);
+  await screen.findByText('Актуальные сроки');
+  expect(screen.queryByRole('group', { name: 'Режим рабочего стола' })).toBeNull();
+  expect(api.List.mock.calls.every(([filter]) => filter.mineOnly === mine && filter.manageOnly === !mine)).toBe(true);
+  expect(api.List).toHaveBeenCalled();
+});
+
+test('registration-only desk loads both document tables without deadline requests', async () => {
+  api.canExecute = api.canControl = false;
+  api.List.mockClear();
+  api.Registrations.mockResolvedValue({ items: [], total: 0, today: 2 });
+  renderWithApp(<DeadlineDashboardPage onOpenControls={vi.fn()} onOpenRegister={vi.fn()} />);
+  await screen.findByText('Вы зарегистрировали сегодня · 2');
+  expect(screen.getByText('Мои последние регистрации')).toBeInTheDocument();
+  expect(screen.queryByText('Актуальные сроки')).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Режим рабочего стола' })).toBeNull();
+  fireEvent.click(screen.getByText('Только мои'));
+  expect(api.Registrations).toHaveBeenCalledWith(expect.objectContaining({ pending: true, mineOnly: true }));
+  expect(api.List).not.toHaveBeenCalled();
 });

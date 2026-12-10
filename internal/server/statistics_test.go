@@ -93,3 +93,7 @@ func TestWorkspaceRecentDocumentsEndpointUsesAuthenticatedPrincipal(t *testing.T
 	require.NotEqual(t, uuid.Nil, principal)
 	require.JSONEq(t, `{"available":true,"items":[]}`, response.Body.String())
 }
+
+func (f *fakeWorkspaceAPI) Registrations(models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error) {
+	return &models.RegistrationDeskPage{}, nil
+}

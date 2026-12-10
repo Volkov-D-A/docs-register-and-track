@@ -56,3 +56,30 @@ func (s *WorkspaceService) GetRecentDocuments() (*dto.WorkspaceDocuments, error)
 	}
 	return result, nil
 }
+
+func (s *WorkspaceService) Registrations(filter models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error) {
+	if filter.Page < 1 {
+		return nil, models.NewBadRequest("Некорректный номер страницы")
+	}
+	if err := models.ValidatePageNumber(filter.Page); err != nil {
+		return nil, err
+	}
+	scope, err := s.access.ResolveReadScope()
+	if err != nil {
+		return nil, err
+	}
+	scopes := map[models.DocumentKind]models.DocumentAccessScope{}
+	for _, spec := range models.AllDocumentKindSpecs() {
+		ok, err := s.access.hasPermission(spec.Code, string(models.DocumentActionRegister))
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			scopes[spec.Code] = *scope
+		}
+	}
+	if len(scopes) == 0 {
+		return nil, models.ErrForbidden
+	}
+	return s.repo.Registrations(scopes, scope.UserID, filter)
+}

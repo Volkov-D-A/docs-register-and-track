@@ -14,6 +14,7 @@ import dayjs from 'dayjs';
 import { ClockCircleOutlined, CheckCircleOutlined, WarningOutlined, PauseCircleOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../store/useAuthStore';
 import { workspaceDate, workspaceGreeting } from '../utils/workspaceHeading';
+import RegistrationDeskTable from '../components/RegistrationDeskTable';
 import RecentDocumentsPanel from '../components/RecentDocumentsPanel';
 import DocumentSearchPanel from '../components/DocumentSearchPanel';
 import WorkspaceUserEventsPanel from '../components/WorkspaceUserEventsPanel';
@@ -22,14 +23,19 @@ import LazyDocumentModal from '../components/DocumentViewModal';
 type Props = { onOpenControls: (view: DeadlineView) => void; onOpenRegister: (kind: string, page: string) => void };
 export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }: Props) {
   const { message } = App.useApp();
-  const { hasAnyAction, registrationKinds } = useCurrentAccessSummary();
+  const { summary, hasAnyAction, registrationKinds } = useCurrentAccessSummary();
   const user = useAuthStore((state) => state.user);
   const currentTime = new Date();
   const today = useOrganizationDay();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [executors, setExecutors] = useState<Record<string, string>>({});
   const [items, setItems] = useState<models.DocumentDeadlineControl[]>([]);
-  const [mine, setMine] = useState(true);
+  const canExecute = !!summary?.isDocumentParticipant;
+  const canControl = hasAnyAction('control_deadlines');
+  const deadlines = canExecute || canControl;
+  const registration = !deadlines && registrationKinds.length > 0;
+  const [preferMine, setMine] = useState(true);
+  const mine = canExecute && (!canControl || preferMine);
   const [counts, setCounts] = useState<number[]>([]);
   const [loadError, setLoadError] = useState('');
   const [document, setDocument] = useState<{ id: string; kind: string }>();
@@ -44,6 +50,7 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
     ...(!mine ? [{ label: 'Остановленные серии', view: { ...base, status: '', seriesStoppedOnly: true } }] : []),
   ];
   const load = useCallback(async () => {
+    if (!deadlines) return;
     const base = { mineOnly: mine, manageOnly: !mine, status: 'active' };
     const filters = [base, { ...base, overdueOnly: true }, { ...base, dueFrom: today, dueTo: today }, { ...base, dueFrom: today, dueTo: addCalendarDays(today, 3) }, { ...base, status: 'completed' }, ...(!mine ? [{ ...base, status: '', seriesStoppedOnly: true }] : [])];
     await request.current.refresh(async () => {
@@ -55,12 +62,12 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
     }, {
       onSuccess: (result) => { setCounts(result.counts); setItems(result.items); setExecutors(result.executors); setLoadError(''); }, onError: (error) => { setCounts([]); setItems([]); setExecutors({}); setLoadError(formatAppError(error)); message.error(formatAppError(error)); },
     });
-  }, [mine, message, today]);
+  }, [deadlines, mine, message, today]);
   useEffect(() => { const current = request.current; void load(); return () => current.invalidate(); }, [load, user?.id]);
   useEffect(() => {
     const stop = onDeadlinesChanged(() => { void load(); });
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const stopServer = onServerEvent((event) => { if (isDocumentUpdateEvent(event)) { request.current.invalidate(); setCounts([]); setItems([]); setExecutors({}); clearTimeout(timer); timer = setTimeout(() => { void load(); }, 100); } });
+    const stopServer = onServerEvent((event) => { if (isDocumentUpdateEvent(event)) { request.current.invalidate(); setCounts([]); setItems([]); setExecutors({}); setRefreshVersion((v) => v + 1); clearTimeout(timer); timer = setTimeout(() => { void load(); }, 100); } });
     const resume = () => { if (window.document.visibilityState === 'hidden') return; setRefreshVersion((value) => value + 1); void load(); };
     window.addEventListener('focus', resume);
     window.document.addEventListener('visibilitychange', resume);
@@ -73,7 +80,7 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
     <Space align="start" wrap className="workspace-dashboard-header" style={{ width: '100%', justifyContent: 'space-between', marginBottom: 12 }}>
       <div><div className="workspace-heading">
         <Typography.Title level={4} style={{ margin: 0 }}>{workspaceGreeting(currentTime, user)}</Typography.Title>
-        {hasAnyAction('control_deadlines') && <span className="workspace-modes" role="group" aria-label="Режим рабочего стола">
+        {canExecute && canControl && <span className="workspace-modes" role="group" aria-label="Режим рабочего стола">
           {'( '}<Button type="link" size="small" aria-pressed={mine} className={`workspace-mode-link${mine ? ' workspace-mode-link--active' : ''}`} onClick={() => setMine(true)}>мои сроки</Button>
           {' / '}<Button type="link" size="small" aria-pressed={!mine} className={`workspace-mode-link${!mine ? ' workspace-mode-link--active' : ''}`} onClick={() => setMine(false)}>контроль</Button>{' )'}
         </span>}
@@ -82,7 +89,11 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
     </Space>
     <div className="workspace-overview-row">
       <div className="workspace-work-column">
-        <Card className="workspace-metrics-panel"><div className="workspace-metrics-grid">
+        {registration && <>
+          <RegistrationDeskTable key={user?.id + '-queue'} pending refreshVersion={refreshVersion} today={today} onOpen={openDocument} />
+          <RegistrationDeskTable key={user?.id + '-history'} refreshVersion={refreshVersion} today={today} onOpen={openDocument} />
+        </>}
+        {deadlines && <><Card className="workspace-metrics-panel"><div className="workspace-metrics-grid">
           {metrics.map((metric, index) => <Card key={metric.label} size="small" hoverable role="button" tabIndex={0} aria-label={metric.label}
             className={`workspace-metric-card workspace-metric-card--${tones[index]}`}
             onClick={() => onOpenControls(metric.view)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpenControls(metric.view); } }}>
@@ -103,7 +114,7 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
             ]}
             onRow={(item) => ({ tabIndex: 0, style: { cursor: 'pointer' }, onClick: () => openDocument(item.documentId, item.documentKind), onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDocument(item.documentId, item.documentKind); } } })}
             locale={{ emptyText: 'Активных сроков нет' }} />
-        </Card>
+        </Card></>}
       </div>
       <div className="workspace-side-column">
         {registrationKinds.length > 0 && <Card title="Быстрая регистрация" className="workspace-registration-panel">

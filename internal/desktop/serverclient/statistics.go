@@ -9,6 +9,7 @@ import (
 )
 
 type WorkspaceClient interface {
+	Registrations(context.Context, models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error)
 	GetWorkspaceDocuments(context.Context) (*dto.WorkspaceDocuments, error)
 }
 
@@ -86,4 +87,12 @@ func (c *Client) GetSystemStatistics(ctx context.Context) (*models.SystemStatist
 
 func (c *Client) GetWorkspaceDocuments(ctx context.Context) (*dto.WorkspaceDocuments, error) {
 	return getStatistics[dto.WorkspaceDocuments](ctx, c, "/api/v1/workspace/documents")
+}
+
+func (c *Client) Registrations(ctx context.Context, filter models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error) {
+	var result models.RegistrationDeskPage
+	if err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/workspace/registrations", filter, http.StatusOK, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
 }

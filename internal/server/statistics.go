@@ -8,6 +8,7 @@ import (
 )
 
 type workspaceAPI interface {
+	Registrations(models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error)
 	GetRecentDocuments() (*dto.WorkspaceDocuments, error)
 }
 
@@ -93,5 +94,15 @@ func (api *managementAPI) getDeadlineStatisticsReport(w http.ResponseWriter, r *
 
 func (api *managementAPI) getWorkspaceDocuments(w http.ResponseWriter, r *http.Request) {
 	result, err := api.workspaceService(r).GetRecentDocuments()
+	writeStatisticsResult(w, result, err)
+}
+
+func (api *managementAPI) getRegistrations(w http.ResponseWriter, r *http.Request) {
+	var filter models.RegistrationDeskFilter
+	if err := decodeJSON(r, &filter); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
+		return
+	}
+	result, err := api.workspaceService(r).Registrations(filter)
 	writeStatisticsResult(w, result, err)
 }

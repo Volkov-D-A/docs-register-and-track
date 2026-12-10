@@ -51,6 +51,20 @@ func TestWorkspaceRecentDocumentsIntegration(t *testing.T) {
 		all[spec.Code] = models.DocumentAccessScope{UserID: user.String()}
 		execSQL(t, db, `INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES($1,'user',$2,'register')`, spec.Code, user.String())
 	}
+	deskScopes := map[models.DocumentKind]models.DocumentAccessScope{models.DocumentKindIncomingLetter: {UserID: user.String()}}
+	history, err := repo.Registrations(deskScopes, user.String(), models.RegistrationDeskFilter{Page: 1, Search: "125"})
+	require.NoError(t, err)
+	require.Equal(t, 1, history.Total)
+	require.Equal(t, incoming.String(), history.Items[0].ID)
+	pending := models.RegistrationDeskFilter{Page: 1, Pending: true, Search: "125"}
+	queue, err := repo.Registrations(deskScopes, user.String(), pending)
+	require.NoError(t, err)
+	require.Equal(t, 1, queue.Total)
+	execSQL(t, db, `INSERT INTO document_resolutions(document_id,resolution) VALUES ($1,'Исполнить')`, incoming)
+	queue, err = repo.Registrations(deskScopes, user.String(), pending)
+	require.NoError(t, err)
+	require.Empty(t, queue.Items)
+	require.Zero(t, queue.Total)
 	items, err := repo.RecentDocuments(all)
 	require.NoError(t, err)
 	require.Len(t, items, 4)

@@ -5,3 +5,7 @@
 export function GetRecentDocuments() {
   return window['go']['services']['WorkspaceService']['GetRecentDocuments']();
 }
+
+export function Registrations(arg1) {
+  return window['go']['services']['WorkspaceService']['Registrations'](arg1);
+}

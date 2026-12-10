@@ -75,3 +75,7 @@ func TestWorkspaceRecentDocumentsAdapterReturnsPreviewAndCancelsContext(t *testi
 	_, err = NewWorkspaceService(nil).GetRecentDocuments()
 	require.ErrorIs(t, err, errWorkspaceServiceClientNotConfigured)
 }
+
+func (c workspaceClientStub) Registrations(context.Context, models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error) {
+	return &models.RegistrationDeskPage{}, nil
+}
