@@ -6,6 +6,10 @@ import { Registrations } from '../../wailsjs/go/services/WorkspaceService';
 import { getDocumentKindLabel } from '../constants/documentKinds';
 import { formatAppError } from '../utils/appError';
 
+const pageSize = 5;
+// Сервер проверяет номер страницы через models.ValidatePageNumber.
+const maxPage = 10_000;
+
 type Props = {
   pending?: boolean;
   refreshVersion: number;
@@ -19,6 +23,7 @@ export default function RegistrationDeskTable({ pending = false, refreshVersion,
   const [search, setSearch] = useState('');
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<models.RegistrationDeskPage>();
+  const [paginationTotal, setPaginationTotal] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
@@ -26,7 +31,9 @@ export default function RegistrationDeskTable({ pending = false, refreshVersion,
     setError('');
     Registrations(models.RegistrationDeskFilter.createFrom({ page, pending, mineOnly, search })).then(data => {
       if (!active) return;
-      const last = Math.max(1, Math.ceil(data.total / 5));
+      const total = Math.min(data.total, maxPage * pageSize);
+      setPaginationTotal(total);
+      const last = Math.max(1, Math.ceil(total / pageSize));
       if (page > last) setPage(last);
       else setResult(data);
     }).catch(reason => { if (active) setError(formatAppError(reason)); });
@@ -44,7 +51,7 @@ export default function RegistrationDeskTable({ pending = false, refreshVersion,
       </Space>
       <Table<models.RegistrationDeskRow> size="small" rowKey="id" loading={!result && !error}
         dataSource={result?.items ?? []} scroll={{ x: 540 }} locale={{ emptyText: error ? 'Данные недоступны' : 'Документов нет' }}
-        pagination={{ current: page, pageSize: 5, total: result?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }}
+        pagination={{ current: page, pageSize, total: paginationTotal, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }}
         columns={[
           { title: 'Дата регистрации', dataIndex: 'date', render: (date: string) => dayjs(date).format('DD.MM.YYYY') },
           { title: 'Рег. номер', dataIndex: 'number', render: (number: string, row) => <Button type="link" size="small" onClick={() => onOpen(row.id, row.kind)}>{number}</Button> },

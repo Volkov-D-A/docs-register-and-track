@@ -1,4 +1,4 @@
-import { isDocumentUpdateEvent } from '../events/documentEvents';
+import { isDocumentResyncEvent, isDocumentUpdateEvent } from '../events/documentEvents';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App, Button, Card, Space, Statistic, Table, Typography } from 'antd';
 import { models } from '../../wailsjs/go/models';
@@ -28,6 +28,7 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
   const currentTime = new Date();
   const today = useOrganizationDay();
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [registrationVersion, setRegistrationVersion] = useState(0);
   const [executors, setExecutors] = useState<Record<string, string>>({});
   const [items, setItems] = useState<models.DocumentDeadlineControl[]>([]);
   const canExecute = !!summary?.isDocumentParticipant;
@@ -67,12 +68,28 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
   useEffect(() => {
     const stop = onDeadlinesChanged(() => { void load(); });
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const stopServer = onServerEvent((event) => { if (isDocumentUpdateEvent(event)) { request.current.invalidate(); setCounts([]); setItems([]); setExecutors({}); setRefreshVersion((v) => v + 1); clearTimeout(timer); timer = setTimeout(() => { void load(); }, 100); } });
+    const stopServer = onServerEvent((event) => {
+      if (!isDocumentUpdateEvent(event)) return;
+      if (registration) {
+        if (event.resource === 'controls' && !isDocumentResyncEvent(event)) return;
+        clearTimeout(timer);
+        const refresh = () => setRegistrationVersion(value => value + 1);
+        if (isDocumentResyncEvent(event)) refresh();
+        else timer = setTimeout(refresh, 100);
+      } else if (deadlines) {
+        request.current.invalidate();
+        setCounts([]);
+        setItems([]);
+        setExecutors({});
+        clearTimeout(timer);
+        timer = setTimeout(() => { void load(); }, 100);
+      }
+    });
     const resume = () => { if (window.document.visibilityState === 'hidden') return; setRefreshVersion((value) => value + 1); void load(); };
     window.addEventListener('focus', resume);
     window.document.addEventListener('visibilitychange', resume);
     return () => { stop(); stopServer(); clearTimeout(timer); window.removeEventListener('focus', resume); window.document.removeEventListener('visibilitychange', resume); };
-  }, [load]);
+  }, [load, registration, deadlines]);
   const icons = [<FileTextOutlined />, <WarningOutlined />, <ClockCircleOutlined />, <ClockCircleOutlined />, <CheckCircleOutlined />, <PauseCircleOutlined />];
   const tones = ['new', 'overdue', 'in_progress', 'due_soon', 'acceptance', 'returned'];
   const openDocument = (id: string, kind: string) => setDocument({ id, kind });
@@ -90,8 +107,8 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
     <div className="workspace-overview-row">
       <div className="workspace-work-column">
         {registration && <>
-          <RegistrationDeskTable key={user?.id + '-queue'} pending refreshVersion={refreshVersion} today={today} onOpen={openDocument} />
-          <RegistrationDeskTable key={user?.id + '-history'} refreshVersion={refreshVersion} today={today} onOpen={openDocument} />
+          <RegistrationDeskTable key={user?.id + '-queue'} pending refreshVersion={refreshVersion + registrationVersion} today={today} onOpen={openDocument} />
+          <RegistrationDeskTable key={user?.id + '-history'} refreshVersion={refreshVersion + registrationVersion} today={today} onOpen={openDocument} />
         </>}
         {deadlines && <><Card className="workspace-metrics-panel"><div className="workspace-metrics-grid">
           {metrics.map((metric, index) => <Card key={metric.label} size="small" hoverable role="button" tabIndex={0} aria-label={metric.label}

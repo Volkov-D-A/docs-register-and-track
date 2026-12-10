@@ -1,6 +1,7 @@
 import React from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import RegistrationDeskTable from '../../src/components/RegistrationDeskTable';
 import DeadlineDashboardPage from '../../src/pages/DeadlineDashboardPage';
 import { deadlinesChanged, organizationToday } from '../../src/features/deadlines/deadlineEvents';
 import { deferred, renderWithApp } from '../componentTestUtils';
@@ -143,4 +144,38 @@ test('registration-only desk loads both document tables without deadline request
   fireEvent.click(screen.getByText('Только мои'));
   expect(api.Registrations).toHaveBeenCalledWith(expect.objectContaining({ pending: true, mineOnly: true }));
   expect(api.List).not.toHaveBeenCalled();
+});
+
+test('registration pagination respects the server limit and allows returning after a failed page load', async () => {
+  const firstPage = { items: [{ id: 'doc-1', number: 'ВХ-1', kind: 'incoming_letter' }], total: 50_001, today: 1 };
+  api.Registrations.mockImplementation(async ({ page }) => {
+    if (page === 1) return firstPage;
+    throw new Error('Ошибка загрузки');
+  });
+  renderWithApp(<RegistrationDeskTable pending refreshVersion={0} today="2026-12-10" onOpen={vi.fn()} />);
+  expect(await screen.findByText('Всего · 50001')).toBeInTheDocument();
+  expect(screen.queryByTitle('10001')).toBeNull();
+  fireEvent.click(screen.getByText('10000'));
+  await screen.findByText('Повторить');
+  expect(screen.queryByText('ВХ-1')).toBeNull();
+  fireEvent.click(screen.getByText('1'));
+  expect(await screen.findByText('ВХ-1')).toBeInTheDocument();
+});
+
+test('registration desk ignores control events and batches document and link updates', async () => {
+  vi.useFakeTimers();
+  api.canExecute = api.canControl = false;
+  api.Registrations.mockClear().mockResolvedValue({ items: [], total: 0, today: 0 });
+  const changed = (resource: string) => api.listeners.forEach(listener => listener({ topic: 'document-changed', resource }));
+  try {
+    await act(async () => { renderWithApp(<DeadlineDashboardPage onOpenControls={vi.fn()} onOpenRegister={vi.fn()} />); });
+    expect(api.Registrations).toHaveBeenCalledTimes(2);
+    await act(async () => { changed('controls'); vi.advanceTimersByTime(100); });
+    expect(api.Registrations).toHaveBeenCalledTimes(2);
+    await act(async () => { changed('document'); });
+    await act(async () => { changed('links'); vi.advanceTimersByTime(100); });
+    expect(api.Registrations).toHaveBeenCalledTimes(4);
+    await act(async () => { api.listeners.forEach(listener => listener({ topic: 'access-changed' })); });
+    expect(api.Registrations).toHaveBeenCalledTimes(6);
+  } finally { vi.useRealTimers(); }
 });
