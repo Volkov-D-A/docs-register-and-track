@@ -104,12 +104,11 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
       </div><Typography.Text type="secondary">{workspaceDate(currentTime)}</Typography.Text></div>
       <DocumentSearchPanel onOpenDocument={openDocument} />
     </Space>
-    <div className="workspace-overview-row">
+    {registration ? <div className="workspace-overview-row workspace-registration-row">
+      <RegistrationDeskTable key={user?.id + '-history'} refreshVersion={refreshVersion + registrationVersion} today={today} onOpen={openDocument} />
+      <RegistrationDeskTable key={user?.id + '-queue'} pending refreshVersion={refreshVersion + registrationVersion} today={today} onOpen={openDocument} />
+    </div> : <div className="workspace-overview-row">
       <div className="workspace-work-column">
-        {registration && <>
-          <RegistrationDeskTable key={user?.id + '-queue'} pending refreshVersion={refreshVersion + registrationVersion} today={today} onOpen={openDocument} />
-          <RegistrationDeskTable key={user?.id + '-history'} refreshVersion={refreshVersion + registrationVersion} today={today} onOpen={openDocument} />
-        </>}
         {deadlines && <><Card className="workspace-metrics-panel"><div className="workspace-metrics-grid">
           {metrics.map((metric, index) => <Card key={metric.label} size="small" hoverable role="button" tabIndex={0} aria-label={metric.label}
             className={`workspace-metric-card workspace-metric-card--${tones[index]}`}
@@ -140,7 +139,7 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
         <WorkspaceUserEventsPanel currentTime={currentTime} refreshVersion={refreshVersion} onOpenDocument={openDocument} />
         <RecentDocumentsPanel refreshVersion={refreshVersion} onOpenDocument={openDocument} />
       </div>
-    </div>
+    </div>}
     {document && <LazyDocumentModal documentId={document.id} documentKind={document.kind} open onCancel={() => { setDocument(undefined); setRefreshVersion((value) => value + 1); }} />}
   </div>;
 }

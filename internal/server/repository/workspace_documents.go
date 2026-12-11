@@ -60,13 +60,11 @@ func (r *WorkspaceRepository) RecentDocuments(scopes map[models.DocumentKind]mod
 }
 
 func (r *WorkspaceRepository) Registrations(scopes map[models.DocumentKind]models.DocumentAccessScope, userID string, filter models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error) {
-	args := []interface{}{userID, strings.TrimSpace(filter.Search), (filter.Page - 1) * 5}
+	args := []interface{}{userID, strings.TrimSpace(filter.Search), (filter.Page - 1) * 5, models.OrganizationTimezone}
 	condition := "d.created_by=$1"
 	order := "d.created_at DESC,d.id DESC"
-	todayCount := "0"
+	todayCount := `(SELECT count(*) FROM readable WHERE created_by=$1 AND (created_at AT TIME ZONE $4)::date=(CURRENT_TIMESTAMP AT TIME ZONE $4)::date)`
 	if filter.Pending {
-		args = append(args, models.OrganizationTimezone)
-		todayCount = `(SELECT count(*) FROM readable WHERE created_by=$1 AND (created_at AT TIME ZONE $4)::date=(CURRENT_TIMESTAMP AT TIME ZONE $4)::date)`
 		condition = `d.kind IN ('incoming_letter','citizen_appeal') AND NOT EXISTS (SELECT 1 FROM document_resolutions dr WHERE dr.document_id=d.id AND btrim(dr.resolution)<>'')`
 		if filter.MineOnly {
 			condition += " AND d.created_by=$1"

@@ -138,7 +138,11 @@ test('registration-only desk loads both document tables without deadline request
   api.Registrations.mockResolvedValue({ items: [], total: 0, today: 2 });
   renderWithApp(<DeadlineDashboardPage onOpenControls={vi.fn()} onOpenRegister={vi.fn()} />);
   await screen.findByText('Вы зарегистрировали сегодня · 2');
-  expect(screen.getByText('Мои последние регистрации')).toBeInTheDocument();
+  const history = screen.getByText('Последние зарегистрированные документы');
+  expect(history.parentElement?.parentElement).toContainElement(screen.getByText('Вы зарегистрировали сегодня · 2'));
+  expect(history.compareDocumentPosition(screen.getByText('Без резолюции')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByText('Быстрая регистрация')).toBeNull();
+  expect(screen.queryByLabelText('Поиск по номеру или содержанию')).toBeNull();
   expect(screen.queryByText('Актуальные сроки')).toBeNull();
   expect(screen.queryByRole('group', { name: 'Режим рабочего стола' })).toBeNull();
   fireEvent.click(screen.getByText('Только мои'));

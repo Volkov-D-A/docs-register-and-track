@@ -254,6 +254,10 @@ body {
   margin-bottom: 12px;
 }
 
+.workspace-registration-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .workspace-work-column,
 .workspace-side-column {
   min-width: 0;

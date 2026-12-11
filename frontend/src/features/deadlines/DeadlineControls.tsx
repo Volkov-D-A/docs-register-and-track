@@ -50,6 +50,8 @@ export default function DeadlineControls({ documentId = '', documentKind = '', s
   const mine = !documentId && !seriesId && (!canSeeQueue || (canExecute && preferMine));
   const queue = !mine && canSeeQueue;
   const activeView = view === 'stopped' && !queue ? 'active' : view;
+  const dueDate = Form.useWatch('dueDate', form);
+  const dueDateChanged = !!dueDate && dueDate !== editor?.control?.dueDate;
   const selectedExecutor = Form.useWatch('executorId', form);
   const intervalUnit = Form.useWatch('intervalUnit', form);
   const dayRule = Form.useWatch('dayRule', form);
@@ -192,7 +194,7 @@ export default function DeadlineControls({ documentId = '', documentKind = '', s
           <Form.Item name="executorId" label="Исполнитель" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" labelRender={({ label, value }) => label ?? name(String(value))} options={assignableExecutors.map((item) => ({ value: item.id, label: item.name + (item.institution ? ` · ${item.institution}` : '') }))} /></Form.Item>
           <Form.Item name="coExecutorIds" label="Соисполнители"><Select mode="multiple" showSearch optionFilterProp="label" labelRender={({ label, value }) => label ?? name(String(value))} options={assignableExecutors.filter((item) => item.id !== selectedExecutor).map((item) => ({ value: item.id, label: item.name }))} /></Form.Item>
           <Form.Item name="dueDate" label={isSeriesEditor ? 'Первый плановый срок' : 'Срок'} rules={[{ required: true }]} getValueProps={(value: string) => ({ value: value ? dayjs(value).locale('ru') : null })} normalize={(value: dayjs.Dayjs | null) => value?.format('YYYY-MM-DD') || ''}><DatePicker locale={ruDatePicker} format="DD.MM.YYYY" placeholder="ДД.ММ.ГГГГ" disabled={editor?.mode === 'series-edit'} /></Form.Item>
-          {editor?.mode === 'edit' && <Form.Item name="changeReason" label="Причина переноса срока"><Input.TextArea maxLength={2000} /></Form.Item>}
+          {editor?.mode === 'edit' && <Form.Item name="changeReason" label="Причина переноса срока" rules={dueDateChanged ? [{ required: true, whitespace: true, message: 'Укажите причину переноса срока' }] : []}><Input.TextArea maxLength={2000} /></Form.Item>}
           {isSeriesEditor && <>
             <Form.Item name="intervalUnit" label="Периодичность" rules={[{ required: true }]}><Select options={[{ value: 'day', label: 'Дни' }, { value: 'week', label: 'Недели' }, { value: 'month', label: 'Месяцы' }, { value: 'year', label: 'Годы' }]} /></Form.Item>
             <Form.Item name="intervalValue" label="Интервал" rules={[{ required: true }]}><InputNumber min={1} max={3650} /></Form.Item>

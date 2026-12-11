@@ -131,12 +131,19 @@ test('editing displays Russian dates and sends ISO dates to the service', async 
   renderWithApp(<DeadlineControls documentId="doc-1" />);
   fireEvent.click(await screen.findByRole('button', { name: 'Изменить' }));
   const input = screen.getByLabelText('Срок');
+  const reason = screen.getByLabelText('Причина переноса срока');
+  expect(reason).not.toHaveAttribute('aria-required', 'true');
   expect(input).toHaveValue('10.10.2026');
   fireEvent.change(input, { target: { value: '25.10.2026' } });
   fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
   fireEvent.blur(input);
+  await waitFor(() => expect(reason).toHaveAttribute('aria-required', 'true'));
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-  await waitFor(() => expect(api.Update).toHaveBeenCalledWith('control-1', expect.objectContaining({ dueDate: '2026-10-25', version: 7 })));
+  expect(await screen.findByText('Укажите причину переноса срока')).toBeInTheDocument();
+  expect(api.Update).not.toHaveBeenCalled();
+  fireEvent.change(reason, { target: { value: 'Согласован новый срок' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => expect(api.Update).toHaveBeenCalledWith('control-1', expect.objectContaining({ dueDate: '2026-10-25', changeReason: 'Согласован новый срок', version: 7 })));
 });
 
 
