@@ -17,8 +17,10 @@ const deadlineViolationDateExpr = `CASE WHEN a.status='completed' AND a.executed
 
 // StatisticsRepository предоставляет запросы для раздела статистики.
 type StatisticsRepository struct {
-	db     *database.DB
-	userID uuid.UUID
+	db           *database.DB
+	userID       uuid.UUID
+	departmentID *uuid.UUID
+	full         bool
 }
 
 // NewStatisticsRepository создает новый экземпляр StatisticsRepository.
@@ -30,7 +32,26 @@ func NewStatisticsRepository(db *database.DB) *StatisticsRepository {
 func (r *StatisticsRepository) ForUser(id uuid.UUID) *StatisticsRepository {
 	return &StatisticsRepository{db: r.db, userID: id}
 }
+func (r *StatisticsRepository) ForDepartment(id uuid.UUID) *StatisticsRepository {
+	return &StatisticsRepository{db: r.db, departmentID: &id}
+}
+func (r *StatisticsRepository) ForAll() *StatisticsRepository {
+	return &StatisticsRepository{db: r.db, full: true}
+}
+func (r *StatisticsRepository) deadlinePredicate() string {
+	if r.departmentID != nil {
+		return `EXISTS (SELECT 1 FROM deadline_executors de JOIN users du ON du.id=de.user_id WHERE du.department_id='` + r.departmentID.String() + `'::uuid AND (de.id=a.executor_id OR de.id=ANY(a.co_executor_ids)))`
+	}
+	return r.readPredicate("d")
+}
 func (r *StatisticsRepository) readPredicate(alias string) string {
+	if r.full {
+		return "TRUE"
+	}
+	if r.departmentID != nil {
+		principals := "SELECT id, department_id FROM users WHERE is_active AND department_id='" + r.departmentID.String() + "'::uuid"
+		return alias + ".id IN (" + visibleDocumentsForPrincipals(principals) + "SELECT id FROM visible)"
+	}
 	return documentReadPredicate("'"+r.userID.String()+"'::uuid", alias)
 }
 
@@ -203,7 +224,7 @@ func (r *StatisticsRepository) GetUserOptions() ([]models.StatisticsOption, erro
 }
 
 func (r *StatisticsRepository) GetExecutorOptions() ([]models.StatisticsOption, error) {
-	rows, err := r.db.Query(`SELECT DISTINCT e.id::text,COALESCE(NULLIF(u.full_name,''),e.name) AS name FROM deadline_executors e LEFT JOIN users u ON u.id=e.user_id JOIN document_deadline_controls a ON a.executor_id=e.id JOIN documents d ON d.id=a.document_id WHERE ` + r.readPredicate("d") + ` ORDER BY name`)
+	rows, err := r.db.Query(`SELECT DISTINCT e.id::text,COALESCE(NULLIF(u.full_name,''),e.name) AS name FROM deadline_executors e LEFT JOIN users u ON u.id=e.user_id JOIN document_deadline_controls a ON a.executor_id=e.id JOIN documents d ON d.id=a.document_id WHERE ` + r.deadlinePredicate() + ` ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +255,7 @@ func (r *StatisticsRepository) GetDeadlineMonthlyOverview(yearStart, yearEnd tim
 		LEFT JOIN totals t ON t.month = m.month
 		LEFT JOIN overdue o ON o.month = m.month
 		ORDER BY m.month
-	`, r.readPredicate("d"), deadlineViolationDateExpr, r.readPredicate("d")), yearStart, yearEnd)
+	`, r.deadlinePredicate(), deadlineViolationDateExpr, r.deadlinePredicate()), yearStart, yearEnd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get deadline monthly overview: %w", err)
 	}
@@ -265,7 +286,7 @@ func (r *StatisticsRepository) GetDeadlineMonthlyByExecutor(yearStart, yearEnd t
 		FROM document_deadline_controls a JOIN documents d ON d.id=a.document_id
 		JOIN deadline_executors e ON e.id=a.executor_id
 		LEFT JOIN users u ON u.id = e.user_id
-		WHERE `+r.readPredicate("d")+` AND (a.created_at AT TIME ZONE 'Asia/Yekaterinburg')::date >= $1::date AND (a.created_at AT TIME ZONE 'Asia/Yekaterinburg')::date < $2::date
+		WHERE `+r.deadlinePredicate()+` AND (a.created_at AT TIME ZONE 'Asia/Yekaterinburg')::date >= $1::date AND (a.created_at AT TIME ZONE 'Asia/Yekaterinburg')::date < $2::date
 		GROUP BY month, a.executor_id, u.full_name, e.name
 		ORDER BY month, user_name
 	`, yearStart, yearEnd)
@@ -303,7 +324,7 @@ func (r *StatisticsRepository) GetDeadlineOverdueRating(yearStart, yearEnd time.
 		  AND (%s) < $2::date
 		GROUP BY a.executor_id, u.full_name, e.name
 		ORDER BY count DESC, name
-	`, r.readPredicate("d"), deadlineOverdueCondition, deadlineViolationDateExpr, deadlineViolationDateExpr), yearStart, yearEnd)
+	`, r.deadlinePredicate(), deadlineOverdueCondition, deadlineViolationDateExpr, deadlineViolationDateExpr), yearStart, yearEnd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get deadline overdue rating: %w", err)
 	}
@@ -316,7 +337,7 @@ func (r *StatisticsRepository) GetDeadlineOverdueRating(yearStart, yearEnd time.
 func (r *StatisticsRepository) GetDeadlineStatusCounts() ([]models.StatisticsReportRow, error) {
 	rows, err := r.db.Query(`
 		SELECT status AS key, status AS name, COUNT(*) AS count
-		FROM document_deadline_controls a JOIN documents d ON d.id=a.document_id WHERE ` + r.readPredicate("d") + `
+		FROM document_deadline_controls a JOIN documents d ON d.id=a.document_id WHERE ` + r.deadlinePredicate() + `
 		GROUP BY status
 		ORDER BY status
 	`)
@@ -330,7 +351,7 @@ func (r *StatisticsRepository) GetDeadlineStatusCounts() ([]models.StatisticsRep
 
 // GetDeadlineReport возвращает отчет по контролям за период, сгруппированный по основным исполнителям.
 func (r *StatisticsRepository) GetDeadlineReport(startDate, endDate time.Time, onlyOverdue bool, userID string) ([]models.StatisticsReportRow, error) {
-	where := []string{r.readPredicate("d")}
+	where := []string{r.deadlinePredicate()}
 	args := []any{startDate, endDate}
 	argIdx := 3
 

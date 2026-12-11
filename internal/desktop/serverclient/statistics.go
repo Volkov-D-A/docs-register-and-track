@@ -3,6 +3,7 @@ package serverclient
 import (
 	"context"
 	"net/http"
+	"net/url"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
@@ -14,12 +15,12 @@ type WorkspaceClient interface {
 }
 
 type StatisticsClient interface {
-	GetDocumentStatistics(context.Context) (*models.DocumentStatistics, error)
-	GetDocumentReport(context.Context, string, string, string, string, string, string) (*models.DocumentStatisticsReport, error)
-	GetDocumentFilterOptions(context.Context) (*models.DocumentStatisticsFilters, error)
-	GetDeadlineStatistics(context.Context) (*models.DeadlineStatistics, error)
-	GetDeadlineReport(context.Context, string, string, bool, string) (*models.DeadlineStatisticsReport, error)
-	GetDeadlineFilterOptions(context.Context) (*models.DeadlineStatisticsFilters, error)
+	GetDocumentStatistics(context.Context, string) (*models.DocumentStatistics, error)
+	GetDocumentReport(context.Context, string, string, string, string, string, string, string) (*models.DocumentStatisticsReport, error)
+	GetDocumentFilterOptions(context.Context, string) (*models.DocumentStatisticsFilters, error)
+	GetDeadlineStatistics(context.Context, string) (*models.DeadlineStatistics, error)
+	GetDeadlineReport(context.Context, string, string, string, bool, string) (*models.DeadlineStatisticsReport, error)
+	GetDeadlineFilterOptions(context.Context, string) (*models.DeadlineStatisticsFilters, error)
 	GetSystemStatistics(context.Context) (*models.SystemStatistics, error)
 }
 
@@ -47,38 +48,38 @@ func getStatistics[T any](ctx context.Context, c *Client, path string) (*T, erro
 	return &result, nil
 }
 
-func (c *Client) GetDocumentStatistics(ctx context.Context) (*models.DocumentStatistics, error) {
-	return getStatistics[models.DocumentStatistics](ctx, c, "/api/v1/statistics/documents")
+func (c *Client) GetDocumentStatistics(ctx context.Context, scope string) (*models.DocumentStatistics, error) {
+	return getStatistics[models.DocumentStatistics](ctx, c, "/api/v1/statistics/documents?scope="+url.QueryEscape(scope))
 }
 
-func (c *Client) GetDocumentReport(ctx context.Context, startDate, endDate, groupBy, kindCode, nomenclatureID, userID string) (*models.DocumentStatisticsReport, error) {
+func (c *Client) GetDocumentReport(ctx context.Context, scope string, startDate, endDate, groupBy, kindCode, nomenclatureID, userID string) (*models.DocumentStatisticsReport, error) {
 	var result models.DocumentStatisticsReport
 	req := documentStatisticsReportRequest{StartDate: startDate, EndDate: endDate, GroupBy: groupBy, KindCode: kindCode, NomenclatureID: nomenclatureID, UserID: userID}
-	if err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/statistics/documents/report", req, http.StatusOK, &result); err != nil {
+	if err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/statistics/documents/report?scope="+url.QueryEscape(scope), req, http.StatusOK, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-func (c *Client) GetDocumentFilterOptions(ctx context.Context) (*models.DocumentStatisticsFilters, error) {
-	return getStatistics[models.DocumentStatisticsFilters](ctx, c, "/api/v1/statistics/documents/filters")
+func (c *Client) GetDocumentFilterOptions(ctx context.Context, scope string) (*models.DocumentStatisticsFilters, error) {
+	return getStatistics[models.DocumentStatisticsFilters](ctx, c, "/api/v1/statistics/documents/filters?scope="+url.QueryEscape(scope))
 }
 
-func (c *Client) GetDeadlineStatistics(ctx context.Context) (*models.DeadlineStatistics, error) {
-	return getStatistics[models.DeadlineStatistics](ctx, c, "/api/v1/statistics/controls")
+func (c *Client) GetDeadlineStatistics(ctx context.Context, scope string) (*models.DeadlineStatistics, error) {
+	return getStatistics[models.DeadlineStatistics](ctx, c, "/api/v1/statistics/controls?scope="+url.QueryEscape(scope))
 }
 
-func (c *Client) GetDeadlineReport(ctx context.Context, startDate, endDate string, onlyOverdue bool, userID string) (*models.DeadlineStatisticsReport, error) {
+func (c *Client) GetDeadlineReport(ctx context.Context, scope string, startDate, endDate string, onlyOverdue bool, userID string) (*models.DeadlineStatisticsReport, error) {
 	var result models.DeadlineStatisticsReport
 	req := deadlineStatisticsReportRequest{StartDate: startDate, EndDate: endDate, OnlyOverdue: onlyOverdue, UserID: userID}
-	if err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/statistics/controls/report", req, http.StatusOK, &result); err != nil {
+	if err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/statistics/controls/report?scope="+url.QueryEscape(scope), req, http.StatusOK, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-func (c *Client) GetDeadlineFilterOptions(ctx context.Context) (*models.DeadlineStatisticsFilters, error) {
-	return getStatistics[models.DeadlineStatisticsFilters](ctx, c, "/api/v1/statistics/controls/filters")
+func (c *Client) GetDeadlineFilterOptions(ctx context.Context, scope string) (*models.DeadlineStatisticsFilters, error) {
+	return getStatistics[models.DeadlineStatisticsFilters](ctx, c, "/api/v1/statistics/controls/filters?scope="+url.QueryEscape(scope))
 }
 
 func (c *Client) GetSystemStatistics(ctx context.Context) (*models.SystemStatistics, error) {

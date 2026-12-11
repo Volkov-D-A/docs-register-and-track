@@ -37,10 +37,14 @@ func documentReadPredicate(userPlaceholder, documentAlias string) string {
 // Every seed must refer to the authenticated, active user. UNION terminates cycles
 // and deduplicates multiple executor and link paths before any aggregate/limit.
 func visibleDocumentClosure(user string) string {
+	return visibleDocumentsForPrincipals("SELECT id, department_id FROM users WHERE id=" + user + " AND is_active")
+}
+
+func visibleDocumentsForPrincipals(principals string) string {
 	return `WITH RECURSIVE visible(id) AS (
  (
    WITH principal AS (
-     SELECT id, department_id FROM users WHERE id=` + user + ` AND is_active
+     ` + principals + `
    )
    SELECT d.id FROM principal u
    JOIN document_permissions p ON

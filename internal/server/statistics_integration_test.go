@@ -38,6 +38,11 @@ func TestWorkspaceAndStatisticsAPIEnforceServerPermissionsIntegration(t *testing
 		VALUES ('incoming_letter', 'user', $1, 'register'), ('outgoing_letter', 'user', $1, 'register')`, readerID.String())
 	require.NoError(t, err)
 
+	department := uuid.New()
+	_, err = db.Exec(`INSERT INTO departments(id,name) VALUES($1,'Statistics')`, department)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE users SET department_id=$1,is_document_participant=true WHERE id=$2`, department, readerID)
+	require.NoError(t, err)
 	year := time.Now().In(models.OrganizationLocation()).Year()
 	for i, fixture := range []struct {
 		kind      models.DocumentKind
@@ -109,6 +114,14 @@ func TestWorkspaceAndStatisticsAPIEnforceServerPermissionsIntegration(t *testing
 	require.Equal(t, map[monthCategory]int{{1, "incoming_letter"}: 2, {12, "outgoing_letter"}: 1}, nonZero(stats.DocumentsByKindMonthly))
 	require.Equal(t, map[monthCategory]int{{1, readerID.String()}: 1, {1, adminID.String()}: 1, {12, adminID.String()}: 1}, nonZero(stats.DocumentsByRegistrarMonthly))
 
+	require.Equal(t, http.StatusForbidden, request("/api/v1/statistics/documents?scope=all", readerToken).Code)
+	require.Equal(t, http.StatusForbidden, request("/api/v1/statistics/documents", adminToken).Code)
+	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id,permission) VALUES($1,'full_statistics')`, readerID)
+	require.NoError(t, err)
+	full := request("/api/v1/statistics/documents?scope=all", readerToken)
+	require.Equal(t, http.StatusOK, full.Code, full.Body.String())
+	require.NoError(t, json.NewDecoder(full.Body).Decode(&stats))
+	require.Equal(t, 4, stats.TotalYear)
 	forbidden := request("/api/v1/statistics/system", readerToken)
 	require.Equal(t, http.StatusForbidden, forbidden.Code, forbidden.Body.String())
 	system := request("/api/v1/statistics/system", adminToken)

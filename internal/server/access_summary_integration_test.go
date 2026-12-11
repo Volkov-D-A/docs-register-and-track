@@ -72,7 +72,7 @@ func TestCurrentAccessSummaryMatchesIndividualPermissionChecksIntegration(t *tes
 	readerSummary := getSummary("access-reader")
 	require.Equal(t, []string{models.SystemPermissionReferences}, readerSummary.SystemPermissions)
 	require.True(t, readerSummary.Sections.References)
-	require.True(t, readerSummary.Sections.Statistics)
+	require.False(t, readerSummary.Sections.Statistics)
 	require.True(t, readerSummary.Sections.Reports)
 	access := repository.NewDocumentAccessRepository(db)
 	require.Len(t, readerSummary.DocumentKinds, len(models.AllDocumentKindSpecs()))

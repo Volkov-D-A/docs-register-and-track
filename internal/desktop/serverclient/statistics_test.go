@@ -14,6 +14,7 @@ func TestStatisticsClientUsesTypedAuthenticatedEndpoints(t *testing.T) {
 	requestNumber := 0
 	client := userClientWithToken(t, func(r *http.Request) (*http.Response, error) {
 		requestNumber++
+		assert.Equal(t, "department", r.URL.Query().Get("scope"))
 		assert.Equal(t, "Bearer session-token", r.Header.Get("Authorization"))
 		switch requestNumber {
 		case 1:
@@ -36,9 +37,9 @@ func TestStatisticsClientUsesTypedAuthenticatedEndpoints(t *testing.T) {
 		}
 	})
 
-	_, err := client.GetDocumentStatistics(context.Background())
+	_, err := client.GetDocumentStatistics(context.Background(), "department")
 	require.NoError(t, err)
-	_, err = client.GetDocumentReport(context.Background(), "2026-01-01", "2026-09-01", "kind", "incoming_letter", "nomenclature-1", "registrar-2")
+	_, err = client.GetDocumentReport(context.Background(), "department", "2026-01-01", "2026-09-01", "kind", "incoming_letter", "nomenclature-1", "registrar-2")
 	require.NoError(t, err)
 	assert.Equal(t, 2, requestNumber)
 }

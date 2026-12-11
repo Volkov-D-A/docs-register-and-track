@@ -13,7 +13,7 @@ const DocumentCharts = lazy(() => import('./DocumentCharts'));
 const { Text } = Typography;
 const thisYearRange = (): [dayjs.Dayjs, dayjs.Dayjs] => [dayjs().startOf('year'), dayjs().endOf('year')];
 
-const DocumentStatisticsTab: React.FC = () => {
+const DocumentStatisticsTab: React.FC<{ scope: string }> = ({ scope }) => {
   const { message } = App.useApp();
   const [stats, setStats] = useState<any>(null);
   const [filters, setFilters] = useState<any>({ kinds: [], nomenclature: [], users: [] });
@@ -36,7 +36,7 @@ const DocumentStatisticsTab: React.FC = () => {
     await Promise.all([
       runLatestStats(async () => {
         const { GetDocumentStatistics } = await import('../../../wailsjs/go/services/StatisticsService');
-        return GetDocumentStatistics();
+        return GetDocumentStatistics(scope);
       }, {
         onSuccess: setStats,
         onError: (err) => message.error(formatAppError(err)),
@@ -44,26 +44,26 @@ const DocumentStatisticsTab: React.FC = () => {
       }),
       runLatestFilters(async () => {
         const { GetDocumentFilterOptions } = await import('../../../wailsjs/go/services/StatisticsService');
-        return GetDocumentFilterOptions();
+        return GetDocumentFilterOptions(scope);
       }, {
         onSuccess: (nextFilters) => setFilters(nextFilters || { kinds: [], nomenclature: [], users: [] }),
         onError: (err) => message.error(formatAppError(err)),
         onSettled: () => setFiltersLoading(false),
       }),
     ]);
-  }, [message, runLatestFilters, runLatestStats]);
+  }, [scope, message, runLatestFilters, runLatestStats]);
 
   const loadReport = useCallback(async () => {
     setReportLoading(true);
     await runLatestReport(async () => {
       const { GetDocumentReport } = await import('../../../wailsjs/go/services/StatisticsService');
-      return GetDocumentReport(range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD'), groupBy, kind || '', nomenclature || '', user || '');
+      return GetDocumentReport(scope, range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD'), groupBy, kind || '', nomenclature || '', user || '');
     }, {
       onSuccess: setReport,
       onError: (err) => message.error(formatAppError(err)),
       onSettled: () => setReportLoading(false),
     });
-  }, [groupBy, kind, message, nomenclature, range, runLatestReport, user]);
+  }, [scope, groupBy, kind, message, nomenclature, range, runLatestReport, user]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -1,8 +1,9 @@
 package models
 
 const (
-	SystemPermissionAdmin      = "admin"
-	SystemPermissionReferences = "references"
+	SystemPermissionFullStatistics = "full_statistics"
+	SystemPermissionAdmin          = "admin"
+	SystemPermissionReferences     = "references"
 )
 
 // UserDocumentPermissionRule описывает прямое назначение действия пользователю.

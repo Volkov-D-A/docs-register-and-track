@@ -560,6 +560,7 @@ export namespace dto {
 	    }
 	}
 	export class CurrentAccessSummary {
+	    canViewDepartmentStatistics: boolean;
 	    isDocumentParticipant: boolean;
 	    sections: AccessSections;
 	    documentKinds: DocumentKindAccessSummary[];
@@ -571,6 +572,7 @@ export namespace dto {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.canViewDepartmentStatistics = source["canViewDepartmentStatistics"];
 	        this.isDocumentParticipant = source["isDocumentParticipant"];
 	        this.sections = this.convertValues(source["sections"], AccessSections);
 	        this.documentKinds = this.convertValues(source["documentKinds"], DocumentKindAccessSummary);

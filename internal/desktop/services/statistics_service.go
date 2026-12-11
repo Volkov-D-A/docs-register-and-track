@@ -24,58 +24,58 @@ func statisticsClientContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 2*time.Minute)
 }
 
-func (s *StatisticsService) GetDocumentStatistics() (*models.DocumentStatistics, error) {
+func (s *StatisticsService) GetDocumentStatistics(scope string) (*models.DocumentStatistics, error) {
 	if s.server == nil {
 		return nil, errStatisticsClientNotConfigured
 	}
 	ctx, cancel := statisticsClientContext()
 	defer cancel()
-	return s.server.GetDocumentStatistics(ctx)
+	return s.server.GetDocumentStatistics(ctx, scope)
 }
 
-func (s *StatisticsService) GetDocumentReport(startDateStr, endDateStr, groupBy, kindCode, nomenclatureID, userID string) (*models.DocumentStatisticsReport, error) {
+func (s *StatisticsService) GetDocumentReport(scope string, startDateStr, endDateStr, groupBy, kindCode, nomenclatureID, userID string) (*models.DocumentStatisticsReport, error) {
 	if s.server == nil {
 		return nil, errStatisticsClientNotConfigured
 	}
 	ctx, cancel := statisticsClientContext()
 	defer cancel()
-	return s.server.GetDocumentReport(ctx, startDateStr, endDateStr, groupBy, kindCode, nomenclatureID, userID)
+	return s.server.GetDocumentReport(ctx, scope, startDateStr, endDateStr, groupBy, kindCode, nomenclatureID, userID)
 }
 
-func (s *StatisticsService) GetDocumentFilterOptions() (*models.DocumentStatisticsFilters, error) {
+func (s *StatisticsService) GetDocumentFilterOptions(scope string) (*models.DocumentStatisticsFilters, error) {
 	if s.server == nil {
 		return nil, errStatisticsClientNotConfigured
 	}
 	ctx, cancel := statisticsClientContext()
 	defer cancel()
-	return s.server.GetDocumentFilterOptions(ctx)
+	return s.server.GetDocumentFilterOptions(ctx, scope)
 }
 
-func (s *StatisticsService) GetDeadlineStatistics() (*models.DeadlineStatistics, error) {
+func (s *StatisticsService) GetDeadlineStatistics(scope string) (*models.DeadlineStatistics, error) {
 	if s.server == nil {
 		return nil, errStatisticsClientNotConfigured
 	}
 	ctx, cancel := statisticsClientContext()
 	defer cancel()
-	return s.server.GetDeadlineStatistics(ctx)
+	return s.server.GetDeadlineStatistics(ctx, scope)
 }
 
-func (s *StatisticsService) GetDeadlineReport(startDateStr, endDateStr string, onlyOverdue bool, userID string) (*models.DeadlineStatisticsReport, error) {
+func (s *StatisticsService) GetDeadlineReport(scope string, startDateStr, endDateStr string, onlyOverdue bool, userID string) (*models.DeadlineStatisticsReport, error) {
 	if s.server == nil {
 		return nil, errStatisticsClientNotConfigured
 	}
 	ctx, cancel := statisticsClientContext()
 	defer cancel()
-	return s.server.GetDeadlineReport(ctx, startDateStr, endDateStr, onlyOverdue, userID)
+	return s.server.GetDeadlineReport(ctx, scope, startDateStr, endDateStr, onlyOverdue, userID)
 }
 
-func (s *StatisticsService) GetDeadlineFilterOptions() (*models.DeadlineStatisticsFilters, error) {
+func (s *StatisticsService) GetDeadlineFilterOptions(scope string) (*models.DeadlineStatisticsFilters, error) {
 	if s.server == nil {
 		return nil, errStatisticsClientNotConfigured
 	}
 	ctx, cancel := statisticsClientContext()
 	defer cancel()
-	return s.server.GetDeadlineFilterOptions(ctx)
+	return s.server.GetDeadlineFilterOptions(ctx, scope)
 }
 
 func (s *StatisticsService) GetSystemStatistics() (*models.SystemStatistics, error) {

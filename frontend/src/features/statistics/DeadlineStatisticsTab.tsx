@@ -13,7 +13,7 @@ const DeadlineCharts = lazy(() => import('./DeadlineCharts'));
 const { Text } = Typography;
 const thisYearRange = (): [dayjs.Dayjs, dayjs.Dayjs] => [dayjs().startOf('year'), dayjs().endOf('year')];
 
-const DeadlineStatisticsTab: React.FC = () => {
+const DeadlineStatisticsTab: React.FC<{ scope: string }> = ({ scope }) => {
   const { message } = App.useApp();
   const [stats, setStats] = useState<any>(null);
   const [filters, setFilters] = useState<any>({ users: [] });
@@ -33,7 +33,7 @@ const DeadlineStatisticsTab: React.FC = () => {
     await Promise.all([
       runLatestStats(async () => {
         const { GetDeadlineStatistics } = await import('../../../wailsjs/go/services/StatisticsService');
-        return GetDeadlineStatistics();
+        return GetDeadlineStatistics(scope);
       }, {
         onSuccess: setStats,
         onError: (err) => message.error(formatAppError(err)),
@@ -41,25 +41,25 @@ const DeadlineStatisticsTab: React.FC = () => {
       }),
       runLatestFilters(async () => {
         const { GetDeadlineFilterOptions } = await import('../../../wailsjs/go/services/StatisticsService');
-        return GetDeadlineFilterOptions();
+        return GetDeadlineFilterOptions(scope);
       }, {
         onSuccess: (nextFilters) => setFilters(nextFilters || { users: [] }),
         onError: (err) => message.error(formatAppError(err)),
         onSettled: () => setFiltersLoading(false),
       }),
     ]);
-  }, [message, runLatestFilters, runLatestStats]);
+  }, [scope, message, runLatestFilters, runLatestStats]);
   const loadReport = useCallback(async () => {
     setReportLoading(true);
     await runLatestReport(async () => {
       const { GetDeadlineReport } = await import('../../../wailsjs/go/services/StatisticsService');
-      return GetDeadlineReport(range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD'), onlyOverdue, user || '');
+      return GetDeadlineReport(scope, range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD'), onlyOverdue, user || '');
     }, {
       onSuccess: setReport,
       onError: (err) => message.error(formatAppError(err)),
       onSettled: () => setReportLoading(false),
     });
-  }, [message, onlyOverdue, range, runLatestReport, user]);
+  }, [scope, message, onlyOverdue, range, runLatestReport, user]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = onServerEvent((event) => {

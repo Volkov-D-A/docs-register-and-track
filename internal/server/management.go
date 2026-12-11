@@ -69,7 +69,7 @@ type managementAPI struct {
 	links                              func(*models.User) linkAPI
 	journal                            func(*models.User) journalAPI
 	workspace                          func(*models.User) workspaceAPI
-	statistics                         func(*models.User) statisticsAPI
+	statistics                         func(*models.User, string) statisticsAPI
 	reporting                          func(*models.User) *serverservices.ReportingService
 	adminAudit                         func(*models.User) adminAuditAPI
 	outboxAdmin                        func(*models.User) outboxAdminAPI
@@ -215,9 +215,16 @@ func newManagementAPI(app *App) *managementAPI {
 			documentAccess := serverservices.NewDocumentAccessService(principal, access, documents)
 			return serverservices.NewWorkspaceService(workspace, principal, documentAccess)
 		},
-		statistics: func(user *models.User) statisticsAPI {
+		statistics: func(user *models.User, scope string) statisticsAPI {
+			store := statistics
+			switch scope {
+			case "department":
+				store = statistics.ForDepartment(*user.DepartmentID)
+			case "all":
+				store = statistics.ForAll()
+			}
 			return serverservices.NewStatisticsService(
-				statistics.ForUser(user.ID), requestDocumentPrincipal{user: user},
+				store, requestDocumentPrincipal{user: user},
 				serverservices.StatisticsOptions{
 					Diagnostics: newServerDiagnostics(app, outboxRepo, repository.NewServerSessionRepository(app.db)),
 				})

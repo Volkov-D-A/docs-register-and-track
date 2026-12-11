@@ -7,7 +7,7 @@ import 'dayjs/locale/ru';
 import ruDatePicker from 'antd/es/date-picker/locale/ru_RU';
 import { models } from '../../../wailsjs/go/models';
 import * as service from '../../../wailsjs/go/services/DeadlineControlService';
-import { useDocumentKindAccess } from '../../hooks/useDocumentKindAccess';
+import { useCurrentAccessSummary } from '../../hooks/useCurrentAccessSummary';
 import { useOrganizationDay } from '../../hooks/useOrganizationDay';
 import { useAuthStore } from '../../store/useAuthStore';
 import { onServerEvent } from '../../events/serverEvents';
@@ -24,9 +24,9 @@ const statusLabel: Record<string, string> = { active: 'Активен', complete
 export default function DeadlineControls({ documentId = '', documentKind = '', seriesId = '', initialView, onOpenDocument }: Props) {
   const { message, modal } = App.useApp();
   const userId = useAuthStore((state) => state.user?.id);
-  const { ready, hasAction, hasAnyAction } = useDocumentKindAccess();
+  const { summary, ready, hasAction, hasAnyAction } = useCurrentAccessSummary();
   const [view, setView] = useState(initialView?.seriesStoppedOnly ? 'stopped' : (initialView?.status ?? 'active'));
-  const [mine, setMine] = useState(initialView?.mineOnly ?? (!documentId && !seriesId));
+  const [preferMine, setMine] = useState(initialView?.mineOnly ?? true);
   const [overdue, setOverdue] = useState(initialView?.overdueOnly ?? false);
   const [dueFrom, setDueFrom] = useState(initialView?.dueFrom || '');
   const [dueTo, setDueTo] = useState(initialView?.dueTo || '');
@@ -46,6 +46,8 @@ export default function DeadlineControls({ documentId = '', documentKind = '', s
   const today = useOrganizationDay();
   const canCreate = ready && !!documentId && hasAction(documentKind, 'control_deadlines');
   const canSeeQueue = ready && hasAnyAction('control_deadlines');
+  const canExecute = !!summary?.isDocumentParticipant;
+  const mine = !documentId && !seriesId && (!canSeeQueue || (canExecute && preferMine));
   const queue = !mine && canSeeQueue;
   const activeView = view === 'stopped' && !queue ? 'active' : view;
   const selectedExecutor = Form.useWatch('executorId', form);
@@ -142,7 +144,7 @@ export default function DeadlineControls({ documentId = '', documentKind = '', s
     {canCreate && <Button style={{ marginBottom: 16 }} type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => openEditor('create')}>Установить контроль</Button>}
     {!documentId && !seriesId && <div className="deadline-page-heading"><div className="workspace-heading">
       <Typography.Title level={4} style={{ margin: 0 }}>Контроль сроков</Typography.Title>
-      {canSeeQueue && <span className="workspace-modes" role="group" aria-label="Режим контроля сроков">
+      {canExecute && canSeeQueue && <span className="workspace-modes" role="group" aria-label="Режим контроля сроков">
         {'( '}<Button type="link" size="small" aria-pressed={mine} className={`workspace-mode-link${mine ? ' workspace-mode-link--active' : ''}`} onClick={() => { setMine(true); if (view === 'stopped') setView('active'); setPage(1); }}>мои сроки</Button>
         {' / '}<Button type="link" size="small" aria-pressed={!mine} className={`workspace-mode-link${!mine ? ' workspace-mode-link--active' : ''}`} onClick={() => { setMine(false); setPage(1); }}>контроль</Button>{' )'}
       </span>}

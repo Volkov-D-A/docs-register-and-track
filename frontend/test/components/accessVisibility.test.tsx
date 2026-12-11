@@ -6,6 +6,8 @@ import SettingsPage from '../../src/pages/SettingsPage';
 import { useAuthStore } from '../../src/store/useAuthStore';
 import { renderWithApp } from '../componentTestUtils';
 
+const summary = vi.hoisted(() => ({ canViewDepartmentStatistics: false, systemPermissions: [] as string[] }));
+vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({ useCurrentAccessSummary: () => ({ summary }) }));
 vi.mock('../../src/features/statistics/DocumentStatisticsTab', () => ({ default: () => <div>documents statistics content</div> }));
 vi.mock('../../src/features/statistics/DeadlineStatisticsTab', () => ({ default: () => <div>controls statistics content</div> }));
 vi.mock('../../src/features/statistics/SystemStatisticsTab', () => ({ default: () => <div>system statistics content</div> }));
@@ -35,13 +37,17 @@ afterEach(() => {
 });
 
 describe('permission-based page visibility', () => {
-  test('business statistics are available without separate permissions', () => {
-    setPermissions([]);
+  test.each([[false, false], [true, false], [false, true], [true, true]])('statistics visibility for department=%s and full=%s', (department, full) => {
+    summary.canViewDepartmentStatistics = department;
+    summary.systemPermissions = full ? ['full_statistics'] : [];
     renderWithApp(<StatisticsPage />);
-
-    expect(screen.getByRole('tab', { name: 'Документы' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Контроль сроков' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Системная' })).not.toBeInTheDocument();
+    expect(!!screen.queryByRole('tab', { name: 'Документы' })).toBe(department || full);
+    expect(!!screen.queryByRole('group', { name: 'Область статистики' })).toBe(department && full);
+    if (department && full) {
+      expect(screen.getByRole('button', { name: 'статистика отдела' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'вся' }));
+      expect(screen.getByRole('button', { name: 'вся' })).toHaveAttribute('aria-pressed', 'true');
+    }
   });
 
   test('technical diagnostics are shown only in administrator settings', async () => {

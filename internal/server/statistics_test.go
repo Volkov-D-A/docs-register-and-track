@@ -43,10 +43,10 @@ func (*fakeStatisticsAPI) GetSystemStatistics() (*models.SystemStatistics, error
 	return &models.SystemStatistics{}, nil
 }
 func TestWorkspaceAndStatisticsAPIsRequireSessionAndUsePrincipal(t *testing.T) {
-	api, _, token := authenticatedUserAPI(t, nil)
+	api, _, token := authenticatedUserAPI(t, []string{models.SystemPermissionFullStatistics})
 	statistics := &fakeStatisticsAPI{}
 	var statisticsPrincipal uuid.UUID
-	api.statistics = func(user *models.User) statisticsAPI { statisticsPrincipal = user.ID; return statistics }
+	api.statistics = func(user *models.User, scope string) statisticsAPI { statisticsPrincipal = user.ID; return statistics }
 	unauthorized := httptest.NewRecorder()
 	api.Handler().ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/v1/statistics/documents", nil))
 	assert.Equal(t, http.StatusUnauthorized, unauthorized.Code)
@@ -78,7 +78,7 @@ func (f *fakeWorkspaceAPI) GetRecentDocuments() (*dto.WorkspaceDocuments, error)
 }
 
 func TestWorkspaceRecentDocumentsEndpointUsesAuthenticatedPrincipal(t *testing.T) {
-	api, _, token := authenticatedUserAPI(t, nil)
+	api, _, token := authenticatedUserAPI(t, []string{models.SystemPermissionFullStatistics})
 	var principal uuid.UUID
 	api.workspace = func(user *models.User) workspaceAPI { principal = user.ID; return &fakeWorkspaceAPI{} }
 	unauthorized := httptest.NewRecorder()

@@ -57,7 +57,7 @@ const UsersTab: React.FC = () => {
   const buildSystemPermissionsFormValue = (profile?: any) => (
     (profile?.systemPermissions || [])
       .filter((permission: any) => permission?.isAllowed)
-      .filter((permission: any) => ['admin','references'].includes(permission.permission))
+      .filter((permission: any) => ['admin','references','full_statistics'].includes(permission.permission))
       .map((permission: any) => permission.permission)
   );
 
@@ -227,6 +227,7 @@ const UsersTab: React.FC = () => {
   const systemPermissionLabels: Record<string, string> = {
     admin: 'Администратор',
     references: 'Справочники',
+    full_statistics: 'Полная статистика',
   };
 
   const isBruteforceLocked = (user: any) => !user?.isActive && (user?.failedLoginAttempts || 0) >= 5;
@@ -356,6 +357,7 @@ const UsersTab: React.FC = () => {
                 <Checkbox.Group options={[
                   { label: 'Администратор', value: 'admin' },
                   { label: 'Справочники', value: 'references' },
+                  { label: 'Полная статистика', value: 'full_statistics' },
                 ]} />
               </Form.Item>
               <Typography.Title level={5} style={{ marginTop: 0, marginBottom: 6 }}>Права на документы</Typography.Title>

@@ -4,12 +4,13 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import DeadlineControls from '../../src/features/deadlines/DeadlineControls';
 import { organizationToday } from '../../src/features/deadlines/deadlineEvents';
 import { renderWithApp } from '../componentTestUtils';
-const api = vi.hoisted(() => ({ List: vi.fn(), ListExecutors: vi.fn(), Create: vi.fn(), CreateSeries: vi.fn(), Complete: vi.fn(), Update: vi.fn(), GetSeries: vi.fn(), canControl: false, canCreate: false, listeners: [] as Array<(event: { topic: string }) => void> }));
+const api = vi.hoisted(() => ({ List: vi.fn(), ListExecutors: vi.fn(), Create: vi.fn(), CreateSeries: vi.fn(), Complete: vi.fn(), Update: vi.fn(), GetSeries: vi.fn(), canControl: false, canCreate: false, canExecute: true, listeners: [] as Array<(event: { topic: string }) => void> }));
 vi.mock('../../wailsjs/go/services/DeadlineControlService', () => api);
-vi.mock('../../src/hooks/useDocumentKindAccess', () => ({ useDocumentKindAccess: () => ({ ready: true, hasAction: () => api.canCreate, hasAnyAction: () => api.canControl }) }));
+vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({ useCurrentAccessSummary: () => ({ summary: { isDocumentParticipant: api.canExecute }, ready: true, hasAction: () => api.canCreate, hasAnyAction: () => api.canControl }) }));
 vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string }) => void) => { api.listeners.push(listener); return () => { api.listeners = api.listeners.filter((item) => item !== listener); }; } }));
 const control = { id: 'control-1', documentId: 'doc-1', documentKind: 'incoming_letter', subject: 'Проверить ответ', executorId: 'person-1', coExecutorIds: [], status: 'active', dueDate: '2026-10-10', version: 7, canManage: true };
 beforeEach(() => {
+  api.canExecute = true;
   api.canCreate = false;
   api.canControl = false;
   api.List.mockResolvedValue({ items: [control], total: 1 });
@@ -65,6 +66,15 @@ test.each(['access-changed', 'resync'])('%s discards a response that arrives bef
       expect(screen.queryByText(control.subject)).not.toBeInTheDocument();
     } finally { unmount(); }
   } finally { vi.useRealTimers(); }
+});
+
+test.each([true, false])('single-role user opens the available mode (manager=%s)', async (manager) => {
+  api.canControl = manager;
+  api.canExecute = !manager;
+  renderWithApp(<DeadlineControls initialView={{ mineOnly: manager }} />);
+  await screen.findByText('Проверить ответ');
+  expect(screen.queryByRole('group', { name: 'Режим контроля сроков' })).not.toBeInTheDocument();
+  expect(api.List).toHaveBeenLastCalledWith(expect.objectContaining({ manageOnly: manager, mineOnly: !manager }));
 });
 
 test('deadline presets and reset send matching server filters', async () => {

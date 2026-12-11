@@ -65,7 +65,7 @@ func (api *managementAPI) updateUserAccessProfile(w http.ResponseWriter, r *http
 		}
 	}
 	for _, permission := range req.SystemPermissions {
-		if permission.Permission != models.SystemPermissionAdmin && permission.Permission != models.SystemPermissionReferences {
+		if permission.Permission != models.SystemPermissionAdmin && permission.Permission != models.SystemPermissionReferences && permission.Permission != models.SystemPermissionFullStatistics {
 			writeUserError(w, models.NewBadRequest("неизвестное системное право"))
 			return
 		}
@@ -200,14 +200,16 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 	}
 
 	systemPermissions := make([]string, 0)
-	for _, permission := range []string{models.SystemPermissionAdmin, models.SystemPermissionReferences} {
+	for _, permission := range []string{models.SystemPermissionAdmin, models.SystemPermissionReferences, models.SystemPermissionFullStatistics} {
 		if contains(user.SystemPermissions, permission) {
 			systemPermissions = append(systemPermissions, permission)
 		}
 	}
+	departmentStatistics := user.IsDocumentParticipant && user.DepartmentID != nil
 	documentDomainAccess := true
 	writeJSON(w, http.StatusOK, &dto.CurrentAccessSummary{
-		IsDocumentParticipant: user.IsDocumentParticipant,
+		CanViewDepartmentStatistics: departmentStatistics,
+		IsDocumentParticipant:       user.IsDocumentParticipant,
 		Sections: dto.AccessSections{
 			Dashboard:  documentDomainAccess,
 			Incoming:   pageAccess[string(models.DocumentKindIncomingLetter)],
@@ -216,7 +218,7 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 			Orders:     pageAccess[string(models.DocumentKindAdministrativeOrder)],
 			Controls:   true,
 			References: contains(systemPermissions, models.SystemPermissionReferences),
-			Statistics: true,
+			Statistics: departmentStatistics || contains(systemPermissions, models.SystemPermissionFullStatistics),
 			Reports:    true,
 			Settings:   contains(systemPermissions, models.SystemPermissionAdmin),
 		},

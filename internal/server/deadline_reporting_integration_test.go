@@ -173,3 +173,28 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	require.Empty(t, options.Organizations)
 	require.Empty(t, options.Nomenclature)
 }
+
+func TestDepartmentStatisticsDocumentsAndControlsIntegration(t *testing.T) {
+	f := newDeadlineFixture(t)
+	dept := uuid.New()
+	_, err := f.db.Exec(`INSERT INTO departments(id,name) VALUES($1,'Statistics department')`, dept)
+	require.NoError(t, err)
+	_, err = f.db.Exec(`UPDATE users SET department_id=$1 WHERE id IN ($2,$3)`, dept, f.users[2], f.users[3])
+	require.NoError(t, err)
+	_, err = f.db.Exec(`INSERT INTO document_deadline_controls(id, document_id, created_by, executor_id, co_executor_ids, subject, due_date)
+ VALUES(gen_random_uuid(),$1,$2,$3,ARRAY[$4::uuid],'both','2026-10-10'),
+ (gen_random_uuid(),$1,$2,$2,ARRAY[$3::uuid],'coexecutor only','2026-10-10'),
+ (gen_random_uuid(),$1,$2,$2,'{}','outside department','2026-10-10')`, f.docs[0], f.users[0], f.users[2], f.users[3])
+	require.NoError(t, err)
+	_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$4),($3,$2,'related',$4)`, f.docs[0], f.docs[1], f.docs[2], f.users[0])
+	require.NoError(t, err)
+	repo := repository.NewStatisticsRepository(database.Wrap(f.db)).ForDepartment(dept)
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	total, err := repo.GetDocumentTotalByYear(start, start.AddDate(1, 0, 0))
+	require.NoError(t, err)
+	require.Equal(t, 3, total)
+	states, err := repo.GetDeadlineStatusCounts()
+	require.NoError(t, err)
+	require.Len(t, states, 1)
+	require.Equal(t, 2, states[0].Count)
+}

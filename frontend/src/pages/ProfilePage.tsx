@@ -85,6 +85,7 @@ const ProfilePage: React.FC = () => {
     const roleNameMap: Record<string, string> = {
         'admin': 'Администратор',
         'references': 'Справочники',
+        'full_statistics': 'Полная статистика',
     };
     return (
         <div style={{ padding: '0 24px 24px' }}>

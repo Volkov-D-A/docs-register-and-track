@@ -40,8 +40,33 @@ type deadlineStatisticsReportRequest struct {
 func (api *managementAPI) workspaceService(r *http.Request) workspaceAPI {
 	return api.workspace(authenticatedFromContext(r.Context()).User)
 }
-func (api *managementAPI) statisticsService(r *http.Request) statisticsAPI {
-	return api.statistics(authenticatedFromContext(r.Context()).User)
+func (api *managementAPI) statisticsService(w http.ResponseWriter, r *http.Request) statisticsAPI {
+	user := authenticatedFromContext(r.Context()).User
+	scope := r.URL.Query().Get("scope")
+	department := user.IsDocumentParticipant && user.DepartmentID != nil
+	full := contains(user.SystemPermissions, models.SystemPermissionFullStatistics)
+	if scope == "" {
+		if department {
+			scope = "department"
+		} else {
+			scope = "all"
+		}
+	}
+	switch scope {
+	case "department":
+		if department {
+			return api.statistics(user, scope)
+		}
+	case "all":
+		if full {
+			return api.statistics(user, scope)
+		}
+	default:
+		writeUserError(w, models.NewBadRequest("неизвестная область статистики"))
+		return nil
+	}
+	writeUserError(w, models.ErrForbidden)
+	return nil
 }
 
 func writeStatisticsResult(w http.ResponseWriter, result any, err error) {
@@ -53,23 +78,39 @@ func writeStatisticsResult(w http.ResponseWriter, result any, err error) {
 }
 
 func (api *managementAPI) getDocumentStatistics(w http.ResponseWriter, r *http.Request) {
-	result, err := api.statisticsService(r).GetDocumentStatistics()
+	svc := api.statisticsService(w, r)
+	if svc == nil {
+		return
+	}
+	result, err := svc.GetDocumentStatistics()
 	writeStatisticsResult(w, result, err)
 }
 func (api *managementAPI) getDocumentStatisticsFilters(w http.ResponseWriter, r *http.Request) {
-	result, err := api.statisticsService(r).GetDocumentFilterOptions()
+	svc := api.statisticsService(w, r)
+	if svc == nil {
+		return
+	}
+	result, err := svc.GetDocumentFilterOptions()
 	writeStatisticsResult(w, result, err)
 }
 func (api *managementAPI) getDeadlineStatistics(w http.ResponseWriter, r *http.Request) {
-	result, err := api.statisticsService(r).GetDeadlineStatistics()
+	svc := api.statisticsService(w, r)
+	if svc == nil {
+		return
+	}
+	result, err := svc.GetDeadlineStatistics()
 	writeStatisticsResult(w, result, err)
 }
 func (api *managementAPI) getDeadlineStatisticsFilters(w http.ResponseWriter, r *http.Request) {
-	result, err := api.statisticsService(r).GetDeadlineFilterOptions()
+	svc := api.statisticsService(w, r)
+	if svc == nil {
+		return
+	}
+	result, err := svc.GetDeadlineFilterOptions()
 	writeStatisticsResult(w, result, err)
 }
 func (api *managementAPI) getSystemStatistics(w http.ResponseWriter, r *http.Request) {
-	result, err := api.statisticsService(r).GetSystemStatistics()
+	result, err := api.statistics(authenticatedFromContext(r.Context()).User, "").GetSystemStatistics()
 	writeStatisticsResult(w, result, err)
 }
 func (api *managementAPI) getDocumentStatisticsReport(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +119,11 @@ func (api *managementAPI) getDocumentStatisticsReport(w http.ResponseWriter, r *
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
-	result, err := api.statisticsService(r).GetDocumentReport(req.StartDate, req.EndDate, req.GroupBy, req.KindCode, req.NomenclatureID, req.UserID)
+	svc := api.statisticsService(w, r)
+	if svc == nil {
+		return
+	}
+	result, err := svc.GetDocumentReport(req.StartDate, req.EndDate, req.GroupBy, req.KindCode, req.NomenclatureID, req.UserID)
 	writeStatisticsResult(w, result, err)
 }
 
@@ -88,7 +133,11 @@ func (api *managementAPI) getDeadlineStatisticsReport(w http.ResponseWriter, r *
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
-	result, err := api.statisticsService(r).GetDeadlineReport(req.StartDate, req.EndDate, req.OnlyOverdue, req.UserID)
+	svc := api.statisticsService(w, r)
+	if svc == nil {
+		return
+	}
+	result, err := svc.GetDeadlineReport(req.StartDate, req.EndDate, req.OnlyOverdue, req.UserID)
 	writeStatisticsResult(w, result, err)
 }
 

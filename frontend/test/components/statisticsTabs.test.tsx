@@ -25,7 +25,7 @@ describe('statistics tabs reject stale report responses', () => {
         GetDocumentReport: getReport,
       },
     });
-    renderWithApp(<DocumentStatisticsTab />);
+    renderWithApp(<DocumentStatisticsTab scope="department" />);
     await waitFor(() => expect(getReport).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole('radio', { name: 'Дело' }));
@@ -55,7 +55,7 @@ describe('statistics tabs reject stale report responses', () => {
         GetDeadlineReport: getReport,
       },
     });
-    renderWithApp(<DeadlineStatisticsTab />);
+    renderWithApp(<DeadlineStatisticsTab scope="department" />);
     await waitFor(() => expect(getReport).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByText('С нарушением сроков'));
@@ -77,7 +77,7 @@ test('statistics clear visible totals and ignore old responses when access is re
  const pending=deferred<any>();const next=deferred<any>();
  const report=vi.fn().mockResolvedValueOnce({total:3,rows:[{key:'visible',name:'Доступный исполнитель',count:3}]}).mockImplementationOnce(()=>pending.promise).mockImplementation(()=>next.promise);
  installWailsMock({StatisticsService:{GetDeadlineStatistics:vi.fn().mockResolvedValue({year:2026,monthlyTotals:[],monthlyByExecutor:[],overdueRating:[],statusCounts:[]}),GetDeadlineFilterOptions:vi.fn().mockResolvedValue({users:[]}),GetDeadlineReport:report}});
- renderWithApp(<DeadlineStatisticsTab/>);
+ renderWithApp(<DeadlineStatisticsTab scope="department" />);
  expect(await screen.findByText('Доступный исполнитель')).toBeInTheDocument();
  fireEvent.click(screen.getByText('С нарушением сроков'));await waitFor(()=>expect(report).toHaveBeenCalledTimes(2));
  act(()=>events.listeners.forEach((listener)=>listener({topic:'resync'})));

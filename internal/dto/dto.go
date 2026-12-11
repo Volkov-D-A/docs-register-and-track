@@ -49,10 +49,11 @@ type Organization struct {
 
 // CurrentAccessSummary описывает текущие права пользователя для навигации и UI.
 type CurrentAccessSummary struct {
-	IsDocumentParticipant bool                        `json:"isDocumentParticipant"`
-	Sections              AccessSections              `json:"sections"`
-	DocumentKinds         []DocumentKindAccessSummary `json:"documentKinds"`
-	SystemPermissions     []string                    `json:"systemPermissions"`
+	CanViewDepartmentStatistics bool                        `json:"canViewDepartmentStatistics"`
+	IsDocumentParticipant       bool                        `json:"isDocumentParticipant"`
+	Sections                    AccessSections              `json:"sections"`
+	DocumentKinds               []DocumentKindAccessSummary `json:"documentKinds"`
+	SystemPermissions           []string                    `json:"systemPermissions"`
 }
 
 // AccessSections описывает доступность основных разделов приложения.
