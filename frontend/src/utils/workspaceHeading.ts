@@ -4,11 +4,24 @@ type GreetingUser = {
     noPatronymic: boolean;
 };
 
-export const workspaceGreeting = (date: Date, user?: GreetingUser | null): string => {
+const greetingIcons = {
+    'Доброй ночи': '🌙',
+    'Доброе утро': '🌅',
+    'Добрый день': '☀️',
+    'Добрый вечер': '🌇',
+};
+
+const greetingForTime = (date: Date): keyof typeof greetingIcons => {
     const hour = date.getHours();
-    const greeting = hour < 5 ? 'Доброй ночи'
+    return hour < 5 ? 'Доброй ночи'
         : hour < 12 ? 'Доброе утро'
         : hour < 18 ? 'Добрый день' : 'Добрый вечер';
+};
+
+export const workspaceGreetingIcon = (date: Date): string => greetingIcons[greetingForTime(date)];
+
+export const workspaceGreeting = (date: Date, user?: GreetingUser | null): string => {
+    const greeting = greetingForTime(date);
     const name = [user?.firstName.trim(), user?.noPatronymic ? '' : user?.patronymic.trim()]
         .filter(Boolean).join(' ');
     return name ? `${greeting}, ${name}!` : `${greeting}!`;

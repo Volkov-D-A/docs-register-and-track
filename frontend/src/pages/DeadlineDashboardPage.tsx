@@ -13,7 +13,7 @@ import { addCalendarDays, onDeadlinesChanged, type DeadlineView } from '../featu
 import dayjs from 'dayjs';
 import { ClockCircleOutlined, CheckCircleOutlined, WarningOutlined, PauseCircleOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../store/useAuthStore';
-import { workspaceDate, workspaceGreeting } from '../utils/workspaceHeading';
+import { workspaceDate, workspaceGreeting, workspaceGreetingIcon } from '../utils/workspaceHeading';
 import RegistrationDeskTable from '../components/RegistrationDeskTable';
 import RecentDocumentsPanel from '../components/RecentDocumentsPanel';
 import DocumentSearchPanel from '../components/DocumentSearchPanel';
@@ -96,7 +96,9 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
   return <div className="workspace-dashboard">
     <Space align="start" wrap className="workspace-dashboard-header" style={{ width: '100%', justifyContent: 'space-between', marginBottom: 12 }}>
       <div><div className="workspace-heading">
-        <Typography.Title level={4} style={{ margin: 0 }}>{workspaceGreeting(currentTime, user)}</Typography.Title>
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          <span aria-hidden="true">{workspaceGreetingIcon(currentTime)}</span>{' '}{workspaceGreeting(currentTime, user)}
+        </Typography.Title>
         {canExecute && canControl && <span className="workspace-modes" role="group" aria-label="Режим рабочего стола">
           {'( '}<Button type="link" size="small" aria-pressed={mine} className={`workspace-mode-link${mine ? ' workspace-mode-link--active' : ''}`} onClick={() => setMine(true)}>мои сроки</Button>
           {' / '}<Button type="link" size="small" aria-pressed={!mine} className={`workspace-mode-link${!mine ? ' workspace-mode-link--active' : ''}`} onClick={() => setMine(false)}>контроль</Button>{' )'}

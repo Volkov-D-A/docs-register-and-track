@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { workspaceDate, workspaceGreeting } from '../../src/utils/workspaceHeading';
+import { workspaceDate, workspaceGreeting, workspaceGreetingIcon } from '../../src/utils/workspaceHeading';
 
 test('greeting follows local night, morning, day and evening boundaries', () => {
     expect(workspaceGreeting(new Date(2026, 8, 27, 0))).toBe('Доброй ночи!');
@@ -32,4 +32,9 @@ test('compound names are preserved with trimmed edges', () => {
 
 test('date uses a capitalized Russian weekday and full month', () => {
     expect(workspaceDate(new Date(2026, 8, 27))).toBe('Воскресенье, 27 сентября 2026');
+});
+
+test('the greeting icon follows the local time of day', () => {
+    expect([0, 5, 12, 18].map(hour => workspaceGreetingIcon(new Date(2026, 8, 27, hour))))
+        .toEqual(['🌙', '🌅', '☀️', '🌇']);
 });
