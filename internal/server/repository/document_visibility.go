@@ -45,16 +45,21 @@ func visibleDocumentsForPrincipals(principals string) string {
  (
    WITH principal AS (
      ` + principals + `
+   ), departments AS (
+     SELECT DISTINCT department_id FROM principal WHERE department_id IS NOT NULL
+   ), subjects(subject_type, subject_key) AS (
+     SELECT 'user', id::text FROM principal
+     UNION ALL
+     SELECT 'department', department_id::text FROM departments
+   ), allowed_kinds AS (
+     SELECT DISTINCT p.kind_code FROM subjects s
+     JOIN document_permissions p USING (subject_type, subject_key)
+     WHERE p.is_allowed AND p.action IN ('register','control_deadlines')
    )
-   SELECT d.id FROM principal u
-   JOIN document_permissions p ON
-     (p.subject_type='user' AND p.subject_key=u.id::text)
-     OR (p.subject_type='department' AND p.subject_key=u.department_id::text)
-   JOIN documents d ON d.kind=p.kind_code
-   WHERE p.is_allowed AND p.action IN ('register','control_deadlines')
+   SELECT d.id FROM allowed_kinds k JOIN documents d ON d.kind=k.kind_code
    UNION ALL
-   SELECT d.id FROM principal u
-   JOIN department_nomenclature n ON n.department_id=u.department_id
+   SELECT d.id FROM departments dept
+   JOIN department_nomenclature n ON n.department_id=dept.department_id
    JOIN documents d ON d.nomenclature_id=n.nomenclature_id
    UNION ALL
    SELECT c.document_id FROM principal u

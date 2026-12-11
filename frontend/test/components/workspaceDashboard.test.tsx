@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({ canExecute: true, canControl: true, Registration
 vi.mock('../../wailsjs/go/services/DeadlineControlService', () => api);
 vi.mock('../../wailsjs/go/services/WorkspaceService', () => api);
 vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string; resource?: string }) => void) => { api.listeners.push(listener); return () => { api.listeners = api.listeners.filter((item) => item !== listener); }; } }));
-vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({ useCurrentAccessSummary: () => ({ summary: { isDocumentParticipant: api.canExecute }, hasAnyAction: () => api.canControl, registrationKinds: [{ code: "incoming_letter", label: "Входящее", pageKey: "incoming" }] }) }));
+vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({ useCurrentAccessSummary: () => ({ hasDeadlineAccess: api.canExecute || api.canControl, summary: { isDocumentParticipant: api.canExecute }, hasAnyAction: () => api.canControl, registrationKinds: [{ code: "incoming_letter", label: "Входящее", pageKey: "incoming" }] }) }));
 vi.mock('../../src/components/RecentDocumentsPanel', () => ({ default: () => null }));
 vi.mock('../../src/components/DocumentSearchPanel', () => ({ default: () => null }));
 vi.mock('../../src/components/WorkspaceUserEventsPanel', () => ({ default: () => null }));
@@ -138,7 +138,7 @@ test('registration-only desk loads both document tables without deadline request
   api.Registrations.mockResolvedValue({ items: [], total: 0, today: 2 });
   renderWithApp(<DeadlineDashboardPage onOpenControls={vi.fn()} onOpenRegister={vi.fn()} />);
   await screen.findByText('Вы зарегистрировали сегодня · 2');
-  const history = screen.getByText('Последние зарегистрированные документы');
+  const history = screen.getByText('Мои последние регистрации');
   expect(history.parentElement?.parentElement).toContainElement(screen.getByText('Вы зарегистрировали сегодня · 2'));
   expect(history.compareDocumentPosition(screen.getByText('Без резолюции')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText('Быстрая регистрация')).toBeNull();

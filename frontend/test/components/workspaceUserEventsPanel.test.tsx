@@ -77,7 +77,10 @@ test('badge subtracts only unread preview entries', () => {
 
 
 test('dashboard menu indicator follows the shared unread count outside the dashboard', () => {
-    const { container } = renderWithApp(<AppSidebar appTheme="light" token={{}} brandName="Docflow" currentPage="controls" sections={dto.AccessSections.createFrom({ dashboard: true })} expanded onExpandedChange={vi.fn()} onPageChange={vi.fn()} />);
+    const sidebar = (hasDeadlineAccess: boolean) => <AppSidebar hasDeadlineAccess={hasDeadlineAccess} appTheme="light" token={{}} brandName="Docflow" currentPage="controls" sections={dto.AccessSections.createFrom({ dashboard: true })} expanded onExpandedChange={vi.fn()} onPageChange={vi.fn()} />;
+    const { container, rerender } = renderWithApp(sidebar(false));
+    expect(container.querySelector('.ant-badge-dot')).not.toBeInTheDocument();
+    rerender(sidebar(true));
     expect(container.querySelector('.ant-badge-dot')).toBeInTheDocument();
     act(() => useUserEventsStore.setState({ unreadCount: 0 }));
     expect(container.querySelector('.ant-badge-dot[data-show="true"]')).not.toBeInTheDocument();

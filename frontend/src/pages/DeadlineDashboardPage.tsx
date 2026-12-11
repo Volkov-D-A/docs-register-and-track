@@ -23,7 +23,7 @@ import LazyDocumentModal from '../components/DocumentViewModal';
 type Props = { onOpenControls: (view: DeadlineView) => void; onOpenRegister: (kind: string, page: string) => void };
 export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }: Props) {
   const { message } = App.useApp();
-  const { summary, hasAnyAction, registrationKinds } = useCurrentAccessSummary();
+  const { summary, hasAnyAction, registrationKinds, hasDeadlineAccess: deadlines } = useCurrentAccessSummary();
   const user = useAuthStore((state) => state.user);
   const currentTime = new Date();
   const today = useOrganizationDay();
@@ -33,7 +33,6 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
   const [items, setItems] = useState<models.DocumentDeadlineControl[]>([]);
   const canExecute = !!summary?.isDocumentParticipant;
   const canControl = hasAnyAction('control_deadlines');
-  const deadlines = canExecute || canControl;
   const registration = !deadlines && registrationKinds.length > 0;
   const [preferMine, setMine] = useState(true);
   const mine = canExecute && (!canControl || preferMine);
@@ -138,7 +137,7 @@ export default function DeadlineDashboardPage({ onOpenControls, onOpenRegister }
         {registrationKinds.length > 0 && <Card title="Быстрая регистрация" className="workspace-registration-panel">
           <Table dataSource={registrationKinds} rowKey="code" size="small" showHeader={false} pagination={false} className="workspace-registration-table" columns={[{ key: 'kind', render: (_value, kind) => <Button type="text" block className="workspace-registration-action" onClick={() => { useRegisterDocumentStore.getState().requestOpen(kind.code); onOpenRegister(kind.code, kind.pageKey); }}><span className={`workspace-registration-icon workspace-registration-icon--${kind.pageKey}`}><FileTextOutlined /></span><span>{kind.label}</span><RightOutlined className="workspace-registration-chevron" /></Button> }]} />
         </Card>}
-        <WorkspaceUserEventsPanel currentTime={currentTime} refreshVersion={refreshVersion} onOpenDocument={openDocument} />
+        {deadlines && <WorkspaceUserEventsPanel currentTime={currentTime} refreshVersion={refreshVersion} onOpenDocument={openDocument} />}
         <RecentDocumentsPanel refreshVersion={refreshVersion} onOpenDocument={openDocument} />
       </div>
     </div>}

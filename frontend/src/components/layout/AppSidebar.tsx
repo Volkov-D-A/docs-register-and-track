@@ -24,6 +24,7 @@ type AppSidebarProps = {
     brandName: string;
     currentPage: string;
     sections: dto.AccessSections;
+    hasDeadlineAccess: boolean;
     expanded: boolean;
     onExpandedChange: (expanded: boolean) => void;
     onPageChange: (page: string) => void;
@@ -35,6 +36,7 @@ const AppSidebar: React.FC<AppSidebarProps> = ({
     brandName,
     currentPage,
     sections,
+    hasDeadlineAccess,
     expanded,
     onExpandedChange,
     onPageChange,
@@ -43,7 +45,7 @@ const AppSidebar: React.FC<AppSidebarProps> = ({
     const menuItems = [
         ...(sections.dashboard ? [{
             key: 'dashboard',
-            icon: <Badge dot={unreadCount > 0} title={`Непрочитанных событий: ${unreadCount}`}><DashboardOutlined /></Badge>,
+            icon: hasDeadlineAccess ? <Badge dot={unreadCount > 0} title={`Непрочитанных событий: ${unreadCount}`}><DashboardOutlined /></Badge> : <DashboardOutlined />,
             label: 'Рабочий стол',
         }] : []),
         ...(sections.incoming ? [{

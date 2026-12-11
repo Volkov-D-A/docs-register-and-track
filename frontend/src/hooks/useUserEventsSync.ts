@@ -9,9 +9,10 @@ import { CoalescedRequest } from '../utils/coalescedRequest';
 import { formatAppError } from '../utils/appError';
 
 // Keep notifications current even while the dashboard is not mounted.
-export function useUserEventsSync() {
+export function useUserEventsSync(enabled: boolean) {
     const userId = useAuthStore((state) => state.user?.id);
     useEffect(() => {
+        if (!enabled) return;
         const request = new CoalescedRequest<{ events: Awaited<ReturnType<typeof GetCurrentUserEvents>>['items']; unreadCount: number }>();
         const known = new Set<string>();
         let initialized = false;
@@ -40,5 +41,5 @@ export function useUserEventsSync() {
             request.invalidate(); stopServer(); stopRead();
             useUserEventsStore.setState({ events: [], unreadCount: 0, error: '', refresh: () => Promise.resolve() });
         };
-    }, [userId]);
+    }, [enabled, userId]);
 }

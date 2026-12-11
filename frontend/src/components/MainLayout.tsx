@@ -33,7 +33,6 @@ const MainLayout: React.FC<MainLayoutProps> = ({
     onAboutModalClose,
     release,
 }) => {
-    useUserEventsSync();
     const { user, logout } = useAuthStore();
     const { theme: appTheme } = useAppTheme();
     const { token } = antdTheme.useToken();
@@ -41,10 +40,12 @@ const MainLayout: React.FC<MainLayoutProps> = ({
     const brandName = useBrandName(!!user);
     const {
         sections,
+        hasDeadlineAccess,
         registrationKinds: availableRegistrationKinds,
         loading: registrationKindsLoading,
         ready: accessReady,
     } = useCurrentAccessSummary();
+    useUserEventsSync(hasDeadlineAccess);
     const canRegisterDocuments = accessReady && availableRegistrationKinds.length > 0;
 
     const handleUserMenu = (key: string) => {
@@ -63,6 +64,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
                 brandName={brandName}
                 currentPage={currentPage}
                 sections={sections}
+                hasDeadlineAccess={hasDeadlineAccess}
                 expanded={isSidebarExpanded}
                 onExpandedChange={setIsSidebarExpanded}
                 onPageChange={onPageChange}

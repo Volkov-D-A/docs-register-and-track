@@ -181,6 +181,7 @@ export const useCurrentAccessSummary = () => {
         getKindAccess,
         hasAction,
         hasAnyAction,
+        hasDeadlineAccess: !!currentSummary?.isDocumentParticipant || hasAnyAction('control_deadlines'),
         canAccessPage,
         getDefaultPage,
     };

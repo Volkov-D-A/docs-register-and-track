@@ -60,16 +60,22 @@ func (r *WorkspaceRepository) RecentDocuments(scopes map[models.DocumentKind]mod
 }
 
 func (r *WorkspaceRepository) Registrations(scopes map[models.DocumentKind]models.DocumentAccessScope, userID string, filter models.RegistrationDeskFilter) (*models.RegistrationDeskPage, error) {
-	args := []interface{}{userID, strings.TrimSpace(filter.Search), (filter.Page - 1) * 5, models.OrganizationTimezone}
-	condition := "d.created_by=$1"
+	args := []interface{}{strings.TrimSpace(filter.Search), (filter.Page - 1) * 5}
+	if !filter.Pending || filter.MineOnly {
+		args = append(args, userID)
+	}
+	condition := "d.created_by=$3"
 	order := "d.created_at DESC,d.id DESC"
-	todayCount := `(SELECT count(*) FROM readable WHERE created_by=$1 AND (created_at AT TIME ZONE $4)::date=(CURRENT_TIMESTAMP AT TIME ZONE $4)::date)`
+	todayCount := "0"
 	if filter.Pending {
 		condition = `d.kind IN ('incoming_letter','citizen_appeal') AND NOT EXISTS (SELECT 1 FROM document_resolutions dr WHERE dr.document_id=d.id AND btrim(dr.resolution)<>'')`
 		if filter.MineOnly {
-			condition += " AND d.created_by=$1"
+			condition += " AND d.created_by=$3"
 		}
 		order = "d.registration_date,d.created_at,d.id"
+	} else {
+		args = append(args, models.OrganizationTimezone)
+		todayCount = `(SELECT count(*) FROM readable WHERE created_by=$3 AND (created_at AT TIME ZONE $4)::date=(CURRENT_TIMESTAMP AT TIME ZONE $4)::date)`
 	}
 	visibility, allowed := documentVisibilityScopes(scopes, &args)
 	result := &models.RegistrationDeskPage{Items: []models.RegistrationDeskRow{}}
@@ -80,10 +86,10 @@ func (r *WorkspaceRepository) Registrations(scopes map[models.DocumentKind]model
 	err := r.db.QueryRow(visibility+`, readable AS (
 		SELECT d.id,d.kind,d.registration_date,d.registration_number,d.content,d.created_at,d.created_by FROM documents d WHERE `+allowed+`
 	), filtered AS (
-		SELECT * FROM readable d WHERE `+condition+` AND ($2='' OR strpos(lower(d.registration_number),lower($2))>0 OR strpos(lower(d.content),lower($2))>0)
+		SELECT * FROM readable d WHERE `+condition+` AND ($1='' OR strpos(lower(d.registration_number),lower($1))>0 OR strpos(lower(d.content),lower($1))>0)
 	), page AS (
 		SELECT d.id,d.kind,d.registration_number AS number,to_char(d.registration_date,'YYYY-MM-DD') AS date,COALESCE(d.content,'') AS content,
-			row_number() OVER (ORDER BY `+order+`) AS position FROM filtered d ORDER BY `+order+` LIMIT 5 OFFSET $3
+			row_number() OVER (ORDER BY `+order+`) AS position FROM filtered d ORDER BY `+order+` LIMIT 5 OFFSET $2
 	)
 	SELECT `+todayCount+`,
 		(SELECT count(*) FROM filtered),COALESCE(json_agg(page ORDER BY position),'[]') FROM page`, args...).Scan(&result.Today, &result.Total, &raw)

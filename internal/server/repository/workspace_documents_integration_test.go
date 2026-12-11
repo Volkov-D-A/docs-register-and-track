@@ -61,8 +61,13 @@ func TestWorkspaceRecentDocumentsIntegration(t *testing.T) {
 	pending := models.RegistrationDeskFilter{Page: 1, Pending: true, Search: "125"}
 	queue, err := repo.Registrations(deskScopes, user.String(), pending)
 	require.NoError(t, err)
-	require.Equal(t, history.Today, queue.Today)
+	require.Zero(t, queue.Today)
 	require.Equal(t, 1, queue.Total)
+	pending.MineOnly = true
+	queue, err = repo.Registrations(deskScopes, user.String(), pending)
+	require.NoError(t, err)
+	require.Equal(t, 1, queue.Total)
+	require.Zero(t, queue.Today)
 	execSQL(t, db, `INSERT INTO document_resolutions(document_id,resolution) VALUES ($1,'Исполнить')`, incoming)
 	queue, err = repo.Registrations(deskScopes, user.String(), pending)
 	require.NoError(t, err)

@@ -41,7 +41,7 @@ export default function RegistrationDeskTable({ pending = false, refreshVersion,
 
   return (
     <Card title={pending ? 'Без резолюции' : <Space wrap>
-      <span>Последние зарегистрированные документы</span>
+      <span>Мои последние регистрации</span>
       <Typography.Text type="secondary">Вы зарегистрировали сегодня · {result?.today ?? '—'}</Typography.Text>
     </Space>}>
       {(pending || error) && <Space wrap style={{ marginBottom: 8 }}>
