@@ -53,9 +53,6 @@ func (s *SettingsService) Update(key, value string) error {
 
 // RunMigrations запускает миграции БД (только admin).
 func (s *SettingsService) RunMigrations(password string) error {
-	s.migrationMu.Lock()
-	defer s.migrationMu.Unlock()
-
 	if err := s.authService.RequireSystemPermission(models.SystemPermissionAdmin); err != nil {
 		return models.NewForbidden("Недостаточно прав для управления миграциями")
 	}
@@ -63,12 +60,25 @@ func (s *SettingsService) RunMigrations(password string) error {
 	if err != nil {
 		return err
 	}
+	return s.ApplyMigrations(login, password)
+}
+
+// ApplyMigrations authenticates the supplied administrator through the migration API,
+// which remains available before a desktop session can be established.
+func (s *SettingsService) ApplyMigrations(login, password string) error {
+	s.migrationMu.Lock()
+	defer s.migrationMu.Unlock()
+	if s.migrationClient == nil {
+		return models.NewConflict("Клиент docflow-server не настроен")
+	}
+	login = strings.TrimSpace(login)
+	if login == "" || strings.TrimSpace(password) == "" {
+		return models.NewBadRequest("Введите логин и пароль администратора")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if _, err := s.migrationClient.Apply(ctx, login, password); err != nil {
-		return models.NewConflictWrapped("Не удалось применить миграции через docflow-server", err)
-	}
-	return nil
+	_, err := s.migrationClient.Apply(ctx, login, password)
+	return err
 }
 
 // GetMigrationStatus возвращает текущий статус миграций БД (только admin).

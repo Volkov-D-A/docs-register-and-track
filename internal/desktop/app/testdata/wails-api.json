@@ -106,6 +106,7 @@
     "Run"
   ],
   "SettingsService": [
+    "ApplyMigrations",
     "CancelBackup",
     "CancelBackupOperation",
     "CheckBackupConnection",

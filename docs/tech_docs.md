@@ -247,7 +247,7 @@ Bindings автоматически генерируются Wails при `make 
 - rollback требует fresh PostgreSQL backup, backup reference, data-loss acknowledgment, control phrase and audit entries;
 - после успешного rollback сервер остаётся в maintenance, а desktop maintenance
   gate блокирует обычные защищённые операции до повторного apply;
-- в режиме обслуживания администратору остаются доступны аутентификация, статус миграций и их применение для восстановления;
+- если при запуске требуется обновление схемы, клиент до входа показывает экран «Обновление базы данных». Администратор вводит логин и пароль и нажимает «Применить миграции». После подтверждения готовности сервера клиент открывает обычный вход;
 - older binary against newer DB schema must be blocked;
 - dirty schema means stop using app and follow recovery procedure.
 

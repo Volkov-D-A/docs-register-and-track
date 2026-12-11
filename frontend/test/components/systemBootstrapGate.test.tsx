@@ -25,7 +25,7 @@ describe('SystemBootstrapGate', () => {
     expect(screen.queryByText('Проверка сервера…')).not.toBeInTheDocument();
   });
 
-  test('allows login during maintenance and shows a warning', async () => {
+  test('shows retry during maintenance without pending migrations', async () => {
     installWailsMock({
       SystemService: {
         GetBootstrapStatus: vi.fn().mockResolvedValue({ state: 'maintenance', code: 'maintenance', message: 'Обслуживание' }),
@@ -35,7 +35,30 @@ describe('SystemBootstrapGate', () => {
     renderWithApp(<SystemBootstrapGate><div>Форма входа</div></SystemBootstrapGate>);
 
     expect(await screen.findByText('Обслуживание')).toBeInTheDocument();
-    expect(screen.getByText('Форма входа')).toBeInTheDocument();
+    expect(screen.queryByText('Форма входа')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Применить миграции' })).not.toBeInTheDocument();
+  });
+
+  test('applies pending migrations before login and checks readiness again', async () => {
+    const check = vi.fn().mockResolvedValueOnce({
+      state: 'maintenance', system: { schema: { currentVersion: 2, requiredVersion: 3, dirty: false } },
+    }).mockResolvedValueOnce({ state: 'ready' });
+    const apply = vi.fn().mockRejectedValueOnce({ code: 'INVALID_CREDENTIALS' }).mockResolvedValueOnce(undefined);
+    installWailsMock({ SystemService: { GetBootstrapStatus: check }, SettingsService: { ApplyMigrations: apply } });
+    const user = userEvent.setup();
+    renderWithApp(<SystemBootstrapGate><div>Форма входа</div></SystemBootstrapGate>);
+
+    await user.type(await screen.findByLabelText('Логин администратора'), 'operator');
+    const password = screen.getByLabelText('Пароль администратора');
+    await user.type(password, 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Применить миграции' }));
+    expect(await screen.findByText(/Неверный логин или пароль/)).toBeInTheDocument();
+    expect(screen.queryByText('Форма входа')).not.toBeInTheDocument();
+    await user.clear(password);
+    await user.type(password, 'correct');
+    await user.click(screen.getByRole('button', { name: 'Применить миграции' }));
+    expect(apply).toHaveBeenLastCalledWith('operator', 'correct');
+    expect(await screen.findByText('Форма входа')).toBeInTheDocument();
   });
 
   test('blocks an incompatible client and supports retry', async () => {

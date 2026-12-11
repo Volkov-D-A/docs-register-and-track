@@ -3,6 +3,8 @@
 import {models} from '../models';
 import {dto} from '../models';
 
+export function ApplyMigrations(arg1:string,arg2:string):Promise<void>;
+
 export function CancelBackup(arg1:string):Promise<void>;
 
 export function CancelBackupOperation(arg1:string):Promise<void>;
