@@ -47,7 +47,7 @@ func TestUserAPIPersistsChangeOutboxAndSessionRevocationIntegration(t *testing.T
 	}
 	require.NoError(t, json.NewDecoder(loginResult.Body).Decode(&loginBody))
 
-	createBody := `{"login":"api-target","lastName":"API","firstName":"Target","noPatronymic":true,"isDocumentParticipant":true}`
+	createBody := `{"birthDate":"2000-02-29","login":"api-target","lastName":"API","firstName":"Target","noPatronymic":true,"isDocumentParticipant":true}`
 	create := httptest.NewRequest(http.MethodPost, "/api/v1/users", strings.NewReader(createBody))
 	create.Header.Set("Authorization", "Bearer "+loginBody.AccessToken)
 	createResult := httptest.NewRecorder()
@@ -73,6 +73,7 @@ func TestUserAPIPersistsChangeOutboxAndSessionRevocationIntegration(t *testing.T
 	api.Handler().ServeHTTP(listResult, list)
 	require.Equal(t, http.StatusOK, listResult.Code, listResult.Body.String())
 	require.Contains(t, listResult.Body.String(), created.ID)
+	require.Contains(t, listResult.Body.String(), `"birthDate":"2000-02-29"`)
 	for _, field := range []string{"passwordChangedAt", "passwordChangeRequired", "createdAt", "updatedAt"} {
 		require.NotContains(t, listResult.Body.String(), field)
 	}
@@ -80,14 +81,15 @@ func TestUserAPIPersistsChangeOutboxAndSessionRevocationIntegration(t *testing.T
 	_, err = db.Exec(`INSERT INTO server_sessions(user_id,token_hash,expires_at) VALUES($1,$2,$3)`, targetID, []byte("target-session-hash-32-bytes-long!"), time.Now().Add(time.Hour))
 	require.NoError(t, err)
 
-	update := httptest.NewRequest(http.MethodPatch, "/api/v1/users/"+created.ID, strings.NewReader(`{"login":"api-target","lastName":"API","firstName":"Target","noPatronymic":true,"isActive":false,"isDocumentParticipant":true}`))
+	update := httptest.NewRequest(http.MethodPatch, "/api/v1/users/"+created.ID, strings.NewReader(`{"birthDate":"","login":"api-target","lastName":"API","firstName":"Target","noPatronymic":true,"isActive":false,"isDocumentParticipant":true}`))
 	update.Header.Set("Authorization", "Bearer "+loginBody.AccessToken)
 	updateResult := httptest.NewRecorder()
 	api.Handler().ServeHTTP(updateResult, update)
 	require.Equal(t, http.StatusOK, updateResult.Code, updateResult.Body.String())
 
-	var active bool
-	require.NoError(t, db.QueryRow(`SELECT is_active FROM users WHERE id=$1`, targetID).Scan(&active))
+	var active, cleared bool
+	require.NoError(t, db.QueryRow(`SELECT is_active,birth_date IS NULL FROM users WHERE id=$1`, targetID).Scan(&active, &cleared))
+	require.True(t, cleared)
 	require.False(t, active)
 
 	inactiveLogin := httptest.NewRecorder()

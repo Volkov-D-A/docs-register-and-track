@@ -22,27 +22,37 @@ func NewServerSessionRepository(db *database.DB) *ServerSessionRepository {
 // Create takes the same user row lock as password changes. If a password
 // change wins the lock, PostgreSQL rechecks the verified hash before inserting.
 // If session creation wins, the later password change revokes the new session.
-func (r *ServerSessionRepository) Create(userID uuid.UUID, verifiedHash string, tokenHash []byte, expiresAt time.Time) error {
-	result, err := r.db.Exec(`
+func (r *ServerSessionRepository) Create(userID uuid.UUID, verifiedHash string, tokenHash []byte, expiresAt time.Time) (bool, error) {
+	today := time.Now().In(models.OrganizationLocation()).Format(time.DateOnly)
+	var greet bool
+	err := r.db.QueryRow(`
 		WITH verified_user AS (
-			UPDATE users SET failed_login_attempts = 0
+			SELECT id, COALESCE(
+				to_char(birth_date, 'MM-DD') = to_char($5::date, 'MM-DD')
+				AND birthday_greeted_year IS DISTINCT FROM EXTRACT(YEAR FROM $5::date)::int,
+				false
+			) AS greet
+			FROM users
 			WHERE id = $1 AND password_hash = $2 AND is_active AND NOT password_change_required
-			RETURNING id
+			FOR UPDATE
+		), updated AS (
+			UPDATE users u SET failed_login_attempts = 0,
+				birthday_greeted_year = CASE WHEN v.greet THEN EXTRACT(YEAR FROM $5::date)::int
+					ELSE u.birthday_greeted_year END
+			FROM verified_user v WHERE u.id = v.id RETURNING u.id, v.greet
+		), created AS (
+			INSERT INTO server_sessions (user_id, token_hash, expires_at)
+			SELECT id, $3, $4 FROM updated RETURNING user_id
 		)
-		INSERT INTO server_sessions (user_id, token_hash, expires_at)
-		SELECT id, $3, $4 FROM verified_user
-	`, userID, verifiedHash, tokenHash, expiresAt)
+		SELECT greet FROM updated JOIN created ON created.user_id = updated.id
+	`, userID, verifiedHash, tokenHash, expiresAt, today).Scan(&greet)
+	if err == sql.ErrNoRows {
+		return false, models.ErrInvalidCredentials
+	}
 	if err != nil {
-		return fmt.Errorf("create server session: %w", err)
+		return false, fmt.Errorf("create server session: %w", err)
 	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("check created server session: %w", err)
-	}
-	if rows == 0 {
-		return models.ErrInvalidCredentials
-	}
-	return nil
+	return greet, nil
 }
 
 func (r *ServerSessionRepository) GetActiveByTokenHash(tokenHash []byte, now time.Time) (*models.ServerSession, error) {

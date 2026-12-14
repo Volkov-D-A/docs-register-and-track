@@ -4,12 +4,14 @@ import "time"
 
 // User описывает DTO пользователя.
 type User struct {
-	ID         string `json:"id"`
-	Login      string `json:"login"`
-	FullName   string `json:"fullName"`
-	LastName   string `json:"lastName"`
-	FirstName  string `json:"firstName"`
-	Patronymic string `json:"patronymic"`
+	BirthDate        string `json:"birthDate,omitempty"`
+	BirthdayGreeting bool   `json:"birthdayGreeting,omitempty"`
+	ID               string `json:"id"`
+	Login            string `json:"login"`
+	FullName         string `json:"fullName"`
+	LastName         string `json:"lastName"`
+	FirstName        string `json:"firstName"`
+	Patronymic       string `json:"patronymic"`
 
 	Position              string      `json:"position"`
 	NoPatronymic          bool        `json:"noPatronymic"`

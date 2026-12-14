@@ -122,10 +122,10 @@ type fakeAuthSessions struct {
 	hash    []byte
 }
 
-func (f *fakeAuthSessions) Create(userID uuid.UUID, _ string, hash []byte, _ time.Time) error {
+func (f *fakeAuthSessions) Create(userID uuid.UUID, _ string, hash []byte, _ time.Time) (bool, error) {
 	f.hash = append([]byte(nil), hash...)
 	f.session = &models.ServerSession{UserID: userID}
-	return nil
+	return false, nil
 }
 func (f *fakeAuthSessions) GetActiveByTokenHash(hash []byte, _ time.Time) (*models.ServerSession, error) {
 	if bytes.Equal(hash, f.hash) {

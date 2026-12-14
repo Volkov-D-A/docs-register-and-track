@@ -10,6 +10,7 @@ import (
 
 // User представляет собой сущность пользователя системы.
 type User struct {
+	BirthDate    string    `json:"-"`
 	ID           uuid.UUID `json:"-"`
 	Login        string    `json:"login"`
 	PasswordHash string    `json:"-"`
@@ -31,11 +32,12 @@ type User struct {
 
 // CreateUserRequest описывает полезную нагрузку для создания нового пользователя.
 type CreateUserRequest struct {
-	Login      string `json:"login"`
-	Password   string `json:"password"`
-	LastName   string `json:"lastName"`
-	FirstName  string `json:"firstName"`
-	Patronymic string `json:"patronymic"`
+	BirthDate  *string `json:"birthDate,omitempty"`
+	Login      string  `json:"login"`
+	Password   string  `json:"password"`
+	LastName   string  `json:"lastName"`
+	FirstName  string  `json:"firstName"`
+	Patronymic string  `json:"patronymic"`
 
 	Position               string `json:"position"`
 	NoPatronymic           bool   `json:"noPatronymic"`
@@ -46,11 +48,12 @@ type CreateUserRequest struct {
 
 // UpdateUserRequest описывает полезную нагрузку для обновления данных существующего пользователя администратором.
 type UpdateUserRequest struct {
-	ID         string `json:"id"`
-	Login      string `json:"login"`
-	LastName   string `json:"lastName"`
-	FirstName  string `json:"firstName"`
-	Patronymic string `json:"patronymic"`
+	BirthDate  *string `json:"birthDate,omitempty"`
+	ID         string  `json:"id"`
+	Login      string  `json:"login"`
+	LastName   string  `json:"lastName"`
+	FirstName  string  `json:"firstName"`
+	Patronymic string  `json:"patronymic"`
 
 	Position              string `json:"position"`
 	NoPatronymic          bool   `json:"noPatronymic"`

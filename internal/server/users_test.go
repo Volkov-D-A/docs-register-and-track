@@ -39,8 +39,8 @@ type parallelSessions struct {
 	sessions map[string]*models.ServerSession
 }
 
-func (parallelSessions) Create(uuid.UUID, string, []byte, time.Time) error {
-	return nil
+func (parallelSessions) Create(uuid.UUID, string, []byte, time.Time) (bool, error) {
+	return false, nil
 }
 func (s parallelSessions) GetActiveByTokenHash(hash []byte, _ time.Time) (*models.ServerSession, error) {
 	return s.sessions[string(hash)], nil
@@ -267,5 +267,14 @@ func TestUserWritesNormalizeNameAndRejectMissingPatronymic(t *testing.T) {
 				require.Equal(t, true, user["noPatronymic"])
 			})
 		}
+	}
+}
+
+func TestValidateBirthDate(t *testing.T) {
+	for _, value := range []string{"", "2000-02-29"} {
+		require.NoError(t, validateBirthDate(&value))
+	}
+	for _, value := range []string{"2001-02-29", "9999-12-31", "0000-01-01", "01.02.2000"} {
+		require.Error(t, validateBirthDate(&value))
 	}
 }

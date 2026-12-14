@@ -1,5 +1,6 @@
+import dayjs, { type Dayjs } from 'dayjs';
 import React, { useCallback, useEffect, useState } from 'react';
-import { App, Button, Checkbox, Collapse, Form, Input, Modal, Row, Col, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, DatePicker, Collapse, Form, Input, Modal, Row, Col, Select, Space, Switch, Table, Tag, Typography } from 'antd';
 import { EditOutlined, KeyOutlined, PlusOutlined } from '@ant-design/icons';
 import { UserNameFields, type UserNameValues } from '../../components/UserNameFields';
 import { dto, models } from '../../../wailsjs/go/models';
@@ -8,6 +9,7 @@ import { formatAppError } from '../../utils/appError';
 import { confirmDiscardFormChanges } from '../../utils/dirtyForm';
 
 type UserFormValues = UserNameValues & {
+  birthDate?: Dayjs | null;
   login: string;
   password?: string;
   departmentId: string;
@@ -92,7 +94,7 @@ const UsersTab: React.FC = () => {
     setEditItem(record);
     setDocumentAccessCollapseKeys([]);
     form.resetFields();
-    form.setFieldsValue({ login: record.login, position: record.position, lastName: record.lastName, firstName: record.firstName, patronymic: record.patronymic, noPatronymic: record.noPatronymic, isActive: record.isActive, departmentId: record.department?.id, documentAccess: buildEmptyDocumentAccess(), systemPermissions: [], isDocumentParticipant: record.isDocumentParticipant });
+    form.setFieldsValue({ login: record.login, birthDate: record.birthDate ? dayjs(record.birthDate) : null, position: record.position, lastName: record.lastName, firstName: record.firstName, patronymic: record.patronymic, noPatronymic: record.noPatronymic, isActive: record.isActive, departmentId: record.department?.id, documentAccess: buildEmptyDocumentAccess(), systemPermissions: [], isDocumentParticipant: record.isDocumentParticipant });
     setModalOpen(true);
 
     try {
@@ -141,6 +143,7 @@ const UsersTab: React.FC = () => {
           id: editItem.id,
           login: values.login,
           position: values.position || '',
+          birthDate: values.birthDate?.format('YYYY-MM-DD') ?? '',
           lastName: values.lastName,
           firstName: values.firstName,
           patronymic: values.noPatronymic ? '' : (values.patronymic || ''),
@@ -156,6 +159,7 @@ const UsersTab: React.FC = () => {
           login: values.login,
           position: values.position || '',
           password: values.password || '',
+          birthDate: values.birthDate?.format('YYYY-MM-DD') ?? '',
           lastName: values.lastName,
           firstName: values.firstName,
           patronymic: values.noPatronymic ? '' : (values.patronymic || ''),
@@ -325,6 +329,9 @@ const UsersTab: React.FC = () => {
                 </Form.Item>
               )}
               <UserNameFields itemStyle={compactUserFormItemStyle} />
+              <Form.Item name="birthDate" label="Дата рождения" style={compactUserFormItemStyle}>
+                <DatePicker format="DD.MM.YYYY" style={{ width: '100%' }} placeholder="ДД.ММ.ГГГГ" />
+              </Form.Item>
               <Form.Item name="departmentId" label="Подразделение" rules={[{ required: true }]} style={compactUserFormItemStyle}>
                 <Select
                   showSearch

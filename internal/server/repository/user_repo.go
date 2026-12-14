@@ -91,7 +91,7 @@ func (r *UserRepository) GetByID(id uuid.UUID) (*models.User, error) {
 func (r *UserRepository) GetAll() ([]models.User, error) {
 	rows, err := r.db.Query(`
 		SELECT u.id, u.login, u.last_name, u.first_name, u.patronymic, u.no_patronymic, u.position, u.is_document_participant, u.is_active, u.failed_login_attempts,
-		       d.id, d.name
+		       d.id, d.name, COALESCE(to_char(u.birth_date, 'YYYY-MM-DD'), '')
 		FROM users u
 		LEFT JOIN departments d ON u.department_id = d.id
 		ORDER BY u.full_name
@@ -112,7 +112,7 @@ func (r *UserRepository) GetAll() ([]models.User, error) {
 		if err := rows.Scan(
 			&user.ID, &user.Login, &user.LastName, &user.FirstName, &user.Patronymic, &user.NoPatronymic, &user.Position,
 			&user.IsDocumentParticipant, &user.IsActive, &user.FailedLoginAttempts,
-			&departmentID, &departmentName,
+			&departmentID, &departmentName, &user.BirthDate,
 		); err != nil {
 			return nil, err
 		}
@@ -164,7 +164,7 @@ func (r *UserRepository) CreateWithOutbox(req models.CreateUserRequest, effects 
 	}
 	defer tx.Rollback()
 	var id uuid.UUID
-	if err := tx.QueryRow(`INSERT INTO users (login, password_hash, last_name, first_name, patronymic, no_patronymic, department_id, is_document_participant, password_changed_at, password_change_required, position) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, $9, $10) RETURNING id`, req.Login, hash, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, depID, req.IsDocumentParticipant, req.PasswordChangeRequired, req.Position).Scan(&id); err != nil {
+	if err := tx.QueryRow(`INSERT INTO users (login, password_hash, last_name, first_name, patronymic, no_patronymic, department_id, is_document_participant, password_changed_at, password_change_required, position, birth_date) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, $9, $10, NULLIF($11::text,'')::date) RETURNING id`, req.Login, hash, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, depID, req.IsDocumentParticipant, req.PasswordChangeRequired, req.Position, req.BirthDate).Scan(&id); err != nil {
 		return nil, fmt.Errorf("failed to create user: %w", err)
 	}
 	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
@@ -235,7 +235,7 @@ func (r *UserRepository) UpdateWithOutbox(req models.UpdateUserRequest, effects 
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec(`UPDATE users SET login=$1, last_name=$2, first_name=$3, patronymic=$4, no_patronymic=$5, is_active=$6, department_id=$7, is_document_participant=$8, position=$10, failed_login_attempts=CASE WHEN is_active=false AND $6=true THEN 0 ELSE failed_login_attempts END WHERE id=$9`, req.Login, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.IsActive, depID, req.IsDocumentParticipant, uid, req.Position)
+	result, err := tx.Exec(`UPDATE users SET login=$1, last_name=$2, first_name=$3, patronymic=$4, no_patronymic=$5, is_active=$6, department_id=$7, is_document_participant=$8, position=$10, birth_date=CASE WHEN $11::text IS NULL THEN birth_date ELSE NULLIF($11::text,'')::date END, failed_login_attempts=CASE WHEN is_active=false AND $6=true THEN 0 ELSE failed_login_attempts END WHERE id=$9`, req.Login, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.IsActive, depID, req.IsDocumentParticipant, uid, req.Position, req.BirthDate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update user: %w", err)
 	}

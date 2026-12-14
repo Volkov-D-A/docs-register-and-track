@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
 )
@@ -23,10 +24,10 @@ func TestServerSessionRepositoryLifecycle(t *testing.T) {
 	expiresAt := now.Add(12 * time.Hour)
 	tokenHash := []byte("01234567890123456789012345678901")
 
-	mock.ExpectExec(`WITH verified_user AS .*UPDATE users.*password_hash.*INSERT INTO server_sessions`).
-		WithArgs(userID, "verified-hash", tokenHash, expiresAt).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	err = repo.Create(userID, "verified-hash", tokenHash, expiresAt)
+	mock.ExpectQuery(`WITH verified_user AS .*password_hash.*UPDATE users.*INSERT INTO server_sessions`).
+		WithArgs(userID, "verified-hash", tokenHash, expiresAt, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"greet"}).AddRow(false))
+	_, err = repo.Create(userID, "verified-hash", tokenHash, expiresAt)
 	require.NoError(t, err)
 
 	mock.ExpectQuery("UPDATE server_sessions").WithArgs(tokenHash, now).WillReturnRows(
@@ -91,4 +92,32 @@ func TestServerSessionRepositoryActivityBoundariesIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 4, sessions)
 	require.Equal(t, 2, users)
+}
+
+func TestBirthdayGreetingIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	id := insertIntegrationUser(t, db, "birthday")
+	repo := NewServerSessionRepository(database.Wrap(db))
+	now := time.Now().In(models.OrganizationLocation())
+	execSQL(t, db, `UPDATE users SET password_change_required=false WHERE id=$1`, id)
+	login := func() (bool, error) { return repo.Create(id, "hash", []byte(uuid.NewString()), now.Add(time.Hour)) }
+	greet, err := login()
+	require.NoError(t, err)
+	require.False(t, greet)
+	execSQL(t, db, `UPDATE users SET birth_date=$2,birthday_greeted_year=$3 WHERE id=$1`, id, now.Format(time.DateOnly), now.Year()-1)
+	type result struct {
+		greet bool
+		err   error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() { g, e := login(); results <- result{g, e} }()
+	}
+	a, b := <-results, <-results
+	require.NoError(t, a.err)
+	require.NoError(t, b.err)
+	require.NotEqual(t, a.greet, b.greet)
+	greet, err = login()
+	require.NoError(t, err)
+	require.False(t, greet)
 }

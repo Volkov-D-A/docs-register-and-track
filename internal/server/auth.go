@@ -19,7 +19,7 @@ import (
 )
 
 type authSessionStore interface {
-	Create(uuid.UUID, string, []byte, time.Time) error
+	Create(uuid.UUID, string, []byte, time.Time) (bool, error)
 	GetActiveByTokenHash([]byte, time.Time) (*models.ServerSession, error)
 	RevokeByTokenHash([]byte, time.Time) error
 }
@@ -202,7 +202,8 @@ func (api *managementAPI) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expiresAt := time.Now().UTC().Add(time.Duration(api.cfg.Server.SessionTTLHours) * time.Hour)
-	if err := api.sessions.Create(user.ID, user.PasswordHash, tokenHash, expiresAt); err != nil {
+	greet, err := api.sessions.Create(user.ID, user.PasswordHash, tokenHash, expiresAt)
+	if err != nil {
 		if errors.Is(err, models.ErrInvalidCredentials) {
 			writeAPIError(w, http.StatusUnauthorized, "invalid_credentials", models.ErrInvalidCredentials)
 			return
@@ -212,7 +213,9 @@ func (api *managementAPI) login(w http.ResponseWriter, r *http.Request) {
 	}
 	api.clearAuthenticationFailures(authKey)
 	api.auditAction(user, "LOGIN", "Вход через docflow-server")
-	writeJSON(w, http.StatusOK, loginResponse{AccessToken: token, ExpiresAt: expiresAt, User: dto.MapUser(user)})
+	result := dto.MapUser(user)
+	result.BirthdayGreeting = greet
+	writeJSON(w, http.StatusOK, loginResponse{AccessToken: token, ExpiresAt: expiresAt, User: result})
 }
 
 func (api *managementAPI) logout(w http.ResponseWriter, r *http.Request) {

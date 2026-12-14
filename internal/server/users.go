@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -35,7 +36,11 @@ func (api *managementAPI) listUsers(w http.ResponseWriter, _ *http.Request) {
 		writeUserError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.MapUsers(users))
+	result := dto.MapUsers(users)
+	for i := range users {
+		result[i].BirthDate = users[i].BirthDate
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (api *managementAPI) createUser(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +50,10 @@ func (api *managementAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := req.NormalizeName(); err != nil {
+		writeUserError(w, err)
+		return
+	}
+	if err := validateBirthDate(req.BirthDate); err != nil {
 		writeUserError(w, err)
 		return
 	}
@@ -80,6 +89,9 @@ func (api *managementAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, errors.New("user store returned an empty create result"))
 		return
 	}
+	if req.BirthDate != nil {
+		result.BirthDate = *req.BirthDate
+	}
 	result.TemporaryPassword = temporaryPassword
 	writeJSON(w, http.StatusCreated, result)
 }
@@ -96,6 +108,10 @@ func (api *managementAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := req.NormalizeName(); err != nil {
+		writeUserError(w, err)
+		return
+	}
+	if err := validateBirthDate(req.BirthDate); err != nil {
 		writeUserError(w, err)
 		return
 	}
@@ -122,7 +138,21 @@ func (api *managementAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, errors.New("user store returned an empty update result"))
 		return
 	}
+	if req.BirthDate != nil {
+		result.BirthDate = *req.BirthDate
+	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func validateBirthDate(value *string) error {
+	if value == nil || *value == "" {
+		return nil
+	}
+	date, err := time.ParseInLocation(time.DateOnly, *value, models.OrganizationLocation())
+	if err != nil || date.Year() < 1 || date.After(time.Now()) {
+		return models.NewBadRequest("Укажите корректную дату рождения не позднее сегодняшнего дня")
+	}
+	return nil
 }
 
 func validateUserInput(login, departmentID string) error {

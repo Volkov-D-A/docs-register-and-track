@@ -1306,6 +1306,8 @@ export namespace dto {
 	
 	
 	export class User {
+	    birthDate?: string;
+	    birthdayGreeting?: boolean;
 	    id: string;
 	    login: string;
 	    fullName: string;
@@ -1327,6 +1329,8 @@ export namespace dto {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.birthDate = source["birthDate"];
+	        this.birthdayGreeting = source["birthdayGreeting"];
 	        this.id = source["id"];
 	        this.login = source["login"];
 	        this.fullName = source["fullName"];
@@ -1840,6 +1844,7 @@ export namespace models {
 	    }
 	}
 	export class CreateUserRequest {
+	    birthDate?: string;
 	    login: string;
 	    password: string;
 	    lastName: string;
@@ -1856,6 +1861,7 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.birthDate = source["birthDate"];
 	        this.login = source["login"];
 	        this.password = source["password"];
 	        this.lastName = source["lastName"];
@@ -3325,6 +3331,7 @@ export namespace models {
 		}
 	}
 	export class UpdateUserRequest {
+	    birthDate?: string;
 	    id: string;
 	    login: string;
 	    lastName: string;
@@ -3342,6 +3349,7 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.birthDate = source["birthDate"];
 	        this.id = source["id"];
 	        this.login = source["login"];
 	        this.lastName = source["lastName"];

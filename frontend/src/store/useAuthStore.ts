@@ -38,6 +38,8 @@ const formatAuthError = (err: unknown): string => {
  * Интерфейс хранилища состояния аутентификации.
  */
 interface AuthState {
+    birthdayGreeting: boolean;
+    dismissBirthdayGreeting: () => void;
     sessionRevision: number;
     authAttempt: number;
     sessionEnded: (state: serverclient.SessionState) => void;
@@ -65,12 +67,14 @@ const clearSessionData = () => {
 };
 
 export const useAuthStore = create<AuthState>((set, get) => ({
+    birthdayGreeting: false,
+    dismissBirthdayGreeting: () => set({ birthdayGreeting: false }),
     sessionRevision: 0,
     authAttempt: 0,
     sessionEnded: (state) => {
         if (state.authenticated || state.revision <= get().sessionRevision) return;
         clearSessionData();
-        set({ sessionRevision: state.revision, user: null, isAuthenticated: false,
+        set({ sessionRevision: state.revision, user: null, birthdayGreeting: false, isAuthenticated: false,
             isLoading: false, error: state.reason === 'logout' ? null : 'Сессия завершена. Войдите снова.' });
     },
     user: null,
@@ -107,6 +111,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                         name: user.department.name,
                     } : undefined,
                 },
+                birthdayGreeting: !!user.birthdayGreeting,
                 isAuthenticated: true,
                 sessionRevision: session.revision,
                 error: null,
@@ -127,7 +132,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     logout: async () => {
         // Clear immediately, even if revocation is slow or the network is down.
         clearSessionData();
-        set({ authAttempt: get().authAttempt + 1, user: null, isAuthenticated: false, isLoading: false, error: null });
+        set({ authAttempt: get().authAttempt + 1, user: null, birthdayGreeting: false, isAuthenticated: false, isLoading: false, error: null });
         try {
             await Logout();
         } catch (err) {

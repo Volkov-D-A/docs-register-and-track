@@ -236,8 +236,8 @@ func TestUserRepository_GetAll(t *testing.T) {
 	mock.ExpectQuery(`SELECT(.*)FROM users u(.*)`).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "login", "last_name", "first_name", "patronymic", "no_patronymic", "position", "is_document_participant", "is_active", "failed_login_attempts",
-			"d.id", "d.name",
-		}).AddRow(uid, "user1", "User", "One", "", true, "Инженер", true, false, 5, depID, "IT Dept"))
+			"d.id", "d.name", "birth_date",
+		}).AddRow(uid, "user1", "User", "One", "", true, "Инженер", true, false, 5, depID, "IT Dept", "2000-02-29"))
 
 	// Expect system permissions
 	mock.ExpectQuery(`SELECT(.*)FROM user_system_permissions(.*)`).
@@ -247,6 +247,7 @@ func TestUserRepository_GetAll(t *testing.T) {
 	users, err := repo.GetAll()
 	require.NoError(t, err)
 	require.Len(t, users, 1)
+	assert.Equal(t, "2000-02-29", users[0].BirthDate)
 	assert.Equal(t, "Инженер", users[0].Position)
 	assert.Equal(t, "user1", users[0].Login)
 	assert.Equal(t, 5, users[0].FailedLoginAttempts)
@@ -278,7 +279,7 @@ func TestUserRepository_Create(t *testing.T) {
 		uid := uuid.New()
 
 		mock.ExpectQuery(`INSERT INTO users`).
-			WithArgs(req.Login, sqlmock.AnyArg(), req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, nil, req.IsDocumentParticipant, req.PasswordChangeRequired, req.Position).
+			WithArgs(req.Login, sqlmock.AnyArg(), req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, nil, req.IsDocumentParticipant, req.PasswordChangeRequired, req.Position, req.BirthDate).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uid))
 
 		mock.ExpectCommit()
@@ -344,7 +345,7 @@ func TestUserRepository_Update(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE users SET`).
-		WithArgs(req.Login, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.IsActive, nil, req.IsDocumentParticipant, uid, req.Position).
+		WithArgs(req.Login, req.LastName, req.FirstName, req.Patronymic, req.NoPatronymic, req.IsActive, nil, req.IsDocumentParticipant, uid, req.Position, req.BirthDate).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`UPDATE server_sessions SET revoked_at`).
 		WithArgs(uid).
