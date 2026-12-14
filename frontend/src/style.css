@@ -8,6 +8,7 @@
   color-scheme: light;
   --app-bg: #f5f5f5;
   --app-surface: #ffffff;
+  --season-overlay: #ffffff66;
   --app-subtle-surface: #fafafa;
   --app-border: #f0f0f0;
   --app-text-muted: #666666;
@@ -26,6 +27,7 @@
   color-scheme: dark;
   --app-bg: #242424;
   --app-surface: #2b2b2b;
+  --season-overlay: #2b2b2bcc;
   --app-subtle-surface: #323232;
   --app-border: #404040;
   --app-text-muted: #b6b0a6;
@@ -399,6 +401,28 @@ body {
 .outgoing-documents-table .ant-table-tbody > tr > td {
   font-size: 15px;
 }
+
+[data-season="winter"] { --season-image: url('./assets/seasons/winter.webp'); }
+[data-season="spring"] { --season-image: url('./assets/seasons/spring.webp'); }
+[data-season="summer"] { --season-image: url('./assets/seasons/summer.webp'); }
+[data-season="autumn"] { --season-image: url('./assets/seasons/autumn.webp'); }
+
+/* Anchor both parts of the panorama to the outer edges of the window. */
+.app-sider-brand,
+.ant-layout-header.app-header {
+  background-image: linear-gradient(to right,
+    var(--app-surface), transparent min(32vw, 320px),
+    transparent max(68vw, 100vw - 320px), var(--app-surface)),
+    linear-gradient(var(--season-overlay), var(--season-overlay)), var(--season-image);
+  background-size: 100vw clamp(64px, 5vw, 120px);
+  background-position: left center;
+  background-repeat: no-repeat;
+}
+
+.ant-layout-header.app-header {
+  background-position: right center;
+}
+
 
 .app-sider {
   position: relative;

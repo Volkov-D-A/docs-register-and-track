@@ -6,6 +6,7 @@ import { models } from '../../wailsjs/go/models';
 import { useCurrentAccessSummary } from '../hooks/useCurrentAccessSummary';
 import { useAppTheme } from '../theme/useAppTheme';
 import { useBrandName } from '../hooks/useBrandName';
+import { useSeason } from '../hooks/useSeason';
 import { useUserEventsSync } from '../hooks/useUserEventsSync';
 import AppHeader from './layout/AppHeader';
 import AppSidebar from './layout/AppSidebar';
@@ -38,6 +39,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
     const { token } = antdTheme.useToken();
     const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
     const brandName = useBrandName(!!user);
+    const season = useSeason();
     const {
         sections,
         hasDeadlineAccess,
@@ -57,7 +59,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
     };
 
     return (
-        <Layout style={{ height: '100vh', background: token.colorBgLayout }}>
+        <Layout data-season={season} style={{ height: '100vh', background: token.colorBgLayout }}>
             <AppSidebar
                 appTheme={appTheme}
                 token={token}

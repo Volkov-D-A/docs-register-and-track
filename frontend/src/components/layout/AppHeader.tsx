@@ -40,8 +40,8 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     onAboutModalOpen,
     onUserMenu,
 }) => (
-    <Header style={{
-        background: token.colorBgContainer,
+    <Header className="app-header" style={{
+        backgroundColor: token.colorBgContainer,
         padding: '0 24px',
         display: 'flex',
         alignItems: 'center',
