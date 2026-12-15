@@ -14,13 +14,14 @@ func NewCommentService(client serverclient.CommentClient) *CommentService {
 	return &CommentService{server: client}
 }
 
-func (s *CommentService) List(documentID string) ([]dto.DocumentComment, error) {
+func (s *CommentService) List(documentID, cursor string) (dto.DocumentCommentPage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return s.server.ListComments(ctx, documentID)
+	return s.server.ListComments(ctx, documentID, cursor)
 }
-func (s *CommentService) Add(documentID, text string) (*dto.DocumentComment, error) {
+
+func (s *CommentService) Add(documentID, text, key string) (*dto.DocumentComment, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return s.server.AddComment(ctx, documentID, text)
+	return s.server.AddComment(ctx, documentID, text, key)
 }

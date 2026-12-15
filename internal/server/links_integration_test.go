@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -22,7 +21,16 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
 )
 
-func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
+type documentAPIFixture struct {
+	db                          *database.DB
+	source, target              *models.OutgoingDocument
+	managerID, outsiderID       uuid.UUID
+	managerToken, outsiderToken string
+	request                     func(method, path, body, token string, key ...string) *httptest.ResponseRecorder
+}
+
+func setupDocumentAPI(t *testing.T) documentAPIFixture {
+	t.Helper()
 	sqlDB := integrationdb.Open(t)
 	db := database.Wrap(sqlDB)
 	password := "LinksPassw0rd!"
@@ -75,15 +83,24 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 		require.NoError(t, json.NewDecoder(response.Body).Decode(&session))
 		return session.AccessToken
 	}
-	requestWithToken := func(method, path, body, token string) *httptest.ResponseRecorder {
+	requestWithToken := func(method, path, body, token string, key ...string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
 		request.Header.Set("Authorization", "Bearer "+token)
+		if len(key) > 0 {
+			request.Header.Set("Idempotency-Key", key[0])
+		}
 		response := httptest.NewRecorder()
 		api.Handler().ServeHTTP(response, request)
 		return response
 	}
 
-	managerToken := login("links-manager")
+	return documentAPIFixture{db: db, source: source, target: target, managerID: managerID, outsiderID: outsiderID, managerToken: login("links-manager"), outsiderToken: login("links-outsider"), request: requestWithToken}
+}
+
+func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
+	f := setupDocumentAPI(t)
+	db, source, target, managerID := f.db, f.source, f.target, f.managerID
+	requestWithToken, managerToken, outsiderToken := f.request, f.managerToken, f.outsiderToken
 	createBody := `{"sourceId":"` + source.ID.String() + `","targetId":"` + target.ID.String() + `","linkType":"related"}`
 	createResponse := requestWithToken(http.MethodPost, "/api/v1/document-links", createBody, managerToken)
 	require.Equal(t, http.StatusCreated, createResponse.Code, createResponse.Body.String())
@@ -129,7 +146,7 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 		{ID: target.ID.String(), Label: target.OutgoingNumber, KindCode: "outgoing_letter", Subject: "link target", Date: "11.09.2026", Recipient: "Target Organization"},
 	}, graph.Nodes)
 
-	err = repository.NewJournalRepository(db).CreateFromOutbox(context.Background(), models.CreateJournalEntryRequest{
+	err := repository.NewJournalRepository(db).CreateFromOutbox(context.Background(), models.CreateJournalEntryRequest{
 		DocumentID: source.ID, UserID: managerID, Action: "LINK_INTEGRATION", Details: "server-owned journal",
 	}, "links:integration:journal")
 	require.NoError(t, err)
@@ -139,36 +156,10 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 	require.NotContains(t, journalResponse.Body.String(), `"documentId"`)
 	require.Contains(t, journalResponse.Body.String(), `"userName"`)
 
-	outsiderToken := login("links-outsider")
 	outsiderResponse := requestWithToken(http.MethodGet, "/api/v1/documents/"+source.ID.String()+"/journal", "", outsiderToken)
 	require.Equal(t, http.StatusForbidden, outsiderResponse.Code, outsiderResponse.Body.String())
 	outsiderGraph := requestWithToken(http.MethodGet, "/api/v1/documents/"+source.ID.String()+"/link-graph", "", outsiderToken)
 	require.Equal(t, http.StatusForbidden, outsiderGraph.Code, outsiderGraph.Body.String())
-
-	t.Run("document comments", func(t *testing.T) {
-		path := "/api/v1/documents/" + source.ID.String() + "/comments"
-		body := `{"text":"  Проверено  "}`
-		for _, invalid := range []string{"   ", strings.Repeat("я", 4001)} {
-			require.Equal(t, http.StatusBadRequest, requestWithToken(http.MethodPost, path, `{"text":"`+invalid+`"}`, managerToken).Code)
-		}
-		added := requestWithToken(http.MethodPost, path, body, managerToken)
-		require.Equal(t, http.StatusCreated, added.Code, added.Body.String())
-		var comment dto.DocumentComment
-		require.NoError(t, json.Unmarshal(added.Body.Bytes(), &comment))
-		require.Equal(t, "Проверено", comment.Text)
-		require.Contains(t, comment.Author, "Links Manager")
-		require.NotEmpty(t, comment.CreatedAt)
-		require.Equal(t, http.StatusForbidden, requestWithToken(http.MethodGet, path, "", outsiderToken).Code)
-		require.Equal(t, http.StatusForbidden, requestWithToken(http.MethodPost, path, body, outsiderToken).Code)
-		_, err := db.Exec(`INSERT INTO document_permissions (kind_code, subject_type, subject_key, action, is_allowed)
-			VALUES ('outgoing_letter', 'user', $1, 'control_deadlines', TRUE)`, outsiderID.String())
-		require.NoError(t, err)
-		require.Equal(t, http.StatusForbidden, requestWithToken(http.MethodPost, path, body, outsiderToken).Code)
-		list := requestWithToken(http.MethodGet, path, "", outsiderToken)
-		require.Equal(t, http.StatusOK, list.Code, list.Body.String())
-		require.JSONEq(t, "["+added.Body.String()+"]", list.Body.String())
-		require.JSONEq(t, "[]", requestWithToken(http.MethodGet, "/api/v1/documents/"+target.ID.String()+"/comments", "", outsiderToken).Body.String())
-	})
 
 	deletePath := "/api/v1/document-links/" + created.ID
 	for range 2 {

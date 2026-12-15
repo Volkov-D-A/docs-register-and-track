@@ -10,3 +10,8 @@ type DocumentComment struct {
 type AddDocumentCommentRequest struct {
 	Text string `json:"text"`
 }
+
+type DocumentCommentPage struct {
+	Items      []DocumentComment `json:"items"`
+	NextCursor string            `json:"nextCursor"`
+}

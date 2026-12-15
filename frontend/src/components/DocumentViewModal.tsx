@@ -102,7 +102,7 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
     const accessPending = !accessReady;
 
     const canManageLinks = accessReady && kinds.some((kind) => hasAction(kind.code, 'register'));
-    const canUpdateDocument = accessReady && hasAction(resolvedKindCode, 'register');
+    const canRegister = accessReady && hasAction(resolvedKindCode, 'register');
     const creatableKinds = accessReady ? kinds.filter((kind) => hasAction(kind.code, 'register')) : [];
 
     const getNumber = () => data?.registrationNumber || '';
@@ -140,7 +140,7 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
             content = (
                 <AdministrativeOrderDetails
                     doc={details}
-                    canUpdateDocument={canUpdateDocument}
+                    canUpdateDocument={canRegister}
                     onMarkAcknowledged={markOrderAcknowledged}
                 />
             );
@@ -161,11 +161,13 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
         return [
             {
                 key: 'info',
+                destroyOnHidden: true,
                 label: 'Информация',
                 children: infoContent(),
             },
             {
                 key: 'controls',
+                destroyOnHidden: true,
                 label: 'Контроль сроков',
                 children: (
                     <DeadlineControls
@@ -177,16 +179,18 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
 
             {
                 key: 'links',
+                destroyOnHidden: true,
                 label: 'Связи',
                 children: <LinksTab documentId={data.id} documentKind={resolvedKindCode} />,
             },
             {
                 key: 'comments',
                 label: 'Комментарии',
-                children: <DocumentComments key={data.id} documentId={data.id} canAdd={canUpdateDocument} />,
+                children: <DocumentComments key={data.id} documentId={data.id} canAdd={canRegister} active={open && activeTab === 'comments'} />,
             },
             {
                 key: 'journal',
+                destroyOnHidden: true,
                 label: 'Журнал',
                 children: <JournalList documentId={data.id} />,
             },
@@ -220,7 +224,6 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
                         items={getTabs()}
                         activeKey={activeTab}
                         onChange={setActiveTab}
-                        destroyOnHidden
                     />
                 )}
             </Modal>

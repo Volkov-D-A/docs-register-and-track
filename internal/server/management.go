@@ -68,8 +68,7 @@ type managementAPI struct {
 	userEvents                         func(*models.User) userEventAPI
 	administrativeOrderAcknowledgments func(*models.User) administrativeOrderAcknowledgmentAPI
 	links                              func(*models.User) linkAPI
-	comments                           *repository.CommentRepository
-	commentAccess                      func(*models.User) *serverservices.DocumentAccessService
+	comments                           func(*models.User) commentAPI
 	journal                            func(*models.User) journalAPI
 	workspace                          func(*models.User) workspaceAPI
 	statistics                         func(*models.User, string) statisticsAPI
@@ -136,6 +135,7 @@ func newManagementAPI(app *App) *managementAPI {
 	deadlineControls := repository.NewDeadlineControlRepository(app.db, outboxRepo)
 	userEvents := repository.NewUserEventRepository(app.db)
 	links := repository.NewLinkRepository(app.db)
+	comments := repository.NewCommentRepository(app.db)
 	links.SetOutbox(outboxRepo)
 	journal := repository.NewJournalRepository(app.db)
 	workspace := repository.NewWorkspaceRepository(app.db)
@@ -209,9 +209,9 @@ func newManagementAPI(app *App) *managementAPI {
 			documentAccess := serverservices.NewDocumentAccessService(principal, access, documents)
 			return serverservices.NewLinkService(links, incomingCommands, outgoingCommands, citizenAppealCommands, administrativeOrderCommands, documentAccess, principal)
 		},
-		comments: repository.NewCommentRepository(app.db),
-		commentAccess: func(user *models.User) *serverservices.DocumentAccessService {
-			return serverservices.NewDocumentAccessService(requestDocumentPrincipal{user: user}, access, documents)
+		comments: func(user *models.User) commentAPI {
+			documentAccess := serverservices.NewDocumentAccessService(requestDocumentPrincipal{user: user}, access, documents)
+			return serverservices.NewCommentService(comments, documentAccess)
 		},
 		journal: func(user *models.User) journalAPI {
 			principal := requestDocumentPrincipal{user: user}
