@@ -64,6 +64,7 @@ changes:
 		"*services.ReleaseNoteService",
 		"*services.ThemeService",
 		"*services.JournalService",
+		"*services.CommentService",
 		"*services.AdminAuditLogService",
 		"*services.UserEventService",
 		"*services.OutboxAdminService",

@@ -65,6 +65,10 @@
     "Register",
     "Update"
   ],
+  "CommentService": [
+    "Add",
+    "List"
+  ],
   "JournalService": [
     "GetByDocumentID"
   ],

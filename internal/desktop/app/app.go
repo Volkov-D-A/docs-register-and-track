@@ -181,6 +181,7 @@ func newWailsOptionsWithDependencies(
 			releaseNoteService,
 			themeService,
 			journalService,
+			desktopservices.NewCommentService(serverClient),
 			adminAuditLogService,
 			userEventService,
 			outboxAdminService,

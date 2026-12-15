@@ -68,6 +68,8 @@ type managementAPI struct {
 	userEvents                         func(*models.User) userEventAPI
 	administrativeOrderAcknowledgments func(*models.User) administrativeOrderAcknowledgmentAPI
 	links                              func(*models.User) linkAPI
+	comments                           *repository.CommentRepository
+	commentAccess                      func(*models.User) *serverservices.DocumentAccessService
 	journal                            func(*models.User) journalAPI
 	workspace                          func(*models.User) workspaceAPI
 	statistics                         func(*models.User, string) statisticsAPI
@@ -207,6 +209,10 @@ func newManagementAPI(app *App) *managementAPI {
 			documentAccess := serverservices.NewDocumentAccessService(principal, access, documents)
 			return serverservices.NewLinkService(links, incomingCommands, outgoingCommands, citizenAppealCommands, administrativeOrderCommands, documentAccess, principal)
 		},
+		comments: repository.NewCommentRepository(app.db),
+		commentAccess: func(user *models.User) *serverservices.DocumentAccessService {
+			return serverservices.NewDocumentAccessService(requestDocumentPrincipal{user: user}, access, documents)
+		},
 		journal: func(user *models.User) journalAPI {
 			principal := requestDocumentPrincipal{user: user}
 			documentAccess := serverservices.NewDocumentAccessService(principal, access, documents)
@@ -341,6 +347,8 @@ func (api *managementAPI) Handler() http.Handler {
 	mux.Handle("DELETE /api/v1/document-links/{id}", api.requireSession(http.HandlerFunc(api.deleteDocumentLink)))
 	mux.Handle("GET /api/v1/documents/{id}/links", api.requireSession(http.HandlerFunc(api.listDocumentLinks)))
 	mux.Handle("GET /api/v1/documents/{id}/link-graph", api.requireSession(http.HandlerFunc(api.getDocumentLinkGraph)))
+	mux.Handle("GET /api/v1/documents/{id}/comments", api.requireSession(http.HandlerFunc(api.documentComments)))
+	mux.Handle("POST /api/v1/documents/{id}/comments", api.requireSession(http.HandlerFunc(api.documentComments)))
 	mux.Handle("GET /api/v1/documents/{id}/journal", api.requireSession(http.HandlerFunc(api.getDocumentJournal)))
 	mux.Handle("POST /api/v1/workspace/registrations", api.requireSession(http.HandlerFunc(api.getRegistrations)))
 	mux.Handle("GET /api/v1/workspace/documents", api.requireSession(http.HandlerFunc(api.getWorkspaceDocuments)))

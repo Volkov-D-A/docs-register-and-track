@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -143,6 +144,31 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, outsiderResponse.Code, outsiderResponse.Body.String())
 	outsiderGraph := requestWithToken(http.MethodGet, "/api/v1/documents/"+source.ID.String()+"/link-graph", "", outsiderToken)
 	require.Equal(t, http.StatusForbidden, outsiderGraph.Code, outsiderGraph.Body.String())
+
+	t.Run("document comments", func(t *testing.T) {
+		path := "/api/v1/documents/" + source.ID.String() + "/comments"
+		body := `{"text":"  Проверено  "}`
+		for _, invalid := range []string{"   ", strings.Repeat("я", 4001)} {
+			require.Equal(t, http.StatusBadRequest, requestWithToken(http.MethodPost, path, `{"text":"`+invalid+`"}`, managerToken).Code)
+		}
+		added := requestWithToken(http.MethodPost, path, body, managerToken)
+		require.Equal(t, http.StatusCreated, added.Code, added.Body.String())
+		var comment dto.DocumentComment
+		require.NoError(t, json.Unmarshal(added.Body.Bytes(), &comment))
+		require.Equal(t, "Проверено", comment.Text)
+		require.Contains(t, comment.Author, "Links Manager")
+		require.NotEmpty(t, comment.CreatedAt)
+		require.Equal(t, http.StatusForbidden, requestWithToken(http.MethodGet, path, "", outsiderToken).Code)
+		require.Equal(t, http.StatusForbidden, requestWithToken(http.MethodPost, path, body, outsiderToken).Code)
+		_, err := db.Exec(`INSERT INTO document_permissions (kind_code, subject_type, subject_key, action, is_allowed)
+			VALUES ('outgoing_letter', 'user', $1, 'control_deadlines', TRUE)`, outsiderID.String())
+		require.NoError(t, err)
+		require.Equal(t, http.StatusForbidden, requestWithToken(http.MethodPost, path, body, outsiderToken).Code)
+		list := requestWithToken(http.MethodGet, path, "", outsiderToken)
+		require.Equal(t, http.StatusOK, list.Code, list.Body.String())
+		require.JSONEq(t, "["+added.Body.String()+"]", list.Body.String())
+		require.JSONEq(t, "[]", requestWithToken(http.MethodGet, "/api/v1/documents/"+target.ID.String()+"/comments", "", outsiderToken).Body.String())
+	})
 
 	deletePath := "/api/v1/document-links/" + created.ID
 	for range 2 {

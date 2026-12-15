@@ -3,6 +3,7 @@ import { App, Button, Modal, Spin, Tabs } from 'antd';
 import DeadlineControls from '../features/deadlines/DeadlineControls';
 
 import { LinksTab } from './DocumentLinks/LinksTab';
+import DocumentComments from './DocumentComments';
 import JournalList from './JournalList';
 import RelatedDocumentModal from './RelatedDocumentModal';
 import IncomingDocumentDetails from './documentDetails/IncomingDocumentDetails';
@@ -178,6 +179,11 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
                 key: 'links',
                 label: 'Связи',
                 children: <LinksTab documentId={data.id} documentKind={resolvedKindCode} />,
+            },
+            {
+                key: 'comments',
+                label: 'Комментарии',
+                children: <DocumentComments key={data.id} documentId={data.id} canAdd={canUpdateDocument} />,
             },
             {
                 key: 'journal',
