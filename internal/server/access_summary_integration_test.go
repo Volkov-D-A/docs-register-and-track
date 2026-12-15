@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -13,6 +15,7 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/liveevents"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/repository"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/security"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
@@ -133,4 +136,40 @@ func TestSectionManagementIntegration(t *testing.T) {
 	request(reader, "GET", "/rebuilds/"+job.ID, "", 403)
 	request(manager, "GET", "/rebuilds/"+job.ID, "", 200)
 	require.Contains(t, request(manager, "GET", "?search=Reader", "", 200), user.String())
+}
+
+func TestSectionHeartbeatIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	hash, err := security.HashPassword("AccessPassw0rd!")
+	require.NoError(t, err)
+	_, err = db.Exec("INSERT INTO users(login,password_hash,last_name,first_name,no_patronymic,password_change_required) VALUES('reader',$1,'Test','Reader',true,false)", hash)
+	require.NoError(t, err)
+	api := newIntegrationManagementAPI(t, &App{db: database.Wrap(db), cfg: validConfig(), events: &liveevents.Bus{}})
+	token := openAuthIntegrationSession(t, api.Handler(), "reader", "AccessPassw0rd!")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, "GET", "/api/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	ticks := make(chan time.Time, 1)
+	w := &eventTestWriter{ResponseRecorder: httptest.NewRecorder()}
+	var flushes int
+	w.onFlush = func() {
+		flushes++
+		switch flushes {
+		case 1:
+			// Simulate a worker in another process with no local bus publication.
+			more, err := (repository.SectionWorker{DB: db}).Step(ctx)
+			require.NoError(t, err)
+			require.True(t, more)
+			ticks <- time.Now()
+		case 2:
+			require.Contains(t, w.Body.String(), "event: access-changed")
+			ticks <- time.Now()
+		default:
+			cancel()
+		}
+	}
+	api.streamSessionEvents(w, req, ticks)
+	require.Equal(t, 3, flushes)
+	require.Contains(t, w.Body.String(), "event: heartbeat")
 }

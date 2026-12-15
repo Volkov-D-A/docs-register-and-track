@@ -22,6 +22,7 @@ func TestSectionMatrixIntegration(t *testing.T) {
 	var notified []uuid.UUID
 	worker := SectionWorker{DB: db, Notify: func(ids []uuid.UUID) { notified = append(notified, ids...) }}
 	run := func(q string, args ...any) { execSQL(t, db, q, args...) }
+	run("INSERT INTO user_system_permissions(user_id,permission) VALUES($1,'admin')", other)
 	verify := func() {
 		t.Helper()
 		for i := 0; ; i++ {
@@ -48,15 +49,57 @@ func TestSectionMatrixIntegration(t *testing.T) {
 	verify()
 	doc := func(kind string) uuid.UUID {
 		id := uuid.New()
-		run(`insert into nomenclature(id,name,index,year,kind_code,separator,numbering_mode) values($1,'test',$2,2026,$3,'/','index_and_number')`, id, id.String(), kind)
+		run(`insert into nomenclature(id,name,index,year,kind_code,separator,numbering_mode) values($1,$2,$2,2026,$3,'/','index_and_number')`, id, id.String(), kind)
 		run(`insert into documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by) values($1,$2,$1,'1',current_date,'Письмо','test',$3)`, id, kind, user)
 		return id
 	}
 	a, b, c := doc("incoming_letter"), doc("outgoing_letter"), doc("citizen_appeal")
 	verify()
+	before, err := r.SectionRevision(ctx, user)
+	require.NoError(t, err)
+	run("UPDATE users SET is_active=CASE WHEN failed_login_attempts+1>=5 THEN false ELSE is_active END,failed_login_attempts=failed_login_attempts+1 WHERE id=$1", user)
+	run("UPDATE users SET first_name='Edited',department_id=department_id,is_active=is_active WHERE id=$1", user)
+	more, err := worker.Step(ctx)
+	require.NoError(t, err)
+	require.False(t, more)
+	run("UPDATE users SET is_active=false WHERE id=$1", user)
+	verify()
+	run("UPDATE users SET is_active=true WHERE id=$1", user)
+	verify()
+	after, err := r.SectionRevision(ctx, user)
+	require.NoError(t, err)
+	require.Greater(t, after, before)
 	link := func(x, y uuid.UUID) {
 		run("insert into document_links(source_document_id,target_document_id,link_type,created_by) values($1,$2,'related',$3)", x, y, user)
 	}
+	// A healthy component precedes the failing linked component.
+	d := doc("incoming_letter")
+	link(a, c)
+	run("ALTER TABLE section_members ADD CONSTRAINT forced_batch_failure CHECK(kind<>'citizen_appeal') NOT VALID")
+	more, err = worker.Step(ctx)
+	require.NoError(t, err)
+	require.True(t, more)
+	var saved bool
+	require.NoError(t, db.QueryRow("SELECT EXISTS(SELECT FROM section_members WHERE document_id=$1)", d).Scan(&saved))
+	require.True(t, saved)
+	_, err = worker.Step(ctx)
+	require.ErrorContains(t, err, "forced_batch_failure")
+	run("ALTER TABLE section_members DROP CONSTRAINT forced_batch_failure")
+	run("UPDATE section_queue SET retry_at=NULL")
+	verify()
+	run("UPDATE section_state SET counts='{}' WHERE user_id=$1", user)
+	run("DELETE FROM document_links WHERE target_document_id=$1", c)
+	more, err = worker.Step(ctx)
+	require.NoError(t, err)
+	_, pending, err := r.SectionCounts(user.String())
+	require.NoError(t, err)
+	require.True(t, pending)
+	worker = SectionWorker{DB: db, Notify: worker.Notify}
+	verify()
+	run("UPDATE documents SET kind='outgoing_letter',nomenclature_id=$2,registration_number='2' WHERE id=$1", d, b)
+	verify()
+	run("DELETE FROM documents WHERE id=$1", d)
+	verify()
 	notified = nil
 	link(a, b)
 	link(b, c)
@@ -72,7 +115,7 @@ func TestSectionMatrixIntegration(t *testing.T) {
 	_, err = tx.Exec("delete from document_links")
 	require.NoError(t, err)
 	require.NoError(t, tx.Rollback())
-	more, err := worker.Step(ctx)
+	more, err = worker.Step(ctx)
 	require.NoError(t, err)
 	require.False(t, more)
 	run("insert into document_deadline_controls(id,document_id,executor_id,created_by,subject,due_date) values(gen_random_uuid(),$1,$2,$3,'control',current_date)", c, other, user)
@@ -80,6 +123,12 @@ func TestSectionMatrixIntegration(t *testing.T) {
 	run("update document_deadline_controls set executor_id=$1", user)
 	verify()
 	run("update document_deadline_controls set co_executor_ids=ARRAY[$1::uuid]", other)
+	verify()
+	run("UPDATE document_deadline_controls SET status='completed',executed_on=current_date,completed_at=now(),completed_by=$1", user)
+	verify()
+	run("UPDATE document_deadline_controls SET status='cancelled',executed_on=NULL,completed_at=NULL,completed_by=NULL,cancellation_reason='test'")
+	verify()
+	run("UPDATE document_deadline_controls SET status='active',cancellation_reason=''")
 	verify()
 	run("delete from document_deadline_controls")
 	verify()

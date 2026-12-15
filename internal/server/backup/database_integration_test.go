@@ -111,3 +111,16 @@ func integrationPostgreSQL(t *testing.T) PostgreSQL {
 		DBName: options.Database, SSLMode: string(options.SSLMode),
 	}}
 }
+
+func TestDedicatedTargetIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	service := Service{DB: db}
+	ctx := context.Background()
+	require.NoError(t, service.requireDedicatedTarget(ctx))
+	_, err := db.Exec("CREATE TABLE unrelated(id int)")
+	require.NoError(t, err)
+	require.ErrorContains(t, service.requireDedicatedTarget(ctx), "выделенную БД")
+	_, err = db.Exec("DROP TABLE unrelated; CREATE FUNCTION unrelated() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+	require.NoError(t, err)
+	require.ErrorContains(t, service.requireDedicatedTarget(ctx), "посторонние функции")
+}

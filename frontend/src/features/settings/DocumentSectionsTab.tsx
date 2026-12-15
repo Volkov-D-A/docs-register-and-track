@@ -26,6 +26,7 @@ export default function DocumentSectionsTab() {
 
     useEffect(() => {
         let active = true;
+        let retryDelay = 2500;
         let timer: ReturnType<typeof setTimeout>;
         const load = async () => {
             try {
@@ -33,10 +34,14 @@ export default function DocumentSectionsTab() {
                 if (!active) return;
                 setData(result);
                 setError('');
+                retryDelay = 2500;
                 const busy = result.documentsPending || result.items.some(u => u.pending) || result.jobs.some(j => j.done < j.total);
                 timer = setTimeout(load, busy ? 2500 : 30000);
             } catch (e) {
-                if (active) setError(formatAppError(e));
+                if (!active) return;
+                setError(formatAppError(e));
+                timer = setTimeout(load, retryDelay);
+                retryDelay = Math.min(30000, retryDelay * 2);
             }
         };
         void load();

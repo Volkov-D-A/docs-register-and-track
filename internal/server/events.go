@@ -4,16 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Volkov-D-A/docs-register-and-track/internal/server/liveevents"
 	"github.com/google/uuid"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/liveevents"
 )
 
 // Authorize only under short-lived barriers. Never hold them while streaming.
-func (api *managementAPI) eventPrincipal(w http.ResponseWriter, r *http.Request) *authenticatedRequest {
+func (api *managementAPI) eventPrincipal(w http.ResponseWriter, r *http.Request, revision *int64) *authenticatedRequest {
 	if api.replacementPending.Load() || !api.replacementRequests.TryRLock() {
 		writeAPIError(w, 503, "maintenance", models.ErrForbidden)
 		return nil
@@ -22,6 +23,15 @@ func (api *managementAPI) eventPrincipal(w http.ResponseWriter, r *http.Request)
 	var auth *authenticatedRequest
 	api.requireReadySchema(api.requireSession(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		auth = authenticatedFromContext(r.Context())
+		if revision != nil && api.sections != nil {
+			next, err := api.sections.SectionRevision(r.Context(), auth.User.ID)
+			if err != nil {
+				auth = nil
+				writeAPIError(w, 503, "section_revision_failed", err)
+				return
+			}
+			*revision = next
+		}
 	}))).ServeHTTP(w, r)
 	return auth
 }
@@ -52,7 +62,14 @@ func writeEvent(w http.ResponseWriter, name string, value any) error {
 }
 
 func (api *managementAPI) sessionEvents(w http.ResponseWriter, r *http.Request) {
-	auth := api.eventPrincipal(w, r)
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	api.streamSessionEvents(w, r, ticker.C)
+}
+
+func (api *managementAPI) streamSessionEvents(w http.ResponseWriter, r *http.Request, ticks <-chan time.Time) {
+	var revision int64
+	auth := api.eventPrincipal(w, r, &revision)
 	if auth == nil {
 		return
 	}
@@ -67,8 +84,6 @@ func (api *managementAPI) sessionEvents(w http.ResponseWriter, r *http.Request) 
 	if writeEvent(w, "resync", nil) != nil {
 		return
 	}
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
 	for {
 		topic := "heartbeat"
 		select {
@@ -77,11 +92,19 @@ func (api *managementAPI) sessionEvents(w http.ResponseWriter, r *http.Request) 
 		case <-users:
 			topic = "user-events"
 		case <-changes:
-			current := api.eventPrincipal(&eventValidationWriter{header: make(http.Header)}, r)
+			changeset := drainChanges()
+			var checkpoint *int64
+			for _, change := range changeset {
+				if change.Resource == "resync" || change.VisibilityChanged || change.Resource == "access" && (len(change.Audience) == 0 || slices.Contains(change.Audience, userID)) {
+					checkpoint = &revision
+					break
+				}
+			}
+			current := api.eventPrincipal(&eventValidationWriter{header: make(http.Header)}, r, checkpoint)
 			if current == nil || current.User.ID != userID {
 				return
 			}
-			visible, err := api.eventChanges(current.User, drainChanges())
+			visible, err := api.eventChanges(current.User, changeset)
 			if err != nil {
 				return
 			}
@@ -103,9 +126,18 @@ func (api *managementAPI) sessionEvents(w http.ResponseWriter, r *http.Request) 
 			continue
 		case <-backups:
 			topic = "backups"
-		case <-ticker.C:
+		case <-ticks:
 		}
-		current := api.eventPrincipal(&eventValidationWriter{header: make(http.Header)}, r)
+		// Recover publications missed by this process, including commits on another server.
+		previous := revision
+		var checkpoint *int64
+		if topic == "heartbeat" {
+			checkpoint = &revision
+		}
+		current := api.eventPrincipal(&eventValidationWriter{header: make(http.Header)}, r, checkpoint)
+		if previous != revision {
+			topic = "access-changed"
+		}
 		if current == nil || current.User.ID != userID {
 			return
 		}

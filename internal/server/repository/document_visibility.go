@@ -40,6 +40,10 @@ func visibleDocumentClosure(user string) string {
 	return visibleDocumentsForPrincipals("SELECT id, department_id FROM users WHERE id=" + user + " AND is_active")
 }
 
+const sectionPermission = `p.is_allowed AND p.action IN ('register','control_deadlines')`
+const readableControl = `c.status IN ('active','completed')`
+const assignedExecutor = `e.id=c.executor_id OR e.id=ANY(c.co_executor_ids)`
+
 func visibleDocumentsForPrincipals(principals string) string {
 	return `WITH RECURSIVE visible(id) AS (
  (
@@ -54,7 +58,7 @@ func visibleDocumentsForPrincipals(principals string) string {
    ), allowed_kinds AS (
      SELECT DISTINCT p.kind_code FROM subjects s
      JOIN document_permissions p USING (subject_type, subject_key)
-     WHERE p.is_allowed AND p.action IN ('register','control_deadlines')
+     WHERE ` + sectionPermission + `
    )
    SELECT d.id FROM allowed_kinds k JOIN documents d ON d.kind=k.kind_code
    UNION ALL
@@ -64,8 +68,8 @@ func visibleDocumentsForPrincipals(principals string) string {
    UNION ALL
    SELECT c.document_id FROM principal u
    JOIN deadline_executors e ON e.user_id=u.id
-   JOIN document_deadline_controls c ON e.id=c.executor_id OR e.id=ANY(c.co_executor_ids)
-   WHERE c.status IN ('active','completed')
+   JOIN document_deadline_controls c ON ` + assignedExecutor + `
+   WHERE ` + readableControl + `
  )
  UNION
  SELECT CASE WHEN l.source_document_id=v.id THEN l.target_document_id ELSE l.source_document_id END

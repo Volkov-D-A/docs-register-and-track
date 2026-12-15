@@ -56,14 +56,14 @@ WITH RECURSIVE touched(id) AS (
  SELECT u.id,d.id FROM docs d JOIN document_permissions p ON p.kind_code=d.kind
  JOIN users u ON (p.subject_type='user' AND u.id::text=p.subject_key)
  OR (p.subject_type='department' AND u.department_id::text=p.subject_key)
- WHERE u.is_active AND p.is_allowed AND p.action IN ('register','control_deadlines')
+ WHERE u.is_active AND ` + sectionPermission + `
  UNION ALL
  SELECT u.id,d.id FROM docs d JOIN department_nomenclature n USING(nomenclature_id)
  JOIN users u ON u.department_id=n.department_id WHERE u.is_active
  UNION ALL
  SELECT u.id,c.document_id FROM docs d JOIN document_deadline_controls c ON c.document_id=d.id
- JOIN deadline_executors e ON e.id=c.executor_id OR e.id=ANY(c.co_executor_ids)
- JOIN users u ON u.id=e.user_id WHERE u.is_active AND c.status IN ('active','completed')
+ JOIN deadline_executors e ON ` + assignedExecutor + `
+ JOIN users u ON u.id=e.user_id WHERE u.is_active AND ` + readableControl + `
  )
  UNION
  SELECT v.user_id,CASE WHEN l.source_document_id=v.id THEN l.target_document_id ELSE l.source_document_id END
@@ -89,9 +89,13 @@ WITH RECURSIVE touched(id) AS (
 ), totals AS (
  SELECT d.user_id,jsonb_object_agg(d.kind,coalesce((s.counts->>d.kind)::bigint,0)+d.n) AS patch
  FROM delta d JOIN section_state s USING(user_id) GROUP BY d.user_id
+), invalid AS (
+ SELECT user_id FROM totals WHERE jsonb_path_exists(patch, '$.* ? (@ < 0)')
+), repair AS (
+ INSERT INTO section_queue(user_id) SELECT user_id FROM invalid
 )
-UPDATE section_state s SET counts=s.counts||t.patch FROM totals t
-WHERE s.user_id=t.user_id RETURNING s.user_id`
+UPDATE section_state s SET counts=s.counts||t.patch,revision=s.revision+1 FROM totals t
+WHERE NOT EXISTS (SELECT FROM invalid i WHERE i.user_id=t.user_id) AND s.user_id=t.user_id RETURNING s.user_id`
 
 func (w SectionWorker) Step(ctx context.Context) (bool, error) {
 	tx, err := w.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
@@ -141,28 +145,47 @@ func (w SectionWorker) Step(ctx context.Context) (bool, error) {
 }
 
 func refreshDocuments(ctx context.Context, tx *sql.Tx) ([]uuid.UUID, error) {
+	// Retry a smaller prefix in the same snapshot. Only defer the head
+	// when its component fails in isolation.
+	for limit := 500; ; limit /= 2 {
+		if _, err := tx.ExecContext(ctx, "SAVEPOINT section_batch"); err != nil {
+			return nil, err
+		}
+		ids, count, err := refreshBatch(ctx, tx, limit)
+		if err == nil || count <= 1 || ctx.Err() != nil {
+			return ids, err
+		}
+		if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT section_batch"); rollbackErr != nil {
+			return nil, errors.Join(err, rollbackErr)
+		}
+		limit = count
+	}
+}
+
+func refreshBatch(ctx context.Context, tx *sql.Tx, limit int) ([]uuid.UUID, int, error) {
+	var count int
 	var docs pq.StringArray
 	err := tx.QueryRowContext(ctx, `WITH batch AS (
  DELETE FROM section_queue WHERE id IN (SELECT id FROM section_queue WHERE document_id IS NOT NULL
- AND (retry_at IS NULL OR retry_at<=now()) ORDER BY id LIMIT 500) RETURNING document_id)
- SELECT array_agg(distinct document_id) FROM batch`).Scan(&docs)
+ AND (retry_at IS NULL OR retry_at<=now()) ORDER BY id LIMIT $1) RETURNING document_id)
+ SELECT count(*),array_agg(distinct document_id) FROM batch`, limit).Scan(&count, &docs)
 	if err != nil {
-		return nil, err
+		return nil, count, err
 	}
 	rows, err := tx.QueryContext(ctx, refreshComponents, docs)
 	if err != nil {
-		return nil, err
+		return nil, count, err
 	}
 	defer rows.Close()
 	var ids []uuid.UUID
 	for rows.Next() {
 		var id uuid.UUID
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, count, err
 		}
 		ids = append(ids, id)
 	}
-	return ids, rows.Err()
+	return ids, count, rows.Err()
 }
 
 func refreshUser(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
@@ -172,8 +195,8 @@ func refreshUser(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
 	_, err := tx.ExecContext(ctx, visibleDocumentClosure("$1")+`, inserted AS (
  INSERT INTO section_members SELECT $1,d.id,d.kind FROM visible v JOIN documents d ON d.id=v.id RETURNING kind
  ), totals AS (SELECT kind,count(*) n FROM inserted GROUP BY kind)
- INSERT INTO section_state SELECT id,coalesce((SELECT jsonb_object_agg(kind,n) FROM totals),'{}'),clock_timestamp()
- FROM users WHERE id=$1 ON CONFLICT(user_id) DO UPDATE SET counts=excluded.counts,last_full=excluded.last_full`, id)
+ INSERT INTO section_state(user_id,counts,last_full) SELECT id,coalesce((SELECT jsonb_object_agg(kind,n) FROM totals),'{}'),clock_timestamp()
+ FROM users WHERE id=$1 ON CONFLICT(user_id) DO UPDATE SET counts=excluded.counts,last_full=excluded.last_full,revision=section_state.revision+1`, id)
 	if err != nil {
 		return err
 	}

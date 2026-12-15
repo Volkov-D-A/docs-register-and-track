@@ -13,6 +13,12 @@ import (
 	"github.com/lib/pq"
 )
 
+func (r *DocumentAccessRepository) SectionRevision(ctx context.Context, id uuid.UUID) (int64, error) {
+	var revision int64
+	err := r.db.SQLDB().QueryRowContext(ctx, "SELECT coalesce((SELECT revision FROM section_state WHERE user_id=$1),0)", id).Scan(&revision)
+	return revision, err
+}
+
 func (r *DocumentAccessRepository) SectionCounts(id string) (map[string]int, bool, error) {
 	var raw []byte
 	var pending bool
@@ -48,7 +54,7 @@ func (r *DocumentAccessRepository) ListSections(ctx context.Context, search, dep
 	rows, err := db.QueryContext(ctx, `SELECT u.id,u.full_name,coalesce(d.name,''),coalesce(s.counts,'{}'),s.last_full,
  EXISTS(SELECT FROM section_queue WHERE user_id=u.id OR department_id=u.department_id),
  EXISTS(SELECT FROM section_queue WHERE (user_id=u.id OR department_id=u.department_id) AND retry_at IS NOT NULL),
- ARRAY(SELECT DISTINCT kind_code FROM document_permissions p WHERE p.is_allowed AND p.action IN ('register','control_deadlines')
+ ARRAY(SELECT DISTINCT kind_code FROM document_permissions p WHERE `+sectionPermission+`
  AND ((p.subject_type='user' AND p.subject_key=u.id::text) OR (p.subject_type='department' AND p.subject_key=u.department_id::text)))
  FROM (SELECT u.*`+filter+` ORDER BY full_name,id LIMIT 25 OFFSET $3) u
  LEFT JOIN departments d ON d.id=u.department_id LEFT JOIN section_state s ON s.user_id=u.id ORDER BY u.full_name,u.id`, search, department, (page-1)*25)
