@@ -8,7 +8,6 @@
   color-scheme: light;
   --app-bg: #f5f5f5;
   --app-surface: #ffffff;
-  --season-overlay: #ffffff66;
   --app-subtle-surface: #fafafa;
   --app-border: #f0f0f0;
   --app-text-muted: #666666;
@@ -27,7 +26,6 @@
   color-scheme: dark;
   --app-bg: #242424;
   --app-surface: #2b2b2b;
-  --season-overlay: #2b2b2bcc;
   --app-subtle-surface: #323232;
   --app-border: #404040;
   --app-text-muted: #b6b0a6;
@@ -402,27 +400,40 @@ body {
   font-size: 15px;
 }
 
-[data-season="winter"] { --season-image: url('./assets/seasons/winter.webp'); }
-[data-season="spring"] { --season-image: url('./assets/seasons/spring.webp'); }
-[data-season="summer"] { --season-image: url('./assets/seasons/summer.webp'); }
-[data-season="autumn"] { --season-image: url('./assets/seasons/autumn.webp'); }
-
-/* Anchor both parts of the panorama to the outer edges of the window. */
-.app-sider-brand,
-.ant-layout-header.app-header {
-  background-image: linear-gradient(to right,
-    var(--app-surface), transparent min(32vw, 320px),
-    transparent max(68vw, 100vw - 320px), var(--app-surface)),
-    linear-gradient(var(--season-overlay), var(--season-overlay)), var(--season-image);
-  background-size: 100vw clamp(64px, 5vw, 120px);
-  background-position: left center;
-  background-repeat: no-repeat;
+.header-landscape {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  margin-right: 20px;
+  pointer-events: none;
+  opacity: 0.8;
+  --roof: #b86449;
 }
 
-.ant-layout-header.app-header {
-  background-position: right center;
+[data-season="winter"] .header-landscape {
+  --pine: #497886;
+  --foliage: #c2dcec;
+  --hill: #d7e8f4;
+  --roof: #b4cfe4;
 }
 
+[data-season="spring"] .header-landscape {
+  --pine: #539782;
+  --foliage: #eda7b3;
+  --hill: #add18c;
+}
+
+[data-season="summer"] .header-landscape {
+  --pine: #277467;
+  --foliage: #79b655;
+  --hill: #94be77;
+}
+
+[data-season="autumn"] .header-landscape {
+  --pine: #526f60;
+  --foliage: #df783f;
+  --hill: #d9ac61;
+}
 
 .app-sider {
   position: relative;
@@ -434,6 +445,7 @@ body {
 }
 
 .app-sider-brand {
+  background: var(--app-bg);
   height: 64px;
   display: flex;
   align-items: center;

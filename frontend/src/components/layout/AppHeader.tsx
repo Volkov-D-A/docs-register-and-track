@@ -2,6 +2,8 @@ import React from 'react';
 import { Avatar, Dropdown, Layout, Space, Typography } from 'antd';
 import { InfoCircleOutlined, LogoutOutlined, UserOutlined } from '@ant-design/icons';
 
+import HeaderLandscape from './HeaderLandscape';
+
 const { Header } = Layout;
 const { Text } = Typography;
 
@@ -42,14 +44,15 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     onAboutModalOpen,
     onUserMenu,
 }) => (
-    <Header className="app-header" style={{
-        backgroundColor: token.colorBgContainer,
+    <Header style={{
+        backgroundColor: token.colorBgLayout,
         padding: '0 24px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'flex-end',
         borderBottom: `1px solid ${token.colorBorderSecondary}`,
     }}>
+        <HeaderLandscape />
         <Space size="middle">
             {sectionsPending && <Text type="secondary" role="status">Обновляем доступность разделов…</Text>}
             <Dropdown menu={{ items: userMenuItems, onClick: ({ key }) => key === 'about' ? onAboutModalOpen() : onUserMenu(key) }} placement="bottomRight">
