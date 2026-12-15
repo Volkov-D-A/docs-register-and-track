@@ -10,6 +10,8 @@ const DEFAULT_ERROR_MESSAGE = 'Не удалось выполнить дейст
 const GENERIC_ACTION = 'Повторите попытку или обратитесь к администратору, если ошибка повторяется.';
 
 const CODE_COPY: Record<string, { message: string; action: string; allowDetail?: boolean }> = {
+    LOGS_DISABLED: { message: "Просмотр логов Seq не настроен на сервере", action: "Настройте ключ чтения Seq." },
+    LOGS_UNAVAILABLE: { message: "Seq недоступен", action: "Проверьте подключение и ключ чтения." },
     MAINTENANCE: {
         message: 'Сервис временно недоступен: обслуживание базы данных',
         action: 'Повторите попытку после завершения обслуживания.',

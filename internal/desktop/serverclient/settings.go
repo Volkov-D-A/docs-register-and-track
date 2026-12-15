@@ -6,10 +6,12 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 )
 
 type SettingsClient interface {
+	QueryLogs(context.Context, dto.LogQuery) ([]dto.LogEntry, error)
 	ListSettings(context.Context) ([]models.SystemSetting, error)
 	GetSystemSetting(context.Context, string) (*models.SystemSetting, error)
 	UpdateSystemSetting(context.Context, string, string) error
@@ -53,4 +55,12 @@ func settingPath(key string) (string, error) {
 		return "", models.NewBadRequest("ключ настройки обязателен")
 	}
 	return "/api/v1/settings/" + url.PathEscape(key), nil
+}
+
+func (c *Client) QueryLogs(ctx context.Context, query dto.LogQuery) ([]dto.LogEntry, error) {
+	var entries []dto.LogEntry
+	if err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/admin/logs/query", query, http.StatusOK, &entries); err != nil {
+		return nil, err
+	}
+	return entries, nil
 }

@@ -41,8 +41,9 @@ type OutboxWorkerConfig struct {
 }
 
 type SeqConfig struct {
-	URL     string `json:"url"`
-	Enabled bool   `json:"enabled"`
+	ReadKeyFile string `json:"-"`
+	URL         string `json:"url"`
+	Enabled     bool   `json:"enabled"`
 }
 
 type DatabaseConfig struct {

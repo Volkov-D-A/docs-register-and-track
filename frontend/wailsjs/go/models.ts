@@ -1185,6 +1185,54 @@ export namespace dto {
 		    return a;
 		}
 	}
+	export class LogEntry {
+	    id: string;
+	    timestamp: string;
+	    level: string;
+	    source: string;
+	    userId: string;
+	    message: string;
+	    exception: string;
+	    properties: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new LogEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.timestamp = source["timestamp"];
+	        this.level = source["level"];
+	        this.source = source["source"];
+	        this.userId = source["userId"];
+	        this.message = source["message"];
+	        this.exception = source["exception"];
+	        this.properties = source["properties"];
+	    }
+	}
+	export class LogQuery {
+	    from: string;
+	    to: string;
+	    level: string;
+	    source: string;
+	    userId: string;
+	    text: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LogQuery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.level = source["level"];
+	        this.source = source["source"];
+	        this.userId = source["userId"];
+	        this.text = source["text"];
+	    }
+	}
 	export class MigrationStatus {
 	    currentVersion: number;
 	    dirty: boolean;

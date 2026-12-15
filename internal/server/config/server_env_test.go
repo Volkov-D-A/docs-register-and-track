@@ -20,6 +20,7 @@ func clearServerTestEnvironment(t *testing.T) {
 		"POSTGRES_PASSWORD",
 		"POSTGRES_PASSWORD_FILE",
 		"SEQ_URL",
+		"SEQ_READ_KEY_FILE",
 		"DOCFLOW_SERVER_LISTEN_ADDRESS",
 		"POSTGRES_PORT",
 		"DOCFLOW_OUTBOX_POLLING_INTERVAL_SECONDS",
@@ -45,6 +46,7 @@ func TestLoadServerFromEnvironment(t *testing.T) {
 	t.Setenv("POSTGRES_DB", "docflow")
 	t.Setenv("POSTGRES_SSLMODE", "require")
 	t.Setenv("SEQ_URL", "http://seq:80")
+	t.Setenv("SEQ_READ_KEY_FILE", "/run/secrets/seq_read_key")
 	t.Setenv("SEQ_ENABLED", "true")
 	t.Setenv("DOCFLOW_OUTBOX_BATCH_SIZE", "50")
 
@@ -54,6 +56,7 @@ func TestLoadServerFromEnvironment(t *testing.T) {
 	require.Equal(t, 5432, cfg.Database.Port)
 	require.Equal(t, "docflow", cfg.Database.User)
 	require.True(t, cfg.Seq.Enabled)
+	require.Equal(t, "/run/secrets/seq_read_key", cfg.Seq.ReadKeyFile)
 	require.Equal(t, 50, cfg.Outbox.BatchSize)
 	require.Equal(t, 12, cfg.Server.SessionTTLHours)
 }

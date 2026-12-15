@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/desktop/serverclient"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/stretchr/testify/require"
 )
@@ -55,4 +57,24 @@ func TestReportingExportWritesToXDGDownloadDir(t *testing.T) {
 	saved, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "report bytes", string(saved))
+}
+
+func TestTechnicalLogExportPrivateJSON(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	admin, _ := setupSettingsService(t, "admin")
+	rows, err := admin.QueryLogs(dto.LogQuery{})
+	require.NoError(t, err)
+	path, err := admin.ExportLogs(rows)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(home, "Downloads"), filepath.Dir(path))
+	stat, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0600), stat.Mode().Perm())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var saved []dto.LogEntry
+	require.NoError(t, json.Unmarshal(data, &saved))
+	require.Equal(t, rows, saved)
 }

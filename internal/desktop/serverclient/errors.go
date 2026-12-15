@@ -37,6 +37,14 @@ func decodeAuthError(resp *http.Response) (result error) {
 	// 5xx text, or let a misleading body turn a server failure into a session error.
 	if resp.StatusCode >= 500 {
 		message, kind := "Произошла внутренняя ошибка сервера.", "INTERNAL_ERROR"
+		if resp.StatusCode == 503 && body.Code == "logs_disabled" {
+			kind = "LOGS_DISABLED"
+			message = "Просмотр логов Seq не настроен на сервере."
+		}
+		if resp.StatusCode == 503 && body.Code == "logs_unavailable" {
+			kind = "LOGS_UNAVAILABLE"
+			message = "Seq недоступен. Проверьте подключение и ключ чтения."
+		}
 		if resp.StatusCode == 503 && body.Code == "maintenance" {
 			message, kind = "Сервис временно недоступен: обслуживание базы данных.", "MAINTENANCE"
 		}

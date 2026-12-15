@@ -19,6 +19,8 @@ type apiErrorResponse struct {
 
 // Only server-owned messages belong here. Unknown errors never supply public text.
 var publicAPIMessages = map[string]string{
+	"logs_unavailable":                       "Seq недоступен. Проверьте подключение и ключ чтения.",
+	"logs_disabled":                          "Просмотр логов Seq не настроен на сервере.",
 	"backup_unavailable":                     "Резервирование не настроено на сервере.",
 	"backup_catalog_failed":                  "Каталог SMB недоступен. Проверьте сохранённое подключение и права на папку.",
 	"backup_operation_failed":                "Операция не запущена. Проверьте выбранную копию, подтверждение и незавершённые задания.",

@@ -103,3 +103,13 @@ func TestLoginRateLimitPreservesCodeStatusAndRequestID(t *testing.T) {
 	require.Equal(t, "AUTHENTICATION_RATE_LIMITED", appErr.SafeKind())
 	require.Equal(t, id, models.ErrorRequestID(err))
 }
+
+func TestLogQueryFailureUsesSafeCode(t *testing.T) {
+	for _, code := range []string{"logs_disabled", "logs_unavailable"} {
+		err := decodeAuthError(sessionResponse(503, fmt.Sprintf(`{"code":%q,"error":"private"}`, code)))
+		appErr, ok := models.AsAppError(err)
+		require.True(t, ok)
+		require.Equal(t, strings.ToUpper(code), appErr.SafeKind())
+		require.NotContains(t, err.Error(), "private")
+	}
+}

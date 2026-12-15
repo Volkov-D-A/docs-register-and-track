@@ -32,12 +32,31 @@ services:
       - seq_data:/data
       - ./scripts/seq-entrypoint.sh:/usr/local/bin/docflow-entrypoint.sh:ro
     restart: unless-stopped
+  seq-init:
+    image: hehelf/docflow-service:${DOCFLOW_SERVER_IMAGE_TAG:-latest}
+    pull_policy: always
+    entrypoint: ["/usr/local/bin/seq-init"]
+    user: "0:0"
+    read_only: true
+    healthcheck:
+      disable: true
+    environment:
+      SEQ_ADMIN_USERNAME: ${SEQ_ADMIN_USERNAME:-admin}
+      SEQ_ENABLED: ${SEQ_ENABLED:-true}
+    depends_on:
+      seq:
+        condition: service_started
+    secrets: [seq_admin_password]
+    volumes:
+      - seq_reader:/var/lib/docflow/seq
+    restart: "no"
   docflow-server:
     image: hehelf/docflow-service:${DOCFLOW_SERVER_IMAGE_TAG:-latest}
     pull_policy: always
     container_name: ${DOCFLOW_SERVER_CONTAINER_NAME:-docflow_server}
     secrets: [postgres_password, settings_key]
     volumes:
+      - seq_reader:/var/lib/docflow/seq:ro
       - backup_staging:/var/lib/docflow/backups
     environment:
       POSTGRES_CONTAINER: postgres
@@ -46,6 +65,7 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
+      SEQ_READ_KEY_FILE: /var/lib/docflow/seq/read-key
       SEQ_URL: http://seq:80
       SEQ_ENABLED: ${SEQ_ENABLED:-true}
       DOCFLOW_OUTBOX_POLLING_INTERVAL_SECONDS: ${DOCFLOW_OUTBOX_POLLING_INTERVAL_SECONDS:-5}
@@ -62,8 +82,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      seq:
-        condition: service_started
+      seq-init:
+        condition: service_completed_successfully
     restart: unless-stopped
     stop_grace_period: 40s
     expose:
@@ -84,6 +104,7 @@ services:
 volumes:
   pgdata:
   seq_data:
+  seq_reader:
   backup_staging:
 
   caddy_data:

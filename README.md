@@ -52,7 +52,7 @@ contains only its value, without `NAME=` or quotes:
 | Variable in `.env` | File contents |
 | --- | --- |
 | `POSTGRES_PASSWORD_FILE_PATH` | PostgreSQL password |
-| `SEQ_ADMIN_PASSWORD_FILE_PATH` | Initial Seq administrator password |
+| `SEQ_ADMIN_PASSWORD_FILE_PATH` | Seq administrator password for initialization and reader provisioning |
 | `DOCFLOW_SETTINGS_KEY_PATH` | Settings encryption key |
 
 Create the encryption key as described in [backup setup](docs/instructions.md#серверное-резервирование-и-восстановление).
@@ -67,6 +67,22 @@ existing PostgreSQL role password or Seq account password; Seq uses this passwor
 only for initialization ([Seq configuration](https://docs.datalust.co/docs/environment-variables)).
 The server image must include support for `POSTGRES_PASSWORD_FILE`; build and
 publish the updated server and set its version before deploying this Compose.
+
+**Administrative log viewer** (Настройки → Технические логи). Use a dedicated
+Docflow Seq instance. Deploy the updated server image, Compose file and
+`scripts/seq-entrypoint.sh` together. The one-shot `seq-init` service uses the
+same image as the server. It waits for Seq, creates `docflow-log-reader` with
+only Read permission and verifies access. The server receives a read-only
+mount of the `seq_reader` volume. No Seq ports or additional host secrets
+are needed. Keep this volume with `seq_data` across upgrades.
+
+On first use the secret and `SEQ_ADMIN_USERNAME` must match the current Seq
+administrator credentials. Subsequent runs reuse a valid key without login.
+If provisioning fails, Compose blocks server startup. Inspect
+`docker compose logs seq-init`. If the file was lost, restore the matching
+volume or revoke the old key in Seq before restarting. To start without
+Seq logging or viewing, set `SEQ_ENABLED=false` and rerun Compose.
+
 The only environment difference is Caddy: dev exposes HTTP on
 `DOCFLOW_SERVER_PORT` (default 8080); production exposes HTTPS on port 443 using
 `./caddy/Caddyfile` and persistent certificate storage. Provide that production

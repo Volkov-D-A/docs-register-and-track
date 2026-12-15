@@ -18,6 +18,10 @@ export function CheckBackupConnection() {
   return window['go']['services']['SettingsService']['CheckBackupConnection']();
 }
 
+export function ExportLogs(arg1) {
+  return window['go']['services']['SettingsService']['ExportLogs'](arg1);
+}
+
 export function GetAll() {
   return window['go']['services']['SettingsService']['GetAll']();
 }
@@ -44,6 +48,10 @@ export function ListBackupCopies() {
 
 export function ListBackups() {
   return window['go']['services']['SettingsService']['ListBackups']();
+}
+
+export function QueryLogs(arg1) {
+  return window['go']['services']['SettingsService']['QueryLogs'](arg1);
 }
 
 export function RetryBackup(arg1) {

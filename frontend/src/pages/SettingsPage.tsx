@@ -11,6 +11,7 @@ import MigrationsTab from '../features/settings/MigrationsTab';
 import AuditLogTab from '../features/settings/AuditLogTab';
 import OutboxTab from '../features/settings/OutboxTab';
 
+const TechnicalLogsTab = lazy(() => import('../features/settings/TechnicalLogsTab'));
 const DocumentSectionsTab = lazy(() => import('../features/settings/DocumentSectionsTab'));
 const SystemStatisticsTab = lazy(() => import('../features/statistics/SystemStatisticsTab'));
 const { Title } = Typography;
@@ -36,6 +37,7 @@ const SettingsPage: React.FC = () => {
       { key: 'diagnostics', label: 'Техническая диагностика', icon: <DatabaseOutlined />, children: <Suspense fallback={<Spin />}><SystemStatisticsTab /></Suspense> },
       { key: 'migrations', label: 'Миграции', icon: <DatabaseOutlined />, children: <MigrationsTab /> },
       { key: 'auditLog', label: 'Журнал', icon: <FileSearchOutlined />, children: <AuditLogTab /> },
+      { key: 'technicalLogs', label: 'Технические логи', icon: <FileSearchOutlined />, children: <Suspense fallback={<Spin />}><TechnicalLogsTab /></Suspense> },
       { key: 'outbox', label: 'Очередь событий', icon: <InboxOutlined />, children: <OutboxTab /> },
     ] : []),
   ];

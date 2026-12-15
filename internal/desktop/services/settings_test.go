@@ -299,3 +299,19 @@ func TestSettingsServiceMissingClients(t *testing.T) {
 	}), "не настроен")
 	assert.Empty(t, svc.GetOrganizationShortName())
 }
+
+func (c *fakeServerSettingsClient) QueryLogs(context.Context, dto.LogQuery) ([]dto.LogEntry, error) {
+	return []dto.LogEntry{{ID: "test"}}, nil
+}
+
+func TestTechnicalLogPermissions(t *testing.T) {
+	user, _ := setupSettingsService(t, "user")
+	_, err := user.QueryLogs(dto.LogQuery{})
+	require.ErrorIs(t, err, models.ErrForbidden)
+	_, err = user.ExportLogs(nil)
+	require.ErrorIs(t, err, models.ErrForbidden)
+	admin, _ := setupSettingsService(t, "admin")
+	rows, err := admin.QueryLogs(dto.LogQuery{})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+}

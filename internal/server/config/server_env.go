@@ -44,6 +44,7 @@ func applyServerEnvironment(cfg *Config) error {
 		}
 	}
 	stringValue("SEQ_URL", &cfg.Seq.URL)
+	stringValue("SEQ_READ_KEY_FILE", &cfg.Seq.ReadKeyFile)
 	stringValue("DOCFLOW_SERVER_LISTEN_ADDRESS", &cfg.Server.ListenAddress)
 
 	intValues := []struct {

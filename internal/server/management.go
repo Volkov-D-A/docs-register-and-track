@@ -315,6 +315,7 @@ func (api *managementAPI) Handler() http.Handler {
 	mux.Handle("PATCH /api/v1/nomenclature/{id}", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.updateNomenclature)))
 	mux.Handle("DELETE /api/v1/nomenclature/{id}", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.deleteNomenclature)))
 	mux.Handle("GET /api/v1/settings", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.listSettings)))
+	mux.Handle("POST /api/v1/admin/logs/query", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.queryLogs)))
 	mux.Handle("GET /api/v1/settings/{key}", api.requireSession(http.HandlerFunc(api.getSetting)))
 	mux.Handle("PATCH /api/v1/settings/{key}", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.updateSetting)))
 	mux.Handle("GET /api/v1/documents/{id}", api.requireSession(http.HandlerFunc(api.getDocumentCard)))
