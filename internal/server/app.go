@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/background"
@@ -115,9 +117,15 @@ func newWithDependencies(cfg *config.Config, deps dependencies) (*App, error) {
 		version:   version,
 		startedAt: time.Now().UTC(),
 	}
+	sectionWorker := repository.SectionWorker{
+		DB: db.SQLDB(),
+		Notify: func(ids []uuid.UUID) {
+			events.PublishChange(liveevents.Change{Resource: "access", Audience: ids})
+		},
+	}
 	app.lifecycle = background.NewLifecycle(
 		func() (*dto.MigrationStatus, error) { return db.GetMigrationStatus(database.DefaultMigrationsPath) },
-		&leasedWorker{db: db, worker: worker},
+		&leasedWorker{db: db, worker: serverWorkers{outbox: worker, sections: sectionWorker}},
 		(&sessionCleaner{store: repository.NewServerSessionRepository(db)}).Run,
 	)
 	api := newManagementAPI(app)

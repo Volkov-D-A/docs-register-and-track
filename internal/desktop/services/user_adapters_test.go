@@ -68,6 +68,12 @@ func TestUserAdaptersDelegateWithoutLocalBusinessRules(t *testing.T) {
 			return nil, NewDocumentAccessAdminService(c).UpdateUserAccessProfile(access)
 		}},
 		{"summary", nil, &dto.CurrentAccessSummary{}, func(c *userAdapterClient) (any, error) { return NewDocumentKindService(c).GetCurrentAccessSummary() }},
+		{"sections", []any{"search", "dept", 2}, &dto.SectionPage{}, func(c *userAdapterClient) (any, error) {
+			return NewDocumentKindService(c).ListDocumentSections("search", "dept", 2)
+		}},
+		{"rebuild", dto.SectionRebuild{All: true}, &dto.SectionJob{}, func(c *userAdapterClient) (any, error) {
+			return NewDocumentKindService(c).RebuildDocumentSections(dto.SectionRebuild{All: true})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, serverErr := range []error{nil, models.ErrForbidden, models.ErrUnauthorized, errors.New("server unavailable")} {
@@ -85,4 +91,10 @@ func TestUserAdaptersDelegateWithoutLocalBusinessRules(t *testing.T) {
 			}
 		})
 	}
+}
+func (c *userAdapterClient) ListDocumentSections(ctx context.Context, s, d string, p int) (*dto.SectionPage, error) {
+	return &dto.SectionPage{}, c.record(ctx, "sections", []any{s, d, p})
+}
+func (c *userAdapterClient) RebuildDocumentSections(ctx context.Context, r dto.SectionRebuild) (*dto.SectionJob, error) {
+	return &dto.SectionJob{}, c.record(ctx, "rebuild", r)
 }

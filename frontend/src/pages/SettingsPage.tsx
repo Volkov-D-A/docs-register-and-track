@@ -11,6 +11,7 @@ import MigrationsTab from '../features/settings/MigrationsTab';
 import AuditLogTab from '../features/settings/AuditLogTab';
 import OutboxTab from '../features/settings/OutboxTab';
 
+const DocumentSectionsTab = lazy(() => import('../features/settings/DocumentSectionsTab'));
 const SystemStatisticsTab = lazy(() => import('../features/statistics/SystemStatisticsTab'));
 const { Title } = Typography;
 
@@ -29,6 +30,7 @@ const SettingsPage: React.FC = () => {
     ...(canAccessAdminSettings ? [
       { key: 'departments', label: 'Отделы', icon: <ApartmentOutlined />, children: <DepartmentsTab /> },
       { key: 'users', label: 'Пользователи', icon: <TeamOutlined />, children: <UsersTab /> },
+      { key: 'sections', label: 'Доступность разделов', children: <Suspense fallback={<Spin />}><DocumentSectionsTab /></Suspense> },
       { key: 'system', label: 'Настройки', icon: <SettingOutlined />, children: <SystemSettingsTab /> },
       { key: 'backups', label: 'Резервные копии', icon: <DatabaseOutlined />, children: <BackupTab /> },
       { key: 'diagnostics', label: 'Техническая диагностика', icon: <DatabaseOutlined />, children: <Suspense fallback={<Spin />}><SystemStatisticsTab /></Suspense> },

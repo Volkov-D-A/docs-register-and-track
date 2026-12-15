@@ -214,3 +214,7 @@ func TestUserAccessRejectsRemovedSystemPermissions(t *testing.T) {
 		require.Empty(t, access.userID)
 	}
 }
+
+func (s *fakeUserAccessManagementStore) SectionCounts(string) (map[string]int, bool, error) {
+	return nil, false, nil
+}

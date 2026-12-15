@@ -8,6 +8,7 @@ const { Text } = Typography;
 type AppHeaderProps = {
     token: any;
     userName?: string;
+    sectionsPending?: boolean;
     onAboutModalOpen: () => void;
     onUserMenu: (key: string) => void;
 };
@@ -37,6 +38,7 @@ const userMenuItems = [
 const AppHeader: React.FC<AppHeaderProps> = ({
     token,
     userName,
+    sectionsPending,
     onAboutModalOpen,
     onUserMenu,
 }) => (
@@ -49,6 +51,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
         borderBottom: `1px solid ${token.colorBorderSecondary}`,
     }}>
         <Space size="middle">
+            {sectionsPending && <Text type="secondary" role="status">Обновляем доступность разделов…</Text>}
             <Dropdown menu={{ items: userMenuItems, onClick: ({ key }) => key === 'about' ? onAboutModalOpen() : onUserMenu(key) }} placement="bottomRight">
                 <Space style={{ cursor: 'pointer' }}>
                     <Avatar icon={<UserOutlined />} style={{ backgroundColor: token.colorPrimary }} />

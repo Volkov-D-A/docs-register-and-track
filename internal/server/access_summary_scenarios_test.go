@@ -56,13 +56,12 @@ func TestCurrentAccessSummaryProductionScenarios(t *testing.T) {
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			var summary dto.CurrentAccessSummary
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &summary))
-			documentAccess := true
-			assert.Equal(t, documentAccess, summary.Sections.Dashboard)
-			assert.Equal(t, documentAccess, summary.Sections.Controls)
-			assert.Equal(t, documentAccess, summary.Sections.Incoming)
-			assert.Equal(t, documentAccess, summary.Sections.Outgoing)
-			assert.Equal(t, documentAccess, summary.Sections.Appeals)
-			assert.Equal(t, documentAccess, summary.Sections.Orders)
+			assert.True(t, summary.Sections.Dashboard)
+			assert.True(t, summary.Sections.Controls)
+			assert.Equal(t, tc.clerk, summary.Sections.Incoming)
+			assert.Equal(t, tc.clerk, summary.Sections.Outgoing)
+			assert.Equal(t, tc.clerk, summary.Sections.Appeals)
+			assert.Equal(t, tc.clerk, summary.Sections.Orders)
 			assert.Equal(t, tc.admin, summary.Sections.Settings)
 			require.Len(t, summary.DocumentKinds, 4)
 			for _, kind := range summary.DocumentKinds {
@@ -110,5 +109,28 @@ func TestCurrentAccessSummaryExposesControlsToController(t *testing.T) {
 	var summary dto.CurrentAccessSummary
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &summary))
 	require.True(t, summary.Sections.Controls)
+	require.True(t, summary.Sections.Incoming)
+	require.False(t, summary.Sections.Outgoing)
 	require.True(t, summary.Sections.Dashboard)
+}
+
+type readerSectionStore struct{ summaryAccessStore }
+
+func (*readerSectionStore) SectionCounts(string) (map[string]int, bool, error) {
+	return map[string]int{"citizen_appeal": 1, "incoming_letter": 0}, true, nil
+}
+func TestCurrentAccessSummaryUsesLastCountsDuringRebuild(t *testing.T) {
+	api, _, token := authenticatedUserAPI(t, nil)
+	api.userAccess = &readerSectionStore{}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/access/current", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	api.Handler().ServeHTTP(response, request)
+	require.Equal(t, 200, response.Code)
+	var summary dto.CurrentAccessSummary
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &summary))
+	require.True(t, summary.SectionsPending)
+	require.True(t, summary.Sections.Appeals)
+	require.False(t, summary.Sections.Incoming)
+	require.False(t, summary.Sections.Orders)
 }

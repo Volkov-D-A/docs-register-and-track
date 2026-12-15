@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -24,6 +25,8 @@ type DepartmentClient interface {
 }
 
 type CurrentAccessClient interface {
+	ListDocumentSections(context.Context, string, string, int) (*dto.SectionPage, error)
+	RebuildDocumentSections(context.Context, dto.SectionRebuild) (*dto.SectionJob, error)
 	GetCurrentAccessSummary(context.Context) (*dto.CurrentAccessSummary, error)
 }
 
@@ -94,6 +97,22 @@ func (c *Client) DeleteDepartment(ctx context.Context, id string) error {
 func (c *Client) GetCurrentAccessSummary(ctx context.Context) (*dto.CurrentAccessSummary, error) {
 	var result dto.CurrentAccessSummary
 	if err := c.doUserRequest(ctx, http.MethodGet, "/api/v1/access/current", nil, http.StatusOK, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func (c *Client) ListDocumentSections(ctx context.Context, search, department string, page int) (*dto.SectionPage, error) {
+	params := url.Values{"search": {search}, "department": {department}, "page": {strconv.Itoa(page)}}
+	var result dto.SectionPage
+	if err := c.doUserRequest(ctx, http.MethodGet, "/api/v1/admin/document-sections?"+params.Encode(), nil, http.StatusOK, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+func (c *Client) RebuildDocumentSections(ctx context.Context, req dto.SectionRebuild) (*dto.SectionJob, error) {
+	var result dto.SectionJob
+	if err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/admin/document-sections/rebuilds", req, http.StatusAccepted, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil

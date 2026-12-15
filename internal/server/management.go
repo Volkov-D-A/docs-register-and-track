@@ -56,6 +56,7 @@ type managementAPI struct {
 	users               adminUserStore
 	userCommands        userManagementStore
 	userAccess          userAccessManagementStore
+	sections            *repository.DocumentAccessRepository
 	departments         departmentManagementStore
 
 	references                         referenceManagementStore
@@ -166,6 +167,7 @@ func newManagementAPI(app *App) *managementAPI {
 		users:          users,
 		userCommands:   users,
 		userAccess:     access,
+		sections:       access,
 
 		departments: departments,
 		references:  references,
@@ -357,6 +359,9 @@ func (api *managementAPI) Handler() http.Handler {
 	mux.Handle("GET /api/v1/admin/outbox/failed", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.getFailedOutboxEvents)))
 	mux.Handle("POST /api/v1/admin/outbox/{id}/requeue", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.requeueOutboxEvent)))
 	mux.Handle("POST /api/v1/telemetry/logs", api.requireSession(http.HandlerFunc(api.ingestTechnicalLogs)))
+	mux.Handle("GET /api/v1/admin/document-sections", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.listSections)))
+	mux.Handle("POST /api/v1/admin/document-sections/rebuilds", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.rebuildSections)))
+	mux.Handle("GET /api/v1/admin/document-sections/rebuilds/{id}", api.requirePermission(models.SystemPermissionAdmin, http.HandlerFunc(api.sectionJob)))
 	mux.Handle("GET /api/v1/access/current", api.requireSession(http.HandlerFunc(api.currentAccessSummary)))
 	mux.Handle("PATCH /api/v1/profile", api.requireSession(http.HandlerFunc(api.updateOwnProfile)))
 	control.HandleFunc("GET /api/v1/admin/migrations", api.status)

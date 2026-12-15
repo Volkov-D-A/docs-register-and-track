@@ -5,3 +5,11 @@
 export function GetCurrentAccessSummary() {
   return window['go']['services']['DocumentKindService']['GetCurrentAccessSummary']();
 }
+
+export function ListDocumentSections(arg1, arg2, arg3) {
+  return window['go']['services']['DocumentKindService']['ListDocumentSections'](arg1, arg2, arg3);
+}
+
+export function RebuildDocumentSections(arg1) {
+  return window['go']['services']['DocumentKindService']['RebuildDocumentSections'](arg1);
+}

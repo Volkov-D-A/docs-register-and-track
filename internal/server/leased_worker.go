@@ -66,3 +66,15 @@ func (w *leasedWorker) waitForLease(ctx context.Context) (*database.BackgroundWo
 		}
 	}
 }
+
+type serverWorkers struct{ outbox, sections contextWorker }
+
+func (w serverWorkers) Run(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); w.sections.Run(ctx) }()
+	w.outbox.Run(ctx)
+	cancel()
+	<-done
+}

@@ -1,3 +1,4 @@
+import { subscribeAccessEvents } from '../events/serverEvents';
 import { cachedUserId, cachedSummary, loadAccessSummary, resetCurrentAccessSummaryCache, onAccessSummaryInvalidated } from '../store/accessSummaryCache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { dto } from '../../wailsjs/go/models';
@@ -38,6 +39,8 @@ export const useCurrentAccessSummary = () => {
     const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
     const userId = useAuthStore((state) => state.user?.id ?? null);
     const [accessVersion, setAccessVersion] = useState(0);
+    // Keep the shared access invalidation transport alive even on pages without document subscriptions.
+    useEffect(() => isAuthenticated ? subscribeAccessEvents() : undefined, [isAuthenticated]);
     useEffect(() => onAccessSummaryInvalidated(() => setAccessVersion((version) => version + 1)), []);
     const cachedSummaryForUser = cachedUserId === userId ? cachedSummary : null;
     const [state, setState] = useState<AccessSummaryState>({

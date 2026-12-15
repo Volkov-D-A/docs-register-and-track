@@ -51,6 +51,7 @@ type Organization struct {
 
 // CurrentAccessSummary описывает текущие права пользователя для навигации и UI.
 type CurrentAccessSummary struct {
+	SectionsPending             bool                        `json:"sectionsPending"`
 	CanViewDepartmentStatistics bool                        `json:"canViewDepartmentStatistics"`
 	IsDocumentParticipant       bool                        `json:"isDocumentParticipant"`
 	Sections                    AccessSections              `json:"sections"`

@@ -2,7 +2,6 @@ import { act, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { useCurrentAccessSummary } from '../../src/hooks/useCurrentAccessSummary';
 import { resetCurrentAccessSummaryCache } from '../../src/store/accessSummaryCache';
-import { onServerEvent } from '../../src/events/serverEvents';
 import { useAuthStore } from '../../src/store/useAuthStore';
 import { deferred, installWailsMock } from '../componentTestUtils';
 
@@ -21,8 +20,6 @@ test.each([false, true])('access invalidation shares one background request and 
     const second = renderHook(() => useCurrentAccessSummary());
     await waitFor(() => expect(first.result.current.ready && second.result.current.ready).toBe(true));
     expect(get).toHaveBeenCalledTimes(1);
-    const stopA = onServerEvent(vi.fn());
-    const stopB = onServerEvent(vi.fn());
     try {
         act(() => fireEvent(window, new CustomEvent('server:event', { detail: { topic: 'access-changed', revision: 8 } })));
         await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
@@ -35,5 +32,5 @@ test.each([false, true])('access invalidation shares one background request and 
         expect(first.result.current.sections.dashboard).toBe(failure);
         expect(second.result.current.sections.dashboard).toBe(failure);
         expect(first.result.current.ready && second.result.current.ready).toBe(true);
-    } finally { stopA(); stopB(); first.unmount(); second.unmount(); }
+    } finally { first.unmount(); second.unmount(); }
 });

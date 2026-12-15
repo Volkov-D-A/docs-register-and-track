@@ -73,5 +73,6 @@ describe('permission-based page visibility', () => {
     expect(screen.getByRole('tab', { name: /Номенклатура/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Миграции/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Очередь событий/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Доступность разделов/ })).toBeInTheDocument();
   });
 });

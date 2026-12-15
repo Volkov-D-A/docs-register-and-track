@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/desktop/serverclient"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 )
 
 // DocumentKindService предоставляет системные метаданные видов документов.
@@ -25,4 +25,21 @@ func (s *DocumentKindService) GetCurrentAccessSummary() (*dto.CurrentAccessSumma
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return s.server.GetCurrentAccessSummary(ctx)
+}
+
+func (s *DocumentKindService) ListDocumentSections(search, department string, page int) (*dto.SectionPage, error) {
+	if s.server == nil {
+		return nil, errServerUserAdministrationNotConfigured
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return s.server.ListDocumentSections(ctx, search, department, page)
+}
+func (s *DocumentKindService) RebuildDocumentSections(req dto.SectionRebuild) (*dto.SectionJob, error) {
+	if s.server == nil {
+		return nil, errServerUserAdministrationNotConfigured
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return s.server.RebuildDocumentSections(ctx, req)
 }

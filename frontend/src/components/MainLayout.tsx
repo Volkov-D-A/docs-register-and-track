@@ -42,6 +42,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
     const season = useSeason();
     const {
         sections,
+        summary,
         hasDeadlineAccess,
         registrationKinds: availableRegistrationKinds,
         loading: registrationKindsLoading,
@@ -74,6 +75,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
 
             <Layout style={{ height: '100vh', overflow: 'hidden', background: token.colorBgLayout }}>
                 <AppHeader
+                    sectionsPending={summary?.sectionsPending}
                     token={token}
                     userName={user ? shortUserName(user) : undefined}
                     onAboutModalOpen={onAboutModalOpen}

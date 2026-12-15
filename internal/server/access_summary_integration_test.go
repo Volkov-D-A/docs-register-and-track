@@ -99,3 +99,38 @@ func TestCurrentAccessSummaryMatchesIndividualPermissionChecksIntegration(t *tes
 		require.Empty(t, kind.AvailableActions)
 	}
 }
+
+func TestSectionManagementIntegration(t *testing.T) {
+	sqlDB := integrationdb.Open(t)
+	db := database.Wrap(sqlDB)
+	hash, err := security.HashPassword("AccessPassw0rd!")
+	require.NoError(t, err)
+	admin, user := uuid.New(), uuid.New()
+	_, err = db.Exec(`INSERT INTO users (id,login,password_hash,last_name,first_name,no_patronymic,password_change_required)
+ VALUES($1,'manager',$3,'A','Admin',true,false),($2,'reader',$3,'B','Reader',true,false)`, admin, user, hash)
+	require.NoError(t, err)
+	_, err = db.Exec("INSERT INTO user_system_permissions(user_id,permission,is_allowed) VALUES($1,'admin',true)", admin)
+	require.NoError(t, err)
+	handler := newIntegrationManagementAPI(t, &App{db: db, cfg: validConfig()}).Handler()
+	manager := openAuthIntegrationSession(t, handler, "manager", "AccessPassw0rd!")
+	reader := openAuthIntegrationSession(t, handler, "reader", "AccessPassw0rd!")
+	request := func(token, method, path, body string, status int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/v1/admin/document-sections"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		require.Equal(t, status, res.Code, res.Body.String())
+		return res.Body.String()
+	}
+	request(reader, "GET", "", "", 403)
+	request(reader, "POST", "/rebuilds", `{"all":true}`, 403)
+	request(manager, "POST", "/rebuilds", "{}", 400)
+	request(manager, "POST", "/rebuilds", `{"all":true,"userIds":["`+user.String()+`"]}`, 400)
+	var job dto.SectionJob
+	require.NoError(t, json.Unmarshal([]byte(request(manager, "POST", "/rebuilds", `{"userIds":["`+user.String()+`"]}`, 202)), &job))
+	require.Equal(t, 1, job.Total)
+	request(reader, "GET", "/rebuilds/"+job.ID, "", 403)
+	request(manager, "GET", "/rebuilds/"+job.ID, "", 200)
+	require.Contains(t, request(manager, "GET", "?search=Reader", "", 200), user.String())
+}

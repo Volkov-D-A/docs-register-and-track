@@ -15,11 +15,11 @@ export type ServerEvent = {
     operation?: models.BackupOperation;
 };
 
+let accessConsumers = 0;
 const listeners = new Set<(event: ServerEvent) => void>();
 let stopTransport: (() => void) | undefined;
 
-export const onServerEvent = (listener: (event: ServerEvent) => void) => {
-    listeners.add(listener);
+const ensureTransport = () => {
     if (!stopTransport) {
         stopTransport = EventsOn('server:event', (event: ServerEvent) => {
             // Restore capabilities deliberately survive invalidation of the login session.
@@ -31,11 +31,29 @@ export const onServerEvent = (listener: (event: ServerEvent) => void) => {
             for (const subscriber of [...listeners]) subscriber(event);
         });
     }
+};
+
+const releaseTransport = () => {
+    if (!accessConsumers && !listeners.size) {
+        stopTransport?.();
+        stopTransport = undefined;
+    }
+};
+
+export const subscribeAccessEvents = () => {
+    accessConsumers++;
+    ensureTransport();
+    return () => {
+        accessConsumers--;
+        releaseTransport();
+    };
+};
+
+export const onServerEvent = (listener: (event: ServerEvent) => void) => {
+    listeners.add(listener);
+    ensureTransport();
     return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) {
-            stopTransport?.();
-            stopTransport = undefined;
-        }
+        releaseTransport();
     };
 };

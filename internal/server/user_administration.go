@@ -11,6 +11,7 @@ import (
 )
 
 type userAccessManagementStore interface {
+	SectionCounts(string) (map[string]int, bool, error)
 	GetAllowedActions(departmentID, userID string) (map[string]map[string]bool, error)
 	GetUserAccessProfile(string) (*models.UserDocumentAccessProfile, error)
 	ReplaceUserAccessProfileWithOutbox(string, []models.UserSystemPermissionRule, []models.UserDocumentPermissionRule, []models.OutboxEvent) error
@@ -183,6 +184,11 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 		writeUserError(w, err)
 		return
 	}
+	counts, pending, err := api.userAccess.SectionCounts(userID)
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
 	specs := models.AllDocumentKindSpecs()
 	documentKinds := make([]dto.DocumentKindAccessSummary, 0, len(specs))
 	pageAccess := make(map[string]bool, len(specs))
@@ -193,7 +199,8 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 				actions = append(actions, string(action))
 			}
 		}
-		pageAccess[string(spec.Code)] = true
+		code := string(spec.Code)
+		pageAccess[code] = counts[code] > 0 || allowedActions[code]["register"] || allowedActions[code]["control_deadlines"]
 		documentKinds = append(documentKinds, dto.DocumentKindAccessSummary{
 			Code: string(spec.Code), Name: spec.Name, AvailableActions: actions,
 		})
@@ -206,12 +213,12 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 		}
 	}
 	departmentStatistics := user.IsDocumentParticipant && user.DepartmentID != nil
-	documentDomainAccess := true
 	writeJSON(w, http.StatusOK, &dto.CurrentAccessSummary{
 		CanViewDepartmentStatistics: departmentStatistics,
+		SectionsPending:             pending,
 		IsDocumentParticipant:       user.IsDocumentParticipant,
 		Sections: dto.AccessSections{
-			Dashboard:  documentDomainAccess,
+			Dashboard:  true,
 			Incoming:   pageAccess[string(models.DocumentKindIncomingLetter)],
 			Outgoing:   pageAccess[string(models.DocumentKindOutgoingLetter)],
 			Appeals:    pageAccess[string(models.DocumentKindCitizenAppeal)],

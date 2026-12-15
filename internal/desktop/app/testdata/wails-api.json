@@ -46,7 +46,9 @@
     "UpdateUserAccessProfile"
   ],
   "DocumentKindService": [
-    "GetCurrentAccessSummary"
+    "GetCurrentAccessSummary",
+    "ListDocumentSections",
+    "RebuildDocumentSections"
   ],
   "DocumentQueryService": [
     "GetByID",

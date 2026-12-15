@@ -3,3 +3,7 @@
 import {dto} from '../models';
 
 export function GetCurrentAccessSummary():Promise<dto.CurrentAccessSummary>;
+
+export function ListDocumentSections(arg1:string,arg2:string,arg3:number):Promise<dto.SectionPage>;
+
+export function RebuildDocumentSections(arg1:dto.SectionRebuild):Promise<dto.SectionJob>;
