@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func writeExportFile(downloadDir, filename string, write func(*os.File) error) (string, error) {
+func writeExportFile(downloadDir, filename string, mode os.FileMode, write func(*os.File) error) (string, error) {
 	cleanFilename := attachmentname.Normalize(filename)
 	ext := filepath.Ext(cleanFilename)
 	base := strings.TrimSuffix(cleanFilename, ext)
@@ -19,7 +19,7 @@ func writeExportFile(downloadDir, filename string, write func(*os.File) error) (
 			candidate = fmt.Sprintf("%s (%d)%s", base, i, ext)
 		}
 		fullPath := filepath.Join(downloadDir, candidate)
-		file, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		file, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}

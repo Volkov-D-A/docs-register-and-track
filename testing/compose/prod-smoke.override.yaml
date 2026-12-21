@@ -2,6 +2,9 @@ services:
   postgres:
     ports:
       - "127.0.0.1:${DOCFLOW_SMOKE_POSTGRES_PORT:-55433}:5432"
+  seq-init:
+    image: docflow-server:prod-smoke
+    pull_policy: never
   docflow-server:
     image: docflow-server:prod-smoke
     pull_policy: never

@@ -78,3 +78,13 @@ func TestTechnicalLogExportPrivateJSON(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &saved))
 	require.Equal(t, rows, saved)
 }
+
+func TestTechnicalLogPrivateBeforeWrite(t *testing.T) {
+	_, err := writeExportFile(t.TempDir(), "logs.json", 0600, func(f *os.File) error {
+		info, err := f.Stat()
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+		return nil
+	})
+	require.NoError(t, err)
+}

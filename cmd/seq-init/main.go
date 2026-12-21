@@ -92,11 +92,15 @@ func (c *client) init(path, passwordPath string, uid int) error {
 		return err
 	}
 	token := strings.TrimSpace(string(saved))
+	var keys []apiKey
 	deadline := time.Now().Add(90 * time.Second)
 	for {
-		status, err := c.call("apikeys/", token, nil, nil)
+		status, err := c.call("apikeys/", token, nil, &keys)
+		if status == 200 && err != nil {
+			return err
+		}
 		if status == 200 && token != "" {
-			return c.verify(token)
+			return c.verify(token, keys)
 		}
 		if status == 401 || status == 403 {
 			break
@@ -122,7 +126,6 @@ func (c *client) init(path, passwordPath string, uid int) error {
 		return errors.New("missing Seq CSRF token")
 	}
 	c.csrf = session.CsrfToken
-	var keys []apiKey
 	if _, err = c.call("apikeys/", "", nil, &keys); err != nil {
 		return err
 	}
@@ -145,21 +148,29 @@ func (c *client) init(path, passwordPath string, uid int) error {
 	// Verify without any administrator session.
 	c.http.Jar = nil
 	c.csrf = ""
-	return c.verify(token)
-}
-
-func (c *client) verify(token string) error {
-	var keys []apiKey
-	if _, err := c.call("apikeys/", token, nil, &keys); err != nil {
+	keys = nil
+	if _, err = c.call("apikeys/", token, nil, &keys); err != nil {
 		return err
 	}
-	for _, k := range keys {
-		if k.Title == title && k.TokenPrefix != "" && strings.HasPrefix(token, k.TokenPrefix) && len(k.AssignedPermissions) == 1 && k.AssignedPermissions[0] == "Read" {
-			_, err := c.call("events?count=1", token, nil, nil)
-			return err
+	return c.verify(token, keys)
+}
+
+func (c *client) verify(token string, keys []apiKey) error {
+	var match *apiKey
+	for i, k := range keys {
+		if k.TokenPrefix == "" || !strings.HasPrefix(token, k.TokenPrefix) {
+			continue
 		}
+		if match != nil {
+			return errors.New("ambiguous Seq key prefix")
+		}
+		match = &keys[i]
 	}
-	return errors.New("expected docflow-log-reader with only Read permission")
+	if match == nil || match.Title != title || len(match.AssignedPermissions) != 1 || match.AssignedPermissions[0] != "Read" {
+		return errors.New("expected docflow-log-reader with only Read permission")
+	}
+	_, err := c.call("events?count=1", token, nil, nil)
+	return err
 }
 
 func saveKey(path, token string, uid int) error {
@@ -173,7 +184,7 @@ func saveKey(path, token string, uid int) error {
 	if err == nil {
 		err = f.Chmod(0400)
 	}
-	if err == nil {
+	if err == nil && uid >= 0 {
 		err = f.Chown(uid, uid)
 	}
 	if err == nil {

@@ -16,7 +16,7 @@ export POSTGRES_VERSION=${POSTGRES_VERSION:-18.7}
 export SEQ_VERSION=${SEQ_VERSION:-2026.1}
 export CADDY_VERSION=${CADDY_VERSION:-2.11.9-alpine}
 export POSTGRES_USER=docflow_integration POSTGRES_DB=docflow_test_prod_smoke
-export SEQ_ENABLED=false
+export SEQ_ENABLED=${DOCFLOW_SMOKE_SEQ_ENABLED:-false}
 export POSTGRES_PASSWORD_FILE_PATH="$stage/postgres-password"
 export SEQ_ADMIN_PASSWORD_FILE_PATH="$stage/seq-password"
 export DOCFLOW_SETTINGS_KEY_PATH="$stage/settings-key"
@@ -57,6 +57,9 @@ trap cleanup EXIT
 docker volume create "$DOCFLOW_CADDY_DATA_VOLUME" >/dev/null
 "${compose[@]}" config -q
 "${compose[@]}" up -d --build --wait
+if [[ "$SEQ_ENABLED" == true ]]; then
+  "${compose[@]}" run --rm --no-deps seq-init
+fi
 export DOCFLOW_INTEGRATION_DSN="postgres://docflow_integration:docflow_integration@127.0.0.1:${DOCFLOW_SMOKE_POSTGRES_PORT:-55433}/docflow_test_prod_smoke?sslmode=disable"
 export DOCFLOW_INTEGRATION_SERVER_URL="http://127.0.0.1:${DOCFLOW_SMOKE_SERVER_PORT:-58480}"
 export GOCACHE=${GOCACHE:-/tmp/go-build-cache}

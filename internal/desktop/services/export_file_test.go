@@ -14,7 +14,7 @@ func TestExportFilePreservesExistingFileAndRemovesFailedDownload(t *testing.T) {
 	original := filepath.Join(dir, "report.xlsx")
 	require.NoError(t, os.WriteFile(original, []byte("existing"), 0600))
 	payload := []byte("PK\x03\x04\x00\xff")
-	path, err := writeExportFile(dir, "report.xlsx", func(file *os.File) error {
+	path, err := writeExportFile(dir, "report.xlsx", 0644, func(file *os.File) error {
 		_, err := file.Write(payload)
 		return err
 	})
@@ -28,7 +28,7 @@ func TestExportFilePreservesExistingFileAndRemovesFailedDownload(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "existing", string(existing))
 	sentinel := errors.New("interrupted")
-	_, err = writeExportFile(dir, "partial.pdf", func(file *os.File) error {
+	_, err = writeExportFile(dir, "partial.pdf", 0644, func(file *os.File) error {
 		_, err := file.WriteString("partial")
 		require.NoError(t, err)
 		return sentinel

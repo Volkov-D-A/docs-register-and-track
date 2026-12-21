@@ -62,3 +62,36 @@ func TestProvisionAndReuse(t *testing.T) {
 	require.Equal(t, 1, creates)
 	require.Equal(t, 1, logins)
 }
+
+func TestAmbiguousPrefix(t *testing.T) {
+	keys := []apiKey{{Title: title, TokenPrefix: "abcd", AssignedPermissions: []string{"Read"}}, {Title: "other", TokenPrefix: "abcd"}}
+	require.ErrorContains(t, new(client).verify("abcdef", keys), "ambiguous")
+}
+
+func TestExistingReaderWithoutValidFile(t *testing.T) {
+	for _, saved := range []string{"", "damaged"} {
+		dir := t.TempDir()
+		path, pass := dir+"/key", dir+"/password"
+		require.NoError(t, os.WriteFile(pass, []byte("test"), 0600))
+		if saved != "" {
+			require.NoError(t, os.WriteFile(path, []byte(saved), 0600))
+		}
+		c := client{base: "http://seq/api/", http: &http.Client{Transport: transport(func(r *http.Request) *http.Response {
+			status, data := 200, ""
+			switch r.Method + " " + r.URL.Path {
+			case "GET /api/apikeys/":
+				if r.Header.Get("X-Seq-CsrfToken") == "" {
+					status = 401
+				} else {
+					data = `[{"Title":"docflow-log-reader"}]`
+				}
+			case "POST /api/users/login":
+				data = `{"CsrfToken":"test"}`
+			default:
+				t.Fatal("unexpected key creation")
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(data))}
+		})}}
+		require.ErrorContains(t, c.init(path, pass, -1), "already exists")
+	}
+}

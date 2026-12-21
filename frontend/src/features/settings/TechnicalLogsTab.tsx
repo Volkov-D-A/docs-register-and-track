@@ -20,7 +20,6 @@ export default function TechnicalLogsTab() {
 
   useEffect(() => {
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       const now = Date.now();
       setLoading(true);
@@ -44,13 +43,18 @@ export default function TechnicalLogsTab() {
       } finally {
         if (!disposed) {
           setLoading(false);
-          if (auto) timer = setTimeout(refresh, 15000);
         }
       }
     }
     void refresh();
-    return () => { disposed = true; clearTimeout(timer); };
-  }, [filters, auto]);
+    return () => { disposed = true; };
+  }, [filters]);
+
+  useEffect(() => {
+    if (!auto || loading) return;
+    const timer = setTimeout(() => setFilters(current => ({ ...current })), 15000);
+    return () => clearTimeout(timer);
+  }, [auto, loading]);
 
   async function save() {
     try {

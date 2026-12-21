@@ -32,10 +32,7 @@ func (s *SettingsService) ExportLogs(entries []dto.LogEntry) (string, error) {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	return writeExportFile(dir, "docflow-logs-"+time.Now().Format("20060102-150405")+".json", func(f *os.File) error {
-		if err := f.Chmod(0600); err != nil {
-			return err
-		}
+	return writeExportFile(dir, "docflow-logs-"+time.Now().Format("20060102-150405")+".json", 0600, func(f *os.File) error {
 		enc := json.NewEncoder(f)
 		enc.SetIndent("", "  ")
 		return enc.Encode(entries)

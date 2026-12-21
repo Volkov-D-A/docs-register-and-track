@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/shared/logger"
 )
 
 const logPageSize = 50
@@ -79,7 +79,7 @@ func logParams(q dto.LogQuery) (url.Values, bool) {
 		if err != nil {
 			return nil, false
 		}
-		filters = append(filters, "(app_user_id = '"+id.String()+"' or user_id = '"+id.String()+"')")
+		filters = append(filters, "(app_user_id = '"+id.String()+"' or user_id = '"+id.String()+"' or admin_user_id = '"+id.String()+"')")
 	}
 	if text := strings.TrimSpace(q.Text); text != "" {
 		filters = append(filters, "Contains(@Message, '"+strings.ReplaceAll(text, "'", "''")+"') ci")
@@ -130,12 +130,8 @@ func readSeq(ctx context.Context, cfg config.SeqConfig, params url.Values) ([]dt
 	return result, nil
 }
 
-var sensitiveLogText = regexp.MustCompile(`(?i)(password|passwd|secret|token|authorization|cookie|credential|api[-_ ]?key|bearer\s|://[^/\s]+@|private key|пароль)`)
-
 func logText(s string, limit int) string {
-	if sensitiveLogText.MatchString(s) {
-		return "[скрыто]"
-	}
+	s = logger.RedactText(s)
 	if len(s) > limit {
 		return strings.ToValidUTF8(s[:limit], "") + "…"
 	}
@@ -144,6 +140,7 @@ func logText(s string, limit int) string {
 
 func (e seqEvent) entry() dto.LogEntry {
 	out := dto.LogEntry{ID: logText(e.ID, 80), Timestamp: logText(e.Timestamp, 40), Level: logText(e.Level, 24), Source: "server", Message: logText(e.RenderedMessage, 4096), Exception: logText(e.Exception, 4096), Properties: map[string]string{}}
+	hasAppUser := false
 	for _, p := range e.Properties {
 		if s, ok := p.Value.(string); ok {
 			switch p.Name {
@@ -151,9 +148,10 @@ func (e seqEvent) entry() dto.LogEntry {
 				if s == "desktop" {
 					out.Source = "desktop"
 				}
-			case "app_user_id", "user_id":
-				if id, err := uuid.Parse(s); err == nil && (out.UserID == "" || p.Name == "app_user_id") {
+			case "app_user_id", "user_id", "admin_user_id":
+				if id, err := uuid.Parse(s); err == nil && (out.UserID == "" || p.Name == "app_user_id" || (p.Name == "user_id" && !hasAppUser)) {
 					out.UserID = id.String()
+					hasAppUser = p.Name == "app_user_id"
 				}
 			}
 		}

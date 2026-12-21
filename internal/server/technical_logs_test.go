@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 )
@@ -52,4 +54,18 @@ func TestAdminLogQuery(t *testing.T) {
 	w = query(admin, token, body)
 	require.Equal(t, 503, w.Code)
 	assert.NotContains(t, w.Body.String(), srv.URL)
+}
+
+func TestTechnicalLogAdminUser(t *testing.T) {
+	const id = "de305d54-75b4-431b-adb2-eb6b9e546014"
+	q := dto.LogQuery{From: "2026-01-01T10:00:00Z", To: "2026-01-01T11:00:00Z", UserID: id}
+	params, ok := logParams(q)
+	require.True(t, ok)
+	require.Contains(t, params.Get("filter"), "admin_user_id = '"+id+"'")
+	q.UserID = "invalid"
+	_, ok = logParams(q)
+	require.False(t, ok)
+	var event seqEvent
+	require.NoError(t, json.Unmarshal([]byte(`{"Properties":[{"Name":"admin_user_id","Value":"`+id+`"}]}`), &event))
+	require.Equal(t, id, event.entry().UserID)
 }
