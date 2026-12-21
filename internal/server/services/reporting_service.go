@@ -135,11 +135,9 @@ func (s *ReportingService) Run(ctx context.Context, req models.ReportRequest) (*
 			summary.Metric = 100 * float64(summary.Overdue) / float64(summary.Count)
 		}
 	}
-	if req.Template == "organizations" {
-		summary.UniqueDocuments, err = s.repo.UniqueDocumentCount(ctx, start, end, req)
-		if err != nil {
-			return nil, err
-		}
+	summary.UniqueDocuments, err = s.repo.UniqueDocumentCount(ctx, start, end, req)
+	if err != nil {
+		return nil, err
 	}
 	if req.Template == "overdue_rate" {
 		summary.OpenOverdue, err = s.repo.OpenOverdueCount(ctx, time.Now().In(models.OrganizationLocation()), req)

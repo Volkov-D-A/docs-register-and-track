@@ -38,7 +38,7 @@ type downloadDirReportClient struct {
 	serverclient.ReportingClient
 }
 
-func (downloadDirReportClient) ExportReport(context.Context, models.ReportRequest, string) (string, io.ReadCloser, error) {
+func (downloadDirReportClient) ExportReport(context.Context, models.ReportRequest, string, string) (string, io.ReadCloser, error) {
 	return "report.xlsx", io.NopCloser(strings.NewReader("report bytes")), nil
 }
 
@@ -51,7 +51,7 @@ func TestReportingExportWritesToXDGDownloadDir(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(config, "user-dirs.dirs"), []byte(`XDG_DOWNLOAD_DIR="$HOME/Shared \$ reports"`), 0600))
 
 	service := NewReportingService(downloadDirReportClient{}, nil)
-	path, err := service.Export(models.ReportRequest{}, "xlsx")
+	path, err := service.Export(models.ReportRequest{}, "xlsx", "department")
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(home, "Shared $ reports", "report.xlsx"), path)
 	saved, err := os.ReadFile(path)

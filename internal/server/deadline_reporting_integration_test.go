@@ -22,7 +22,7 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	for _, executed := range []string{"2026-10-01", "2026-10-31"} {
 		req := f.request()
 		req.ExecutorID = f.external
-		req.CoExecutorIDs = nil
+		req.CoExecutorIDs = []string{f.users[0].String()}
 		c, err := f.service(0).Create(ctx, req)
 		require.NoError(t, err)
 		_, err = f.db.Exec(`UPDATE document_deadline_controls SET created_at='2026-10-01T20:30:00Z' WHERE id=$1`, c.ID)
@@ -60,7 +60,12 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	people, err := empty.GetExecutorOptions()
 	require.NoError(t, err)
 	require.Empty(t, people)
-	reports := services.NewReportingService(repository.NewReportingRepository(wrapped).ForUser(f.users[0]))
+	dept := uuid.New()
+	_, err = f.db.Exec(`INSERT INTO departments(id,name) VALUES($1,'Reports')`, dept)
+	require.NoError(t, err)
+	_, err = f.db.Exec(`UPDATE users SET department_id=$1 WHERE id=$2`, dept, f.users[0])
+	require.NoError(t, err)
+	reports := services.NewReportingService(repository.NewReportingRepository(wrapped).ForDepartment(dept))
 	for _, template := range []string{"department_load", "execution_time", "overdue_rate"} {
 		result, err := reports.Run(ctx, models.ReportRequest{Template: template, StartDate: "2026-10-01", EndDate: "2026-10-31", PeriodBasis: "executed_on"})
 		require.NoError(t, err)
@@ -112,7 +117,7 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 			wantKinds = append(wantKinds, models.StatisticsSeriesPoint{Month: 10, CategoryKey: "outgoing_letter", Value: 1})
 			wantRegistrars = append(wantRegistrars, models.StatisticsSeriesPoint{Month: 10, CategoryKey: f.users[0].String(), CategoryName: "Test User", Value: 1})
 			wantRating = append(wantRating, models.StatisticsReportRow{Key: f.users[4].String(), Name: "Test User", Count: 1})
-			wantExecutors = append(wantExecutors, models.StatisticsOption{Value: f.users[4].String(), Label: "Test User"})
+
 			wantDocuments = append(wantDocuments, models.StatisticsReportRow{Key: f.outgoingNomenclature.String(), Name: "deadline-out - Outgoing (2026)", Count: 1})
 		}
 		total, err := stats.GetDocumentTotalByYear(start, end)
@@ -166,7 +171,7 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 	_, err = f.db.Exec(`DELETE FROM document_links WHERE source_document_id=$1 AND target_document_id=$2`, f.docs[0], f.docs[3])
 	require.NoError(t, err)
 	t.Run("after unlinking", func(t *testing.T) { checkScope(t, false) })
-	options, err := services.NewReportingService(repository.NewReportingRepository(wrapped).ForUser(f.users[3])).FilterOptions()
+	options, err := services.NewReportingService(repository.NewReportingRepository(wrapped).ForDepartment(uuid.New())).FilterOptions()
 	require.NoError(t, err)
 	require.Empty(t, options.Executors)
 	require.Empty(t, options.Users)
@@ -188,6 +193,11 @@ func TestDepartmentStatisticsDocumentsAndControlsIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$4),($3,$2,'related',$4)`, f.docs[0], f.docs[1], f.docs[2], f.users[0])
 	require.NoError(t, err)
+	reports := services.NewReportingService(repository.NewReportingRepository(database.Wrap(f.db)).ForDepartment(dept))
+	result, err := reports.Run(context.Background(), models.ReportRequest{Template: "department_load", PeriodBasis: "due_date", StartDate: "2026-10-01", EndDate: "2026-10-31"})
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Summary.Count)
+	require.Equal(t, 1, result.Summary.UniqueDocuments)
 	repo := repository.NewStatisticsRepository(database.Wrap(f.db)).ForDepartment(dept)
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	total, err := repo.GetDocumentTotalByYear(start, start.AddDate(1, 0, 0))

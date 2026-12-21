@@ -72,7 +72,7 @@ type managementAPI struct {
 	journal                            func(*models.User) journalAPI
 	workspace                          func(*models.User) workspaceAPI
 	statistics                         func(*models.User, string) statisticsAPI
-	reporting                          func(*models.User) *serverservices.ReportingService
+	reporting                          func(*models.User, string) *serverservices.ReportingService
 	adminAudit                         func(*models.User) adminAuditAPI
 	outboxAdmin                        func(*models.User) outboxAdminAPI
 	audit                              adminAuditStore
@@ -240,8 +240,14 @@ func newManagementAPI(app *App) *managementAPI {
 		deadlines: func(user *models.User) deadlineControlAPI {
 			return serverservices.NewDeadlineControlService(deadlineControls, requestDocumentPrincipal{user: user})
 		},
-		reporting: func(user *models.User) *serverservices.ReportingService {
-			return serverservices.NewReportingService(reporting.ForUser(user.ID))
+		reporting: func(user *models.User, scope string) *serverservices.ReportingService {
+			switch scope {
+			case "department":
+				return serverservices.NewReportingService(reporting.ForDepartment(*user.DepartmentID))
+			case "all":
+				return serverservices.NewReportingService(reporting.ForAll())
+			}
+			return nil
 		},
 
 		adminAudit: func(user *models.User) adminAuditAPI {

@@ -53,7 +53,11 @@ func (api *managementAPI) exportReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer api.reportExports.Add(-1)
-	result, err := api.reporting(authenticatedFromContext(r.Context()).User).Run(r.Context(), req)
+	service := api.reportService(w, r)
+	if service == nil {
+		return
+	}
+	result, err := service.Run(r.Context(), req)
 	if err != nil {
 		writeUserError(w, err)
 		return

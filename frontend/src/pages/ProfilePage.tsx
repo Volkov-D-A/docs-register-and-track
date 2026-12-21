@@ -85,6 +85,7 @@ const ProfilePage: React.FC = () => {
     const roleNameMap: Record<string, string> = {
         'admin': 'Администратор',
         'references': 'Справочники',
+        'full_reports': 'Полные отчёты',
         'full_statistics': 'Полная статистика',
     };
     return (

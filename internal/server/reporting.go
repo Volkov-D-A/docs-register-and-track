@@ -4,7 +4,17 @@ import (
 	"net/http"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/services"
 )
+
+func (api *managementAPI) reportService(w http.ResponseWriter, r *http.Request) *services.ReportingService {
+	user := authenticatedFromContext(r.Context()).User
+	scope := resolveDataScope(w, r, user, models.SystemPermissionFullReports)
+	if scope == "" {
+		return nil
+	}
+	return api.reporting(user, scope)
+}
 
 func (api *managementAPI) runReport(w http.ResponseWriter, r *http.Request) {
 	var req models.ReportRequest
@@ -12,7 +22,11 @@ func (api *managementAPI) runReport(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
-	result, err := api.reporting(authenticatedFromContext(r.Context()).User).Run(r.Context(), req)
+	service := api.reportService(w, r)
+	if service == nil {
+		return
+	}
+	result, err := service.Run(r.Context(), req)
 	if err != nil {
 		writeUserError(w, err)
 		return
@@ -21,7 +35,11 @@ func (api *managementAPI) runReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (api *managementAPI) reportFilterOptions(w http.ResponseWriter, r *http.Request) {
-	result, err := api.reporting(authenticatedFromContext(r.Context()).User).FilterOptions()
+	service := api.reportService(w, r)
+	if service == nil {
+		return
+	}
+	result, err := service.FilterOptions()
 	if err != nil {
 		writeUserError(w, err)
 		return

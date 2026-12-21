@@ -68,7 +68,7 @@ func TestUserAccessAPIReplacesProfileWithAtomicAudit(t *testing.T) {
 	access := &fakeUserAccessManagementStore{}
 	api.userAccess = access
 	targetID := users.users[0].ID
-	request := httptest.NewRequest(http.MethodPut, "/api/v1/users/"+targetID.String()+"/access-profile", strings.NewReader(`{"userId":"`+uuid.NewString()+`","systemPermissions":[{"permission":"references","isAllowed":true}],"permissions":[{"kindCode":"incoming_letter","action":"register","isAllowed":true}]}`))
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/users/"+targetID.String()+"/access-profile", strings.NewReader(`{"userId":"`+uuid.NewString()+`","systemPermissions":[{"permission":"references","isAllowed":true},{"permission":"full_reports","isAllowed":true}],"permissions":[{"kindCode":"incoming_letter","action":"register","isAllowed":true}]}`))
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 

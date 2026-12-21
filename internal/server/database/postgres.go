@@ -284,6 +284,22 @@ func (db *DB) RollbackMigration(migrationsPath string) error {
 	}
 	defer closeMigrator(m)
 
+	// Reject before Steps marks the schema dirty. Migration 008 removes full_reports.
+	if isDefaultMigrationsPath(migrationsPath) {
+		version, _, err := m.Version()
+		if err != nil && err != migrate.ErrNilVersion {
+			return err
+		}
+		if version == 8 {
+			var granted bool
+			if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM user_system_permissions WHERE permission='full_reports' AND is_allowed)`).Scan(&granted); err != nil {
+				return err
+			}
+			if granted {
+				return fmt.Errorf("перед откатом миграции 008 отзовите право «Полные отчёты» (full_reports)")
+			}
+		}
+	}
 	if err := m.Steps(-1); err != nil {
 		return fmt.Errorf("failed to rollback migration: %w", err)
 	}

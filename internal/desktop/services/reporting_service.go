@@ -26,22 +26,22 @@ func (s *ReportingService) operationContext(timeout time.Duration) (context.Cont
 	return ctx, func() { cancel(); release() }
 }
 
-func (s *ReportingService) Run(req models.ReportRequest) (*models.ReportResult, error) {
+func (s *ReportingService) Run(req models.ReportRequest, scope string) (*models.ReportResult, error) {
 	ctx, cancel := s.operationContext(2 * time.Minute)
 	defer cancel()
-	return s.client.RunReport(ctx, req)
+	return s.client.RunReport(ctx, req, scope)
 }
 
-func (s *ReportingService) GetFilters() (*models.ReportFilters, error) {
+func (s *ReportingService) GetFilters(scope string) (*models.ReportFilters, error) {
 	ctx, cancel := s.operationContext(30 * time.Second)
 	defer cancel()
-	return s.client.GetReportFilters(ctx)
+	return s.client.GetReportFilters(ctx, scope)
 }
 
-func (s *ReportingService) Export(req models.ReportRequest, format string) (string, error) {
+func (s *ReportingService) Export(req models.ReportRequest, format, scope string) (string, error) {
 	ctx, cancel := s.operationContext(2 * time.Minute)
 	defer cancel()
-	filename, content, err := s.client.ExportReport(ctx, req, format)
+	filename, content, err := s.client.ExportReport(ctx, req, format, scope)
 	if err != nil {
 		return "", err
 	}

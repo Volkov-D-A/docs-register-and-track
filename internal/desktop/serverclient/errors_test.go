@@ -50,11 +50,11 @@ func TestRequestIDSurvivesAllHTTPErrorPaths(t *testing.T) {
 	operations := map[string]func(*Client) error{
 		"bearer": func(c *Client) error { _, err := c.Me(context.Background()); return err },
 		"report-run": func(c *Client) error {
-			_, err := c.RunReport(context.Background(), models.ReportRequest{})
+			_, err := c.RunReport(context.Background(), models.ReportRequest{}, "department")
 			return err
 		},
 		"report-export": func(c *Client) error {
-			_, _, err := c.ExportReport(context.Background(), models.ReportRequest{}, "xlsx")
+			_, _, err := c.ExportReport(context.Background(), models.ReportRequest{}, "xlsx", "department")
 			return err
 		},
 		"migration": func(c *Client) error { _, err := c.Apply(context.Background(), "admin", "wrong"); return err },

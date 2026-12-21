@@ -1,6 +1,7 @@
 package models
 
 const (
+	SystemPermissionFullReports    = "full_reports"
 	SystemPermissionFullStatistics = "full_statistics"
 	SystemPermissionAdmin          = "admin"
 	SystemPermissionReferences     = "references"

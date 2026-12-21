@@ -12,10 +12,12 @@ database migrations, authentication and all business operations. The desktop
 uses the versioned HTTP API and does not create database or object-storage
 connections.
 
-The **Reports** section builds reports over the documents visible to the signed-in
-user. Periods can follow registration, due or actual execution dates. Users
+The **Reports** section covers the whole department for eligible deadline
+executors with an assigned department. The separate `full_reports` permission
+grants organization-wide reports. Users with both scopes start in their
+department and can switch to the whole organization. Periods can follow registration, due or actual execution dates. Users
 export XLSX/PDF to their computer. Reports are generated on request; there is no
-scheduled report history. See [technical documentation](docs/tech_docs.md#отчёты).
+scheduled report history. See [technical documentation](docs/tech_docs.md#статистика-и-отчёты).
 
 The repository keeps application code and a compact maintained documentation set. Production readiness is determined by the release gate plus environment-specific smoke and recovery checks.
 

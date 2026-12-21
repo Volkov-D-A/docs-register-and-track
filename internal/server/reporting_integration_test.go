@@ -33,7 +33,7 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		($3,'reports-viewer',$4,'Reports','Viewer',true,false)`, admin, reporter, viewer, hash)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id,permission,is_allowed) VALUES
-		($1,'admin',true)`, admin)
+		($1,'admin',true),($1,'full_reports',true)`, admin)
 	require.NoError(t, err)
 	const visibleName, hiddenName = "VisibleOrg", "HiddenOrg"
 	nomenclature, visibleDoc, hiddenDoc, visibleOrg, hiddenOrg := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -52,7 +52,7 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		VALUES($1,NULL,NULL,$2,NULL)`, hiddenDoc, hiddenOrg)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES
-		('incoming_letter','user',$1,'register'),('incoming_letter','user',$2,'register'),('outgoing_letter','user',$2,'register')`, viewer.String(), admin.String())
+		('incoming_letter','user',$1,'register'),('incoming_letter','user',$2,'register'),('outgoing_letter','user',$2,'register')`, reporter.String(), admin.String())
 	require.NoError(t, err)
 	api := newIntegrationManagementAPI(t, &App{db: db, cfg: validConfig()})
 	login := func(name string) string {
@@ -68,14 +68,25 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		return data.AccessToken
 	}
 	request := func(token, path string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"template":"organizations","startDate":"2026-01-01","endDate":"2026-01-31"}`))
+		method := http.MethodPost
+		if strings.Contains(path, "/filters") {
+			method = http.MethodGet
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(`{"template":"organizations","startDate":"2026-01-01","endDate":"2026-01-31"}`))
 		r.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		api.Handler().ServeHTTP(w, r)
 		return w
 	}
-	require.Equal(t, http.StatusOK, request(login("reports-user"), "/api/v1/reports/run").Code)
+	require.Equal(t, http.StatusForbidden, request(login("reports-user"), "/api/v1/reports/run").Code)
+	dept := uuid.New()
+	_, err = db.Exec(`INSERT INTO departments(id,name) VALUES($1,'Reporters')`, dept)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE users SET department_id=$1,is_document_participant=(id=$2) WHERE id IN ($2,$3)`, dept, viewer, reporter)
+	require.NoError(t, err)
 	viewerToken := login("reports-viewer")
+	require.Equal(t, http.StatusForbidden, request(viewerToken, "/api/v1/reports/export/pdf?scope=all").Code)
+	require.Equal(t, http.StatusBadRequest, request(viewerToken, "/api/v1/reports/run?scope=unknown").Code)
 	readReport := func(token string) models.ReportResult {
 		t.Helper()
 		run := request(token, "/api/v1/reports/run")
@@ -84,7 +95,9 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		require.NoError(t, json.NewDecoder(run.Body).Decode(&result))
 		return result
 	}
-	result := readReport(login("reports-admin"))
+	adminToken := login("reports-admin")
+	result := readReport(adminToken)
+	require.Contains(t, result.Filters, "вся организация")
 	require.Equal(t, 2, result.Summary.UniqueDocuments)
 	require.Len(t, result.Rows, 2)
 	require.Equal(t, hiddenName, result.Rows[0].Name)
@@ -127,7 +140,30 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		}
 	}
 	checkViewer(true)
-	_, err = db.Exec(`DELETE FROM document_permissions WHERE kind_code='incoming_letter' AND subject_type='user' AND subject_key=$1 AND action='register'`, viewer.String())
+	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id,permission) VALUES($1,'full_reports')`, viewer)
+	require.NoError(t, err)
+	require.Equal(t, 1, readReport(viewerToken).Summary.UniqueDocuments)
+	for _, path := range []string{"/api/v1/reports/filters", "/api/v1/reports/run", "/api/v1/reports/export/xlsx"} {
+		require.Equal(t, http.StatusForbidden, request(adminToken, path+"?scope=department").Code)
+		require.Equal(t, http.StatusOK, request(viewerToken, path+"?scope=department").Code)
+		full := request(viewerToken, path+"?scope=all")
+		require.Equal(t, http.StatusOK, full.Code)
+		if !strings.Contains(path, "export") {
+			require.Contains(t, full.Body.String(), hiddenName)
+		}
+	}
+	_, err = db.Exec(`DELETE FROM user_system_permissions WHERE permission='full_reports'`)
+	require.NoError(t, err)
+	for _, path := range []string{"/api/v1/reports/filters", "/api/v1/reports/run", "/api/v1/reports/export/xlsx"} {
+		require.Equal(t, http.StatusForbidden, request(adminToken, path).Code)
+		require.Equal(t, http.StatusForbidden, request(viewerToken, path+"?scope=all").Code)
+	}
+	_, err = db.Exec(`UPDATE users SET is_active=false WHERE id=$1`, reporter)
+	require.NoError(t, err)
+	checkViewer(false)
+	_, err = db.Exec(`UPDATE users SET is_active=true WHERE id=$1`, reporter)
+	require.NoError(t, err)
+	_, err = db.Exec(`DELETE FROM document_permissions WHERE kind_code='incoming_letter' AND subject_type='user' AND subject_key=$1 AND action='register'`, reporter.String())
 	require.NoError(t, err)
 	checkViewer(false)
 	require.Equal(t, http.StatusUnauthorized, request("", "/api/v1/reports/run").Code)

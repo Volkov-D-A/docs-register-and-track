@@ -22,6 +22,9 @@ func TestEmbeddedMigrationsLifecycleIntegration(t *testing.T) {
 	latest := status.LatestAvailableVersion
 	steps := status.AvailableCount
 	for step := 0; step < steps; step++ {
+		if status.CurrentVersion == 8 {
+			checkFullReportsRollback(t, db)
+		}
 		if err := db.RollbackMigration(database.DefaultMigrationsPath); err != nil {
 			t.Fatalf("rollback embedded migration step %d: %v", step, err)
 		}
@@ -69,5 +72,26 @@ func TestValidateDSNIntegration(t *testing.T) {
 	}
 	if err := integrationdb.ValidateDSN("postgres://user:pass@localhost/docflow"); err == nil {
 		t.Fatal("production-looking dsn was accepted")
+	}
+}
+
+func checkFullReportsRollback(t *testing.T, db *database.DB) {
+	t.Helper()
+	_, err := db.Exec(`WITH inserted AS (
+ INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic)
+ VALUES(gen_random_uuid(),'rollback-reports','hash','Rollback','Reports',true) RETURNING id)
+ INSERT INTO user_system_permissions(user_id,permission) SELECT id,'admin' FROM inserted UNION ALL SELECT id,'full_reports' FROM inserted`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RollbackMigration(database.DefaultMigrationsPath); err == nil {
+		t.Fatal("rollback allowed with active full_reports grant")
+	}
+	status, err := db.GetMigrationStatus(database.DefaultMigrationsPath)
+	if err != nil || status.CurrentVersion != 8 || status.Dirty {
+		t.Fatalf("unexpected status after blocked rollback: %+v, %v", status, err)
+	}
+	if _, err = db.Exec(`UPDATE user_system_permissions SET is_allowed=false WHERE permission='full_reports'`); err != nil {
+		t.Fatal(err)
 	}
 }

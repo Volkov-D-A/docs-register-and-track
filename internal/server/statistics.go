@@ -42,9 +42,17 @@ func (api *managementAPI) workspaceService(r *http.Request) workspaceAPI {
 }
 func (api *managementAPI) statisticsService(w http.ResponseWriter, r *http.Request) statisticsAPI {
 	user := authenticatedFromContext(r.Context()).User
+	scope := resolveDataScope(w, r, user, models.SystemPermissionFullStatistics)
+	if scope == "" {
+		return nil
+	}
+	return api.statistics(user, scope)
+}
+
+func resolveDataScope(w http.ResponseWriter, r *http.Request, user *models.User, permission string) string {
 	scope := r.URL.Query().Get("scope")
 	department := user.IsDocumentParticipant && user.DepartmentID != nil
-	full := contains(user.SystemPermissions, models.SystemPermissionFullStatistics)
+	full := contains(user.SystemPermissions, permission)
 	if scope == "" {
 		if department {
 			scope = "department"
@@ -55,18 +63,18 @@ func (api *managementAPI) statisticsService(w http.ResponseWriter, r *http.Reque
 	switch scope {
 	case "department":
 		if department {
-			return api.statistics(user, scope)
+			return scope
 		}
 	case "all":
 		if full {
-			return api.statistics(user, scope)
+			return scope
 		}
 	default:
-		writeUserError(w, models.NewBadRequest("неизвестная область статистики"))
-		return nil
+		writeUserError(w, models.NewBadRequest("неизвестная область данных"))
+		return ""
 	}
 	writeUserError(w, models.ErrForbidden)
-	return nil
+	return ""
 }
 
 func writeStatisticsResult(w http.ResponseWriter, result any, err error) {

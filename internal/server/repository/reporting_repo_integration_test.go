@@ -44,7 +44,7 @@ func TestReportingAggregatesIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('incoming_letter','user',$1,'register'),('outgoing_letter','user',$1,'register')`, user.String())
 	require.NoError(t, err)
-	repo := NewReportingRepository(db).ForUser(user)
+	repo := NewReportingRepository(db).ForDepartment(department)
 	start, end := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)
 	orgs, err := repo.Run(ctx, models.ReportRequest{Template: "organizations"}, start, end)
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestReportingRejectsTooManyAggregateRowsIntegration(t *testing.T) {
 		SELECT md5('doc-'||n)::uuid,NULL,NULL,md5('org-'||n)::uuid,NULL
 		FROM generate_series(1,$1) AS n`, maxReportRows+1)
 
-	repo := NewReportingRepository(db).ForUser(user)
+	repo := NewReportingRepository(db).ForAll()
 	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	req := models.ReportRequest{Template: "organizations"}
 	rows, err := repo.Run(context.Background(), req, day, day)

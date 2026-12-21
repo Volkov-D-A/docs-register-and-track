@@ -59,7 +59,7 @@ const UsersTab: React.FC = () => {
   const buildSystemPermissionsFormValue = (profile?: any) => (
     (profile?.systemPermissions || [])
       .filter((permission: any) => permission?.isAllowed)
-      .filter((permission: any) => ['admin','references','full_statistics'].includes(permission.permission))
+      .filter((permission: any) => ['admin','references','full_statistics','full_reports'].includes(permission.permission))
       .map((permission: any) => permission.permission)
   );
 
@@ -231,6 +231,7 @@ const UsersTab: React.FC = () => {
   const systemPermissionLabels: Record<string, string> = {
     admin: 'Администратор',
     references: 'Справочники',
+    full_reports: 'Полные отчёты',
     full_statistics: 'Полная статистика',
   };
 
@@ -364,6 +365,7 @@ const UsersTab: React.FC = () => {
                 <Checkbox.Group options={[
                   { label: 'Администратор', value: 'admin' },
                   { label: 'Справочники', value: 'references' },
+                  { label: 'Полные отчёты', value: 'full_reports' },
                   { label: 'Полная статистика', value: 'full_statistics' },
                 ]} />
               </Form.Item>

@@ -4,6 +4,10 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import ReportsPage from '../../src/pages/ReportsPage';
 import { deferred, installWailsMock, renderWithApp } from '../componentTestUtils';
 
+vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({
+  useCurrentAccessSummary: () => ({ summary: { canViewDepartmentReports: true, systemPermissions: ['full_reports'] } }),
+}));
+
 const events=vi.hoisted(()=>({listeners:[] as Array<(event:{topic:string})=>void>}));
 vi.mock('../../src/events/serverEvents',()=>({onServerEvent:(listener:(event:{topic:string})=>void)=>{events.listeners.push(listener);return()=>{events.listeners=events.listeners.filter((item)=>item!==listener);};}}));
 const filters={kinds:[],users:[],executors:[],organizations:[],departments:[],nomenclature:[]};
@@ -15,7 +19,7 @@ test('reports use the organization timezone and clear results on access changes 
  renderWithApp(<ReportsPage/>);
  fireEvent.click(screen.getByRole('button',{name:/Построить/}));
  expect(await screen.findByText('Доступная организация')).toBeInTheDocument();
- expect(run).toHaveBeenCalledWith(expect.objectContaining({timezone:'Asia/Yekaterinburg',periodBasis:'registration_date'}));
+ expect(run).toHaveBeenCalledWith(expect.objectContaining({timezone:'Asia/Yekaterinburg',periodBasis:'registration_date'}), 'department');
  act(()=>events.listeners.forEach((listener)=>listener({topic:'access-changed'})));
  expect(screen.queryByText('Доступная организация')).not.toBeInTheDocument();
  expect(run).toHaveBeenCalledTimes(1);
@@ -46,7 +50,7 @@ test('switching the report between registrars and executors clears the selected 
  };
  const generate = async (call: number, template: string, userId: string) => {
    fireEvent.click(screen.getByRole('button', { name: /Построить/ }));
-   await waitFor(() => expect(run).toHaveBeenNthCalledWith(call, expect.objectContaining({ template, userId })));
+   await waitFor(() => expect(run).toHaveBeenNthCalledWith(call, expect.objectContaining({ template, userId }), 'department'));
    await waitFor(() => expect(screen.getByRole('button', { name: /Построить/ })).not.toHaveClass('ant-btn-loading'));
  };
 
@@ -58,4 +62,21 @@ test('switching the report between registrars and executors clears the selected 
  await generate(3, 'overdue_rate', 'executor');
  await select('Вид отчёта', 'Входящие и исходящие по организациям');
  await generate(4, 'organizations', '');
+});
+
+test('switching scope reloads filters and discards a pending department report', async () => {
+  const pending = deferred<typeof result>();
+  const run = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(result);
+  const getFilters = vi.fn().mockResolvedValue(filters);
+  installWailsMock({ ReportingService: { GetFilters: getFilters, Run: run } });
+  renderWithApp(<ReportsPage />);
+  await waitFor(() => expect(getFilters).toHaveBeenCalledWith('department'));
+  fireEvent.click(screen.getByRole('button', { name: /Построить/ }));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Полные отчёты' }));
+  await waitFor(() => expect(getFilters).toHaveBeenLastCalledWith('all'));
+  await act(async () => pending.resolve(result));
+  expect(screen.queryByText('Доступная организация')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Построить/ }));
+  await waitFor(() => expect(run).toHaveBeenLastCalledWith(expect.anything(), 'all'));
 });

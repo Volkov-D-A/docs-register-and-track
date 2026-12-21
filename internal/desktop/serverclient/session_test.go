@@ -33,14 +33,14 @@ func loginResponseBody() string {
 
 func TestBearerUnauthorizedEndsSessionAcrossAllRequestPaths(t *testing.T) {
 	operations := map[string]func(*Client) error{
-		"me":        func(c *Client) error { _, err := c.Me(context.Background()); return err },
-		"documents": func(c *Client) error { _, err := c.GetReportFilters(context.Background()); return err },
+		"me":             func(c *Client) error { _, err := c.Me(context.Background()); return err },
+		"report-filters": func(c *Client) error { _, err := c.GetReportFilters(context.Background(), "department"); return err },
 		"report-run": func(c *Client) error {
-			_, err := c.RunReport(context.Background(), models.ReportRequest{})
+			_, err := c.RunReport(context.Background(), models.ReportRequest{}, "department")
 			return err
 		},
 		"report-export": func(c *Client) error {
-			_, _, err := c.ExportReport(context.Background(), models.ReportRequest{}, "xlsx")
+			_, _, err := c.ExportReport(context.Background(), models.ReportRequest{}, "xlsx", "department")
 			return err
 		},
 		"update": func(c *Client) error {
@@ -62,7 +62,10 @@ func TestBearerUnauthorizedEndsSessionAcrossAllRequestPaths(t *testing.T) {
 					assert.Equal(t, "session_invalid", state.Reason)
 					assert.Equal(t, state, c.SessionState(), "callback must run outside token mutex")
 				})
-				c.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				c.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if strings.HasPrefix(req.URL.Path, "/api/v1/reports/") {
+						assert.Equal(t, "department", req.URL.Query().Get("scope"))
+					}
 					calls++
 					return sessionResponse(http.StatusUnauthorized, body), nil
 				})
@@ -266,7 +269,7 @@ func TestSessionEndCancelsInFlightRequest(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := c.Me(ctx); done <- err }()
 	awaitSessionTest(t, entered)
-	_, err := c.GetReportFilters(ctx)
+	_, err := c.GetReportFilters(ctx, "department")
 	require.ErrorIs(t, err, models.ErrUnauthorized)
 	require.ErrorIs(t, awaitSessionTest(t, requestCancelled), context.Canceled)
 	require.ErrorIs(t, awaitSessionTest(t, done), models.ErrUnauthorized)
@@ -283,7 +286,7 @@ func TestSessionEndRejectsAnAlreadyOpenedDownload(t *testing.T) {
 		resp.ContentLength = 6
 		return resp, nil
 	})
-	_, body, err := c.ExportReport(context.Background(), models.ReportRequest{}, "xlsx")
+	_, body, err := c.ExportReport(context.Background(), models.ReportRequest{}, "xlsx", "department")
 	require.NoError(t, err)
 	defer body.Close()
 	_, err = c.Me(context.Background())

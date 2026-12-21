@@ -1,3 +1,4 @@
+import { useCurrentAccessSummary } from '../hooks/useCurrentAccessSummary';
 import { isDocumentUpdateEvent } from '../events/documentEvents';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Card, DatePicker, Select, Space, Spin, Table, Typography } from 'antd';
@@ -17,6 +18,25 @@ const templates = [
 const DepartmentLoadChart = lazy(() => import('../features/reports/DepartmentLoadChart'));
 
 const ReportsPage: React.FC = () => {
+  const { summary } = useCurrentAccessSummary();
+  const department = !!summary?.canViewDepartmentReports;
+  const full = !!summary?.systemPermissions.includes('full_reports');
+  const [preferFull, setPreferFull] = useState(false);
+  if (!department && !full) return null;
+  const scope = full && (!department || preferFull) ? 'all' : 'department';
+  return <div style={{ padding: 24 }}>
+    <div className="workspace-heading">
+      <Typography.Title level={3} style={{ marginTop: 0 }}>Отчёты</Typography.Title>
+      {department && full ? <span className="workspace-modes" role="group" aria-label="Область отчётов">
+        <Button type="link" aria-pressed={scope === 'department'} onClick={() => setPreferFull(false)}>По отделу</Button>
+        <Button type="link" aria-pressed={scope === 'all'} onClick={() => setPreferFull(true)}>Полные отчёты</Button>
+      </span> : <Typography.Text>{department ? 'По отделу' : 'Полные отчёты'}</Typography.Text>}
+    </div>
+    <ReportBuilder key={scope} scope={scope} />
+  </div>;
+};
+
+const ReportBuilder = ({ scope }: { scope: 'department' | 'all' }) => {
   const { message } = App.useApp();
   const [template, setTemplate] = useState<Template>('organizations');
   const [dates, setDates] = useState<[dayjs.Dayjs, dayjs.Dayjs]>([dayjs().startOf('year'), dayjs()]);
@@ -39,14 +59,14 @@ const ReportsPage: React.FC = () => {
 
   useEffect(() => {
     const filterVersion = ++filtersGeneration.current;
-    void import('../../wailsjs/go/services/ReportingService').then((service) => service.GetFilters()).then((options) => {
+    void import('../../wailsjs/go/services/ReportingService').then((service) => service.GetFilters(scope)).then((options) => {
       if (filtersGeneration.current !== filterVersion) return;
       setOrganizations(options.organizations);
       setDepartments(options.departments);
       setFilterOptions(options);
     }).catch((error) => message.error(formatAppError(error)));
     return () => { filtersGeneration.current += 1; };
-  }, [message, accessRevision]);
+  }, [message, accessRevision, scope]);
 
   useEffect(() => {
     const stop = onServerEvent((event) => {
@@ -74,7 +94,7 @@ const ReportsPage: React.FC = () => {
     setLoading(true);
     try {
       const service = await import('../../wailsjs/go/services/ReportingService');
-      const next = await service.Run(request);
+      const next = await service.Run(request, scope);
       if (generation.current === currentGeneration) setResult(next);
     } catch (error) { message.error(formatAppError(error)); }
     finally { setLoading(false); }
@@ -84,7 +104,7 @@ const ReportsPage: React.FC = () => {
     setLoading(true);
     try {
       const service = await import('../../wailsjs/go/services/ReportingService');
-      const path = await service.Export(request, format);
+      const path = await service.Export(request, format, scope);
       message.success(`Отчёт сохранён: ${path}`);
     } catch (error) { message.error(formatAppError(error)); }
     finally { setLoading(false); }
@@ -107,8 +127,7 @@ const ReportsPage: React.FC = () => {
       { title: 'Доля, %', dataIndex: 'metric', key: 'metric' }];
   }, [template]);
 
-  return <div style={{ padding: 24 }}>
-    <Typography.Title level={3} style={{ marginTop: 0 }}>Отчёты</Typography.Title>
+  return <div>
     <Card title="Конструктор отчёта">
       <Space wrap style={{ marginBottom: 16 }}>
         <Select aria-label="Вид отчёта" value={template} options={templates} style={{ width: 340 }} onChange={(value) => {

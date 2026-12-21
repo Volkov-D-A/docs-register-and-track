@@ -66,7 +66,7 @@ func (api *managementAPI) updateUserAccessProfile(w http.ResponseWriter, r *http
 		}
 	}
 	for _, permission := range req.SystemPermissions {
-		if permission.Permission != models.SystemPermissionAdmin && permission.Permission != models.SystemPermissionReferences && permission.Permission != models.SystemPermissionFullStatistics {
+		if permission.Permission != models.SystemPermissionAdmin && permission.Permission != models.SystemPermissionReferences && permission.Permission != models.SystemPermissionFullStatistics && permission.Permission != models.SystemPermissionFullReports {
 			writeUserError(w, models.NewBadRequest("неизвестное системное право"))
 			return
 		}
@@ -207,14 +207,15 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 	}
 
 	systemPermissions := make([]string, 0)
-	for _, permission := range []string{models.SystemPermissionAdmin, models.SystemPermissionReferences, models.SystemPermissionFullStatistics} {
+	for _, permission := range []string{models.SystemPermissionAdmin, models.SystemPermissionReferences, models.SystemPermissionFullStatistics, models.SystemPermissionFullReports} {
 		if contains(user.SystemPermissions, permission) {
 			systemPermissions = append(systemPermissions, permission)
 		}
 	}
-	departmentStatistics := user.IsDocumentParticipant && user.DepartmentID != nil
+	departmentAccess := user.IsDocumentParticipant && user.DepartmentID != nil
 	writeJSON(w, http.StatusOK, &dto.CurrentAccessSummary{
-		CanViewDepartmentStatistics: departmentStatistics,
+		CanViewDepartmentReports:    departmentAccess,
+		CanViewDepartmentStatistics: departmentAccess,
 		SectionsPending:             pending,
 		IsDocumentParticipant:       user.IsDocumentParticipant,
 		Sections: dto.AccessSections{
@@ -225,8 +226,8 @@ func (api *managementAPI) currentAccessSummary(w http.ResponseWriter, r *http.Re
 			Orders:     pageAccess[string(models.DocumentKindAdministrativeOrder)],
 			Controls:   true,
 			References: contains(systemPermissions, models.SystemPermissionReferences),
-			Statistics: departmentStatistics || contains(systemPermissions, models.SystemPermissionFullStatistics),
-			Reports:    true,
+			Statistics: departmentAccess || contains(systemPermissions, models.SystemPermissionFullStatistics),
+			Reports:    departmentAccess || contains(systemPermissions, models.SystemPermissionFullReports),
 			Settings:   contains(systemPermissions, models.SystemPermissionAdmin),
 		},
 		DocumentKinds: documentKinds, SystemPermissions: systemPermissions,

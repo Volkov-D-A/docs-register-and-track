@@ -52,6 +52,9 @@ func (r *StatisticsRepository) readPredicate(alias string) string {
 		principals := "SELECT id, department_id FROM users WHERE is_active AND department_id='" + r.departmentID.String() + "'::uuid"
 		return alias + ".id IN (" + visibleDocumentsForPrincipals(principals) + "SELECT id FROM visible)"
 	}
+	if r.userID == uuid.Nil {
+		return "FALSE"
+	}
 	return documentReadPredicate("'"+r.userID.String()+"'::uuid", alias)
 }
 
