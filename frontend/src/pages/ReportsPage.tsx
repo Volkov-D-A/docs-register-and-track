@@ -160,10 +160,10 @@ const ReportBuilder = ({ scope }: { scope: 'department' | 'all' }) => {
         <Typography.Paragraph type="secondary">{result.filters}. Версия определения: {result.version}.</Typography.Paragraph>
         <Typography.Paragraph type="secondary">Период: {result.startDate} — {result.endDate}. Сформировано: {dayjs(result.generatedAt).format('DD.MM.YYYY HH:mm')}. Часовой пояс: {result.timezone}.</Typography.Paragraph>
         <Typography.Paragraph strong>{template === 'organizations'
-          ? `По организациям: входящих ${result.summary.incoming}, исходящих ${result.summary.outgoing}; уникальных документов ${result.summary.uniqueDocuments}`
+          ? `По организациям: входящих ${result.summary.incoming}, исходящих ${result.summary.outgoing}`
           : template === 'department_load' ? `Всего контролей: ${result.summary.count}`
           : template === 'execution_time' ? `Всего контролей: ${result.summary.count}; среднее: ${result.summary.count ? `${result.summary.metric.toFixed(1)} суток` : 'нет данных'}`
-          : `Со сроком: ${result.summary.count}; просрочено: ${result.summary.overdue}; доля: ${result.summary.count ? `${result.summary.metric.toFixed(1)} %` : 'нет данных'}; открытая просрочка: ${result.summary.openOverdue}`}</Typography.Paragraph>
+          : `Со сроком: ${result.summary.count}; просрочено: ${result.summary.overdue}; доля: ${result.summary.count ? `${result.summary.metric.toFixed(1)} %` : 'нет данных'}; открытая просрочка: ${result.summary.openOverdue}`}; уникальных документов {result.summary.uniqueDocuments}</Typography.Paragraph>
         <Table size="small" rowKey={(row) => `${row.key}:${row.period || ''}`} columns={columns} dataSource={result.rows || []} loading={loading} pagination={{ pageSize: 20 }} />
         {template === 'department_load' && result.rows.length > 0 && <Suspense fallback={<Spin />}><DepartmentLoadChart rows={result.rows} /></Suspense>}
         <Space>

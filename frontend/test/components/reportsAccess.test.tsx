@@ -4,15 +4,21 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import ReportsPage from '../../src/pages/ReportsPage';
 import { deferred, installWailsMock, renderWithApp } from '../componentTestUtils';
 
+const access = vi.hoisted(() => ({ canViewDepartmentReports: true, systemPermissions: ['full_reports'] }));
+
 vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({
-  useCurrentAccessSummary: () => ({ summary: { canViewDepartmentReports: true, systemPermissions: ['full_reports'] } }),
+  useCurrentAccessSummary: () => ({ summary: access }),
 }));
 
 const events=vi.hoisted(()=>({listeners:[] as Array<(event:{topic:string})=>void>}));
 vi.mock('../../src/events/serverEvents',()=>({onServerEvent:(listener:(event:{topic:string})=>void)=>{events.listeners.push(listener);return()=>{events.listeners=events.listeners.filter((item)=>item!==listener);};}}));
 const filters={kinds:[],users:[],executors:[],organizations:[],departments:[],nomenclature:[]};
 const result={template:'organizations',rows:[{key:'org',name:'Доступная организация',incoming:1,outgoing:0,count:1,metric:0}],summary:{count:1,incoming:1,outgoing:0,uniqueDocuments:1},definition:'Документы',filters:'Доступная область',timezone:'Asia/Yekaterinburg',startDate:'2026-01-01',endDate:'2026-12-31',generatedAt:'2026-10-14T12:00:00Z',version:2};
-beforeEach(()=>{events.listeners=[];});
+beforeEach(() => {
+  events.listeners = [];
+  access.canViewDepartmentReports = true;
+  access.systemPermissions = ['full_reports'];
+});
 test('reports use the organization timezone and clear results on access changes without generating another report',async()=>{
  const run=vi.fn().mockResolvedValue(result);
  installWailsMock({ReportingService:{GetFilters:vi.fn().mockResolvedValue(filters),Run:run}});
@@ -79,4 +85,29 @@ test('switching scope reloads filters and discards a pending department report',
   expect(screen.queryByText('Доступная организация')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Построить/ }));
   await waitFor(() => expect(run).toHaveBeenLastCalledWith(expect.anything(), 'all'));
+});
+
+test('only the granted report scope is used, and revocation clears the full result', async () => {
+  access.canViewDepartmentReports = false;
+  const getFilters = vi.fn().mockResolvedValue(filters);
+  const run = vi.fn().mockResolvedValue(result);
+  installWailsMock({ ReportingService: { GetFilters: getFilters, Run: run } });
+  const { rerender } = renderWithApp(<ReportsPage />);
+  expect(screen.queryByRole('group', { name: 'Область отчётов' })).not.toBeInTheDocument();
+  await waitFor(() => expect(getFilters).toHaveBeenCalledWith('all'));
+  fireEvent.click(screen.getByRole('button', { name: /Построить/ }));
+  expect(await screen.findByText('Доступная организация')).toBeInTheDocument();
+  expect(run).toHaveBeenCalledWith(expect.anything(), 'all');
+
+  access.systemPermissions = ['full_statistics'];
+  rerender(<ReportsPage />);
+  expect(screen.queryByText('Доступная организация')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Построить/ })).not.toBeInTheDocument();
+
+  access.canViewDepartmentReports = true;
+  rerender(<ReportsPage />);
+  await waitFor(() => expect(getFilters).toHaveBeenLastCalledWith('department'));
+  expect(screen.queryByText('Полные отчёты')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Построить/ }));
+  await waitFor(() => expect(run).toHaveBeenLastCalledWith(expect.anything(), 'department'));
 });

@@ -47,16 +47,16 @@ func (api *managementAPI) exportReport(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
+	service := api.reportService(w, r)
+	if service == nil {
+		return
+	}
 	if api.reportExports.Add(1) > 2 {
 		api.reportExports.Add(-1)
 		writeAPIError(w, http.StatusServiceUnavailable, "report_export_busy", fmt.Errorf("достигнут предел одновременных выгрузок"))
 		return
 	}
 	defer api.reportExports.Add(-1)
-	service := api.reportService(w, r)
-	if service == nil {
-		return
-	}
 	result, err := service.Run(r.Context(), req)
 	if err != nil {
 		writeUserError(w, err)
@@ -224,10 +224,14 @@ func reportPDFWidths(template string) []float64 {
 }
 
 func reportSummaryText(result *models.ReportResult) string {
+	return fmt.Sprintf("%s; уникальных документов %d", reportTotals(result), result.Summary.UniqueDocuments)
+}
+
+func reportTotals(result *models.ReportResult) string {
 	s := result.Summary
 	switch result.Template {
 	case "organizations":
-		return fmt.Sprintf("Итого по организациям: входящих %d, исходящих %d; уникальных документов %d", s.Incoming, s.Outgoing, s.UniqueDocuments)
+		return fmt.Sprintf("Итого по организациям: входящих %d, исходящих %d", s.Incoming, s.Outgoing)
 	case "department_load":
 		return fmt.Sprintf("Всего контролей: %d", s.Count)
 	case "execution_time":

@@ -152,6 +152,12 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 		if linked {
 			require.NoError(t, err)
 			require.Contains(t, filters.Organizations, linkedOption)
+			for _, template := range []string{"department_load", "execution_time", "overdue_rate", "organizations"} {
+				foreign, err := reports.Run(ctx, models.ReportRequest{Template: template, PeriodBasis: "executed_on", StartDate: "2026-11-13", EndDate: "2026-11-13"})
+				require.NoError(t, err)
+				require.Empty(t, foreign.Rows, template)
+				require.Zero(t, foreign.Summary.UniqueDocuments, template)
+			}
 			require.Equal(t, 1, filtered.Summary.UniqueDocuments)
 			require.Equal(t, 1, filtered.Summary.Outgoing)
 			require.Len(t, filtered.Rows, 1)

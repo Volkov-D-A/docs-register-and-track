@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -40,7 +41,41 @@ func reportPeriodColumn(req models.ReportRequest) string {
 	}
 }
 
-func (r *ReportingRepository) Run(ctx context.Context, req models.ReportRequest, start, end time.Time) ([]models.ReportRow, error) {
+// Run reads rows, filter labels and totals from the same PostgreSQL snapshot.
+func (r *ReportingRepository) Run(ctx context.Context, req models.ReportRequest, start, end time.Time) (*models.ReportResult, error) {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	result := &models.ReportResult{}
+	result.Filters, err = r.filterDescription(ctx, tx, req)
+	if err != nil {
+		return nil, err
+	}
+	result.Rows, err = r.rows(ctx, tx, req, start, end)
+	if err != nil {
+		return nil, err
+	}
+	if len(result.Rows) > 0 {
+		result.Summary.UniqueDocuments, err = r.uniqueDocumentCount(ctx, tx, start, end, req)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if req.Template == "overdue_rate" {
+		result.Summary.OpenOverdue, err = r.openOverdueCount(ctx, tx, time.Now().In(models.OrganizationLocation()), req)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *ReportingRepository) rows(ctx context.Context, tx *sql.Tx, req models.ReportRequest, start, end time.Time) ([]models.ReportRow, error) {
 	var query string
 	var args []any
 	zone := req.Timezone
@@ -94,7 +129,7 @@ func (r *ReportingRepository) Run(ctx context.Context, req models.ReportRequest,
 	}
 	query += fmt.Sprintf(" LIMIT $%d", len(args)+1)
 	args = append(args, maxReportRows+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query report: %w", err)
 	}
@@ -146,13 +181,13 @@ func deadlineReportArgs(req models.ReportRequest, start, end time.Time, zone str
 	return []any{start, end, nullableSQLValue(req.DepartmentID), zone, nullableSQLValue(req.KindCode), nullableSQLValue(req.NomenclatureID), nullableSQLValue(req.UserID), nullableSQLValue(req.Status)}
 }
 
-func (r *ReportingRepository) UniqueDocumentCount(ctx context.Context, start, end time.Time, req models.ReportRequest) (int, error) {
+func (r *ReportingRepository) uniqueDocumentCount(ctx context.Context, tx *sql.Tx, start, end time.Time, req models.ReportRequest) (int, error) {
 	var count int
 	if req.Template != "organizations" {
-		err := r.db.QueryRowContext(ctx, "SELECT COUNT(DISTINCT d.id) "+r.controlQuery(req), deadlineReportArgs(req, start, end, models.OrganizationTimezone)...).Scan(&count)
+		err := tx.QueryRowContext(ctx, "SELECT COUNT(DISTINCT d.id) "+r.controlQuery(req), deadlineReportArgs(req, start, end, models.OrganizationTimezone)...).Scan(&count)
 		return count, err
 	}
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT d.id) FROM documents d
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT d.id) FROM documents d
 		LEFT JOIN document_correspondent_registrations cr ON cr.document_id=d.id AND d.kind='incoming_letter'
 		LEFT JOIN outgoing_document_details od ON od.document_id=d.id AND d.kind='outgoing_letter'
 		WHERE d.kind IN ('incoming_letter','outgoing_letter') AND `+r.documentPeriodPredicate(req)+` AND `+r.scope.readPredicate("d")+`
@@ -169,14 +204,10 @@ func (r *ReportingRepository) documentPeriodPredicate(req models.ReportRequest) 
 	}
 	return `d.registration_date >= $1::date AND d.registration_date <= $2::date`
 }
-func (r *ReportingRepository) FilterDescription(ctx context.Context, req models.ReportRequest) (string, error) {
-	options, err := r.FilterOptions()
-	if err != nil {
-		return "", err
-	}
-	people := options.Executors
+func (r *ReportingRepository) filterDescription(ctx context.Context, tx *sql.Tx, req models.ReportRequest) (string, error) {
+	people := r.scope.executorOptionsSQL
 	if req.Template == "organizations" {
-		people = options.Users
+		people = r.scope.userOptionsSQL
 	}
 	area := "по отделу"
 	if r.scope.full {
@@ -185,22 +216,20 @@ func (r *ReportingRepository) FilterDescription(ctx context.Context, req models.
 	parts := []string{"Область: " + area, "Основание периода: " + map[string]string{"registration_date": "дата регистрации документа", "due_date": "срок контроля", "executed_on": "фактическая дата исполнения"}[req.PeriodBasis]}
 	for _, filter := range []struct {
 		id, label string
-		options   []models.StatisticsOption
-	}{{req.OrganizationID, "Организация", options.Organizations}, {req.DepartmentID, "Подразделение", options.Departments}, {req.NomenclatureID, "Дело", options.Nomenclature}, {req.UserID, "Сотрудник", people}} {
+		query     func() string
+	}{{req.OrganizationID, "Организация", r.organizationsSQL}, {req.DepartmentID, "Подразделение", r.departmentsSQL}, {req.NomenclatureID, "Дело", r.scope.nomenclatureOptionsSQL}, {req.UserID, "Сотрудник", people}} {
 		if filter.id == "" {
 			continue
 		}
-		found := false
-		for _, option := range filter.options {
-			if option.Value == filter.id {
-				parts = append(parts, filter.label+": "+option.Label)
-				found = true
-				break
-			}
-		}
-		if !found {
+		var label string
+		err := tx.QueryRowContext(ctx, "SELECT label FROM ("+filter.query()+") AS opts(value,label) WHERE value=$1", filter.id).Scan(&label)
+		if err == sql.ErrNoRows {
 			return "", models.NewBadRequest("недоступное значение фильтра")
 		}
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, filter.label+": "+label)
 	}
 	if req.KindCode != "" {
 		parts = append(parts, "Вид: "+models.DocumentKind(req.KindCode).Label())
@@ -211,9 +240,9 @@ func (r *ReportingRepository) FilterDescription(ctx context.Context, req models.
 	return strings.Join(parts, "; "), nil
 }
 
-func (r *ReportingRepository) OpenOverdueCount(ctx context.Context, asOf time.Time, req models.ReportRequest) (int, error) {
+func (r *ReportingRepository) openOverdueCount(ctx context.Context, tx *sql.Tx, asOf time.Time, req models.ReportRequest) (int, error) {
 	var count int
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM document_deadline_controls a JOIN documents d ON d.id=a.document_id JOIN deadline_executors e ON e.id=a.executor_id LEFT JOIN users u ON u.id=e.user_id WHERE a.status='active' AND a.due_date < $1::date AND `+r.scope.deadlinePredicate()+` AND ($2::uuid IS NULL OR u.department_id=$2::uuid) AND ($3::text IS NULL OR d.kind=$3) AND ($4::uuid IS NULL OR d.nomenclature_id=$4::uuid) AND ($5::uuid IS NULL OR a.executor_id=$5::uuid) AND ($6::text IS NULL OR a.status=$6)`, asOf.Format(time.DateOnly), nullableSQLValue(req.DepartmentID), nullableSQLValue(req.KindCode), nullableSQLValue(req.NomenclatureID), nullableSQLValue(req.UserID), nullableSQLValue(req.Status)).Scan(&count)
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM document_deadline_controls a JOIN documents d ON d.id=a.document_id JOIN deadline_executors e ON e.id=a.executor_id LEFT JOIN users u ON u.id=e.user_id WHERE a.status='active' AND a.due_date < $1::date AND `+r.scope.deadlinePredicate()+` AND ($2::uuid IS NULL OR u.department_id=$2::uuid) AND ($3::text IS NULL OR d.kind=$3) AND ($4::uuid IS NULL OR d.nomenclature_id=$4::uuid) AND ($5::uuid IS NULL OR a.executor_id=$5::uuid) AND ($6::text IS NULL OR a.status=$6)`, asOf.Format(time.DateOnly), nullableSQLValue(req.DepartmentID), nullableSQLValue(req.KindCode), nullableSQLValue(req.NomenclatureID), nullableSQLValue(req.UserID), nullableSQLValue(req.Status)).Scan(&count)
 	return count, err
 }
 
@@ -235,11 +264,11 @@ func (r *ReportingRepository) FilterOptions() (*models.ReportFilters, error) {
 	if err != nil {
 		return nil, err
 	}
-	departments, err := r.options(`SELECT DISTINCT dep.id::text,dep.name FROM departments dep JOIN users u ON u.department_id=dep.id JOIN deadline_executors e ON e.user_id=u.id JOIN document_deadline_controls a ON a.executor_id=e.id JOIN documents d ON d.id=a.document_id WHERE ` + r.scope.deadlinePredicate() + ` ORDER BY dep.name`)
+	departments, err := r.options(r.departmentsSQL())
 	if err != nil {
 		return nil, err
 	}
-	organizations, err := r.options(`SELECT DISTINCT o.id::text,o.name FROM organizations o WHERE EXISTS(SELECT 1 FROM documents d LEFT JOIN document_correspondent_registrations cr ON cr.document_id=d.id LEFT JOIN outgoing_document_details od ON od.document_id=d.id WHERE (cr.correspondent_org_id=o.id OR od.recipient_org_id=o.id) AND ` + r.scope.readPredicate("d") + `) ORDER BY o.name`)
+	organizations, err := r.options(r.organizationsSQL())
 	if err != nil {
 		return nil, err
 	}
@@ -253,4 +282,12 @@ func (r *ReportingRepository) options(query string) ([]models.StatisticsOption, 
 	}
 	defer rows.Close()
 	return scanOptions(rows)
+}
+
+func (r *ReportingRepository) departmentsSQL() string {
+	return `SELECT DISTINCT dep.id::text,dep.name FROM departments dep JOIN users u ON u.department_id=dep.id JOIN deadline_executors e ON e.user_id=u.id JOIN document_deadline_controls a ON a.executor_id=e.id JOIN documents d ON d.id=a.document_id WHERE ` + r.scope.deadlinePredicate() + ` ORDER BY dep.name`
+}
+
+func (r *ReportingRepository) organizationsSQL() string {
+	return `SELECT DISTINCT o.id::text,o.name FROM organizations o WHERE EXISTS(SELECT 1 FROM documents d LEFT JOIN document_correspondent_registrations cr ON cr.document_id=d.id LEFT JOIN outgoing_document_details od ON od.document_id=d.id WHERE (cr.correspondent_org_id=o.id OR od.recipient_org_id=o.id) AND ` + r.scope.readPredicate("d") + `) ORDER BY o.name`
 }

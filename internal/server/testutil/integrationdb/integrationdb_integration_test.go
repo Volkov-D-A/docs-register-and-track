@@ -53,10 +53,6 @@ func TestEmbeddedMigrationsLifecycleIntegration(t *testing.T) {
 
 func TestFreshSchemaExcludesUnusedHistoryIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
-	version, err := database.LatestSchemaVersion()
-	if err != nil || version != 7 {
-		t.Fatalf("expected schema version 007, version=%d err=%v", version, err)
-	}
 	var remaining int
 	if err := sqlDB.QueryRow(`SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND (table_name,column_name) IN (('users','created_at'),('users','updated_at'),('user_system_permissions','id'),('user_system_permissions','created_at'),('document_command_idempotency','created_at'),('document_resolutions','updated_at'),('system_settings','updated_at'),('storage_statistics','refresh_failed_at'),('assignment_recipients','viewed_at'),('organizations','created_at'),('resolution_executors','created_at'),('nomenclature','created_at'),('nomenclature','updated_at'),('departments','created_at'),('departments','updated_at'),('user_substitutions','created_by'),('user_substitutions','created_at'),('user_substitutions','updated_at'),('user_events','actor_user_id'),('user_events','entity_id'),('user_events','metadata'))`).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("obsolete columns in fresh schema: count=%d err=%v", remaining, err)

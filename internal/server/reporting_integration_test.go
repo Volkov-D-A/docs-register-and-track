@@ -33,7 +33,7 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		($3,'reports-viewer',$4,'Reports','Viewer',true,false)`, admin, reporter, viewer, hash)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id,permission,is_allowed) VALUES
-		($1,'admin',true),($1,'full_reports',true)`, admin)
+		($1,'admin',true),($1,'full_reports',true),($2,'full_statistics',true)`, admin, reporter)
 	require.NoError(t, err)
 	const visibleName, hiddenName = "VisibleOrg", "HiddenOrg"
 	nomenclature, visibleDoc, hiddenDoc, visibleOrg, hiddenOrg := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -96,6 +96,13 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		return result
 	}
 	adminToken := login("reports-admin")
+	api.reportExports.Store(2)
+	require.Equal(t, http.StatusForbidden, request(viewerToken, "/api/v1/reports/export/pdf?scope=all").Code)
+	busy := request(adminToken, "/api/v1/reports/export/pdf?scope=all")
+	require.Equal(t, http.StatusServiceUnavailable, busy.Code)
+	require.Contains(t, busy.Body.String(), "report_export_busy")
+	require.EqualValues(t, 2, api.reportExports.Load())
+	api.reportExports.Store(0)
 	result := readReport(adminToken)
 	require.Contains(t, result.Filters, "вся организация")
 	require.Equal(t, 2, result.Summary.UniqueDocuments)
@@ -148,10 +155,25 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 		require.Equal(t, http.StatusOK, request(viewerToken, path+"?scope=department").Code)
 		full := request(viewerToken, path+"?scope=all")
 		require.Equal(t, http.StatusOK, full.Code)
-		if !strings.Contains(path, "export") {
+		if strings.Contains(path, "export") {
+			workbook, err := excelize.OpenReader(full.Body)
+			require.NoError(t, err)
+			rows, err := workbook.GetRows("Отчёт")
+			require.NoError(t, err)
+			require.NoError(t, workbook.Close())
+			require.Contains(t, rows[4][0], "вся организация")
+			require.Equal(t, hiddenName, rows[7][0])
+			require.Equal(t, visibleName, rows[8][0])
+		} else {
 			require.Contains(t, full.Body.String(), hiddenName)
 		}
 	}
+	pdf := request(viewerToken, "/api/v1/reports/export/pdf?scope=all")
+	require.Equal(t, http.StatusOK, pdf.Code)
+	page := reportPDFPageContent(t, pdf.Body.Bytes())
+	require.Contains(t, page, pdfTextLiteral(hiddenName))
+	require.Contains(t, page, pdfTextLiteral(visibleName))
+	require.Contains(t, page, strings.TrimSuffix(strings.TrimPrefix(pdfTextLiteral("вся организация"), "("), ")Tj"))
 	_, err = db.Exec(`DELETE FROM user_system_permissions WHERE permission='full_reports'`)
 	require.NoError(t, err)
 	for _, path := range []string{"/api/v1/reports/filters", "/api/v1/reports/run", "/api/v1/reports/export/xlsx"} {

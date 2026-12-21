@@ -24,18 +24,6 @@ func TestReportExportRejectsFormatBeforeReportQuery(t *testing.T) {
 	require.Contains(t, res.Body.String(), "неизвестный формат отчёта")
 }
 
-func TestReportExportRejectsThirdRequestBeforeReportQuery(t *testing.T) {
-	api := &managementAPI{}
-	api.reportExports.Store(2)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/reports/export/pdf", strings.NewReader(`{}`))
-	req.SetPathValue("format", "pdf")
-	res := httptest.NewRecorder()
-	api.exportReport(res, req)
-	require.Equal(t, http.StatusServiceUnavailable, res.Code)
-	require.Contains(t, res.Body.String(), "report_export_busy")
-	require.EqualValues(t, 2, api.reportExports.Load())
-}
-
 func TestReportRenderersRespectOutputLimit(t *testing.T) {
 	for name, render := range map[string]func(io.Writer, *models.ReportResult) error{"pdf": reportPDF, "xlsx": reportXLSX} {
 		t.Run(name, func(t *testing.T) {
@@ -61,5 +49,17 @@ func BenchmarkReportExportParallel(b *testing.B) {
 		go func() { pdf <- reportPDF(&reportExportBuffer{limit: maxReportExportBytes}, result) }()
 		require.NoError(b, reportXLSX(&reportExportBuffer{limit: maxReportExportBytes}, result))
 		require.NoError(b, <-pdf)
+	}
+}
+
+func TestReportSummarySeparatesControlsAndDocuments(t *testing.T) {
+	for _, template := range []string{"department_load", "execution_time", "overdue_rate"} {
+		result := &models.ReportResult{
+			Template: template,
+			Summary:  models.ReportSummary{Count: 3, UniqueDocuments: 2},
+		}
+		summary := reportSummaryText(result)
+		require.Contains(t, summary, "3", template)
+		require.Contains(t, summary, "уникальных документов 2", template)
 	}
 }

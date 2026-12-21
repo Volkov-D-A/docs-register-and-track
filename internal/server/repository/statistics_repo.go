@@ -196,12 +196,7 @@ func (r *StatisticsRepository) GetDocumentReport(startDate, endDate time.Time, g
 
 // GetNomenclatureOptions возвращает список номенклатур для фильтров статистики.
 func (r *StatisticsRepository) GetNomenclatureOptions() ([]models.StatisticsOption, error) {
-	rows, err := r.db.Query(`
-		SELECT id::text, CONCAT(index, ' - ', name, ' (', year, ')')
-		FROM nomenclature n
-		WHERE EXISTS(SELECT 1 FROM documents d WHERE d.nomenclature_id=n.id AND ` + r.readPredicate("d") + `)
-		ORDER BY year DESC, kind_code, index, name
-	`)
+	rows, err := r.db.Query(r.nomenclatureOptionsSQL())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get nomenclature options: %w", err)
 	}
@@ -210,14 +205,18 @@ func (r *StatisticsRepository) GetNomenclatureOptions() ([]models.StatisticsOpti
 	return scanOptions(rows)
 }
 
+func (r *StatisticsRepository) nomenclatureOptionsSQL() string {
+	return `
+		SELECT id::text, CONCAT(index, ' - ', name, ' (', year, ')')
+		FROM nomenclature n
+		WHERE EXISTS(SELECT 1 FROM documents d WHERE d.nomenclature_id=n.id AND ` + r.readPredicate("d") + `)
+		ORDER BY year DESC, kind_code, index, name
+	`
+}
+
 // GetUserOptions возвращает список пользователей для фильтров статистики.
 func (r *StatisticsRepository) GetUserOptions() ([]models.StatisticsOption, error) {
-	rows, err := r.db.Query(`
-		SELECT id::text, COALESCE(NULLIF(full_name, ''), login, id::text)
-		FROM users u
-		WHERE EXISTS(SELECT 1 FROM documents d WHERE d.created_by=u.id AND ` + r.readPredicate("d") + `)
-		ORDER BY full_name, login
-	`)
+	rows, err := r.db.Query(r.userOptionsSQL())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user options: %w", err)
 	}
@@ -226,13 +225,26 @@ func (r *StatisticsRepository) GetUserOptions() ([]models.StatisticsOption, erro
 	return scanOptions(rows)
 }
 
+func (r *StatisticsRepository) userOptionsSQL() string {
+	return `
+		SELECT id::text, COALESCE(NULLIF(full_name, ''), login, id::text)
+		FROM users u
+		WHERE EXISTS(SELECT 1 FROM documents d WHERE d.created_by=u.id AND ` + r.readPredicate("d") + `)
+		ORDER BY full_name, login
+	`
+}
+
 func (r *StatisticsRepository) GetExecutorOptions() ([]models.StatisticsOption, error) {
-	rows, err := r.db.Query(`SELECT DISTINCT e.id::text,COALESCE(NULLIF(u.full_name,''),e.name) AS name FROM deadline_executors e LEFT JOIN users u ON u.id=e.user_id JOIN document_deadline_controls a ON a.executor_id=e.id JOIN documents d ON d.id=a.document_id WHERE ` + r.deadlinePredicate() + ` ORDER BY name`)
+	rows, err := r.db.Query(r.executorOptionsSQL())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	return scanOptions(rows)
+}
+
+func (r *StatisticsRepository) executorOptionsSQL() string {
+	return `SELECT DISTINCT e.id::text,COALESCE(NULLIF(u.full_name,''),e.name) AS name FROM deadline_executors e LEFT JOIN users u ON u.id=e.user_id JOIN document_deadline_controls a ON a.executor_id=e.id JOIN documents d ON d.id=a.document_id WHERE ` + r.deadlinePredicate() + ` ORDER BY name`
 }
 
 // GetDeadlineMonthlyOverview возвращает помесячные общие и просроченные контроли.

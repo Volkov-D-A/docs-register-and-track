@@ -10,10 +10,7 @@ import (
 )
 
 type ReportReader interface {
-	Run(context.Context, models.ReportRequest, time.Time, time.Time) ([]models.ReportRow, error)
-	UniqueDocumentCount(context.Context, time.Time, time.Time, models.ReportRequest) (int, error)
-	FilterDescription(context.Context, models.ReportRequest) (string, error)
-	OpenOverdueCount(context.Context, time.Time, models.ReportRequest) (int, error)
+	Run(context.Context, models.ReportRequest, time.Time, time.Time) (*models.ReportResult, error)
 	FilterOptions() (*models.ReportFilters, error)
 }
 
@@ -110,17 +107,13 @@ func (s *ReportingService) Run(ctx context.Context, req models.ReportRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.Run(ctx, req, start, end)
+	result, err := s.repo.Run(ctx, req, start, end)
 	if err != nil {
 		return nil, err
 	}
-	filters, err := s.repo.FilterDescription(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	summary := models.ReportSummary{}
+	summary := &result.Summary
 	weighted := 0.0
-	for _, row := range rows {
+	for _, row := range result.Rows {
 		summary.Count += row.Count
 		summary.Incoming += row.Incoming
 		summary.Outgoing += row.Outgoing
@@ -135,16 +128,8 @@ func (s *ReportingService) Run(ctx context.Context, req models.ReportRequest) (*
 			summary.Metric = 100 * float64(summary.Overdue) / float64(summary.Count)
 		}
 	}
-	summary.UniqueDocuments, err = s.repo.UniqueDocumentCount(ctx, start, end, req)
-	if err != nil {
-		return nil, err
-	}
-	if req.Template == "overdue_rate" {
-		summary.OpenOverdue, err = s.repo.OpenOverdueCount(ctx, time.Now().In(models.OrganizationLocation()), req)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return &models.ReportResult{Template: req.Template, StartDate: req.StartDate, EndDate: req.EndDate,
-		GeneratedAt: time.Now().UTC().Format(time.RFC3339), Definition: definition, Filters: filters, Version: 2, Timezone: req.Timezone, Rows: rows, Summary: summary}, nil
+	result.Template, result.StartDate, result.EndDate = req.Template, req.StartDate, req.EndDate
+	result.GeneratedAt = time.Now().UTC().Format(time.RFC3339)
+	result.Definition, result.Version, result.Timezone = definition, 2, req.Timezone
+	return result, nil
 }
