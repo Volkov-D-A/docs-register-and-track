@@ -171,7 +171,7 @@ func TestDeadlineStatisticsAndReportsScopeIntegration(t *testing.T) {
 		}
 	}
 	t.Run("before linking", func(t *testing.T) { checkScope(t, false) })
-	_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, f.docs[0], f.docs[3], f.users[0])
+	_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type) VALUES($1,$2,'related')`, f.docs[0], f.docs[3])
 	require.NoError(t, err)
 	t.Run("while linked", func(t *testing.T) { checkScope(t, true) })
 	_, err = f.db.Exec(`DELETE FROM document_links WHERE source_document_id=$1 AND target_document_id=$2`, f.docs[0], f.docs[3])
@@ -197,7 +197,7 @@ func TestDepartmentStatisticsDocumentsAndControlsIntegration(t *testing.T) {
  (gen_random_uuid(),$1,$2,$2,ARRAY[$3::uuid],'coexecutor only','2026-10-10'),
  (gen_random_uuid(),$1,$2,$2,'{}','outside department','2026-10-10')`, f.docs[0], f.users[0], f.users[2], f.users[3])
 	require.NoError(t, err)
-	_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$4),($3,$2,'related',$4)`, f.docs[0], f.docs[1], f.docs[2], f.users[0])
+	_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type) VALUES($1,$2,'related'),($3,$2,'related')`, f.docs[0], f.docs[1], f.docs[2])
 	require.NoError(t, err)
 	reports := services.NewReportingService(repository.NewReportingRepository(database.Wrap(f.db)).ForDepartment(dept))
 	result, err := reports.Run(context.Background(), models.ReportRequest{Template: "department_load", PeriodBasis: "due_date", StartDate: "2026-10-01", EndDate: "2026-10-31"})

@@ -337,9 +337,9 @@ func TestJournalRetentionFKIntegration(t *testing.T) {
 		VALUES ($1, $2, 'CREATE', 'retention check')
 	`, docID, journalUser)
 	execSQL(t, sqlDB, `
-		INSERT INTO admin_audit_log (user_id, user_name, action, details)
-		VALUES ($1, 'Retention User', 'USER_UPDATE', 'retention check')
-	`, auditUser)
+		INSERT INTO admin_audit_log (user_name, action, details)
+		VALUES ('Retention User', 'USER_UPDATE', 'retention check')
+	`)
 
 	checkFK := func(query, constraint string, id uuid.UUID) {
 		t.Helper()
@@ -351,9 +351,9 @@ func TestJournalRetentionFKIntegration(t *testing.T) {
 	}
 	checkFK(`DELETE FROM documents WHERE id=$1`, "document_journal_document_id_fkey", docID)
 	checkFK(`DELETE FROM users WHERE id=$1`, "document_journal_user_id_fkey", journalUser)
-	checkFK(`DELETE FROM users WHERE id=$1`, "admin_audit_log_user_id_fkey", auditUser)
+	execSQL(t, sqlDB, `DELETE FROM users WHERE id=$1`, auditUser)
 	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM document_journal WHERE document_id=$1 AND user_id=$2`, []any{docID, journalUser}, 1)
-	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM admin_audit_log WHERE user_id=$1`, []any{auditUser}, 1)
+	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM admin_audit_log WHERE user_name='Retention User'`, nil, 1)
 }
 
 func TestDatabaseConstraintsIntegration(t *testing.T) {

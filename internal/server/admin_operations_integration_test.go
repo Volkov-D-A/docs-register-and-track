@@ -71,8 +71,8 @@ func TestAdminOperationsAPIPersistsRequeueIntegration(t *testing.T) {
 		UserName: "Operations Admin", Action: "LOGIN", Details: "Вход через docflow-server",
 		CreatedAt: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC),
 	}
-	require.NoError(t, db.QueryRow(`UPDATE admin_audit_log SET created_at=$1 WHERE user_id=$2 AND action='LOGIN' RETURNING id::text`,
-		loginAudit.CreatedAt, adminID).Scan(&loginAudit.ID))
+	require.NoError(t, db.QueryRow(`UPDATE admin_audit_log SET created_at=$1 WHERE user_name=$2 AND action='LOGIN' RETURNING id::text`,
+		loginAudit.CreatedAt, loginAudit.UserName).Scan(&loginAudit.ID))
 	auditItems = append(auditItems, loginAudit)
 
 	request := func(method, path string) *httptest.ResponseRecorder {

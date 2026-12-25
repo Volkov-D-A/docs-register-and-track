@@ -49,7 +49,7 @@ func TestBackupAuditIntegration(t *testing.T) {
 	s.flushAudit(context.Background())
 	s.flushAudit(context.Background())
 	var count int
-	require.NoError(t, db.QueryRow(`SELECT count(*) FROM admin_audit_log WHERE user_id IS NULL AND user_name='Расписание'`).Scan(&count))
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM admin_audit_log WHERE user_name='Расписание'`).Scan(&count))
 	require.Equal(t, 1, count)
 	actor := "a2b959cd-c532-4904-85d9-bf007a0d2470"
 	_, err := db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic) VALUES($1,'backup-actor','hash','Иванов','Иван',true)`, actor)
@@ -58,7 +58,7 @@ func TestBackupAuditIntegration(t *testing.T) {
 	require.NoError(t, s.persist(&userJob))
 	s.flushAudit(context.Background())
 	var name string
-	require.NoError(t, db.QueryRow(`SELECT user_name FROM admin_audit_log WHERE user_id=$1`, actor).Scan(&name))
+	require.NoError(t, db.QueryRow(`SELECT user_name FROM admin_audit_log WHERE outbox_deduplication_key=$1`, "backup:"+userJob.ID).Scan(&name))
 	require.Equal(t, "Иванов Иван", name)
 }
 

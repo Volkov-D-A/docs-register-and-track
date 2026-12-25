@@ -37,9 +37,11 @@ func TestJournalAndAuditOutboxInsertsAreIdempotentIntegration(t *testing.T) {
 		Scan(&savedJournal.DocumentID, &savedJournal.UserID, &savedJournal.Action, &savedJournal.Details))
 	require.Equal(t, journalRequest, savedJournal)
 	var savedAudit models.CreateAdminAuditLogRequest
-	require.NoError(t, sqlDB.QueryRow(`SELECT user_id, user_name, action, details FROM admin_audit_log WHERE outbox_deduplication_key=$1`, "audit:integration:retry").
-		Scan(&savedAudit.UserID, &savedAudit.UserName, &savedAudit.Action, &savedAudit.Details))
-	require.Equal(t, auditRequest, savedAudit)
+	require.NoError(t, sqlDB.QueryRow(`SELECT user_name, action, details FROM admin_audit_log WHERE outbox_deduplication_key=$1`, "audit:integration:retry").
+		Scan(&savedAudit.UserName, &savedAudit.Action, &savedAudit.Details))
+	require.Equal(t, auditRequest.UserName, savedAudit.UserName)
+	require.Equal(t, auditRequest.Action, savedAudit.Action)
+	require.Equal(t, auditRequest.Details, savedAudit.Details)
 
 	checkForeignKey := func(err error, constraint string) {
 		t.Helper()
@@ -51,12 +53,7 @@ func TestJournalAndAuditOutboxInsertsAreIdempotentIntegration(t *testing.T) {
 	badJournal := journalRequest
 	badJournal.DocumentID = uuid.New()
 	checkForeignKey(journal.CreateFromOutbox(context.Background(), badJournal, "journal:integration:invalid"), "document_journal_document_id_fkey")
-	badAudit := auditRequest
-	badAudit.UserID = uuid.New()
-	checkForeignKey(audit.CreateFromOutbox(context.Background(), badAudit, "audit:integration:invalid"), "admin_audit_log_user_id_fkey")
 
 	require.NoError(t, sqlDB.QueryRow(`SELECT COUNT(*) FROM document_journal WHERE outbox_deduplication_key=$1`, "journal:integration:invalid").Scan(&journalCount))
-	require.NoError(t, sqlDB.QueryRow(`SELECT COUNT(*) FROM admin_audit_log WHERE outbox_deduplication_key=$1`, "audit:integration:invalid").Scan(&auditCount))
 	require.Zero(t, journalCount)
-	require.Zero(t, auditCount)
 }

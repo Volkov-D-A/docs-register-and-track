@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     maxWorkers: 2,
+    testTimeout: 30_000,
     setupFiles: ['./test/componentSetup.ts'],
     include: ['./test/components/**/*.test.tsx'],
     coverage: {

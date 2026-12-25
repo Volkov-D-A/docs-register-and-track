@@ -102,7 +102,7 @@ func TestWorkspaceRecentDocumentsIntegration(t *testing.T) {
 		execSQL(t, db, `INSERT INTO department_nomenclature(department_id,nomenclature_id) VALUES($1,$2)`, department, nomenclatures[doc])
 	}
 	execSQL(t, db, `INSERT INTO document_deadline_controls(id,document_id,executor_id,co_executor_ids,subject,due_date,created_by) VALUES($4,$1,$2,ARRAY[$3]::uuid[],'Read edge','2026-10-10',$2)`, order, user, other, uuid.New())
-	execSQL(t, db, `INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, order, appeal, user)
+	execSQL(t, db, `INSERT INTO document_links(source_document_id,target_document_id,link_type) VALUES($1,$2,'related')`, order, appeal)
 	unrelated := uuid.New()
 	insert(unrelated, "outgoing_letter", "85", "2026-09-25", "2026-09-25T12:00:00Z")
 	scopes := map[models.DocumentKind]models.DocumentAccessScope{}
@@ -127,7 +127,7 @@ func TestWorkspaceRecentDocumentsIntegration(t *testing.T) {
 	// their control's document and its linked documents.
 	terminal := uuid.New()
 	insert(terminal, "outgoing_letter", "86", "2026-09-18", "2026-09-20T12:00:00Z")
-	execSQL(t, db, `INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, appeal, terminal, user)
+	execSQL(t, db, `INSERT INTO document_links(source_document_id,target_document_id,link_type) VALUES($1,$2,'related')`, appeal, terminal)
 	execSQL(t, db, `DELETE FROM department_nomenclature WHERE department_id=$1`, department)
 	items, err = repo.RecentDocuments(scopes)
 	require.NoError(t, err)

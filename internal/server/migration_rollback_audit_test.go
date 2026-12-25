@@ -69,6 +69,10 @@ func TestMigrationRollbackAuditsFailedResult(t *testing.T) {
 
 func TestMigrationRollbackAuditSurvivesBaselineIntegration(t *testing.T) {
 	db := database.Wrap(integrationdb.Open(t))
+	var auditTableExists bool
+	require.NoError(t, db.QueryRow(`SELECT to_regclass('public.admin_audit_log') IS NOT NULL`).Scan(&auditTableExists))
+	require.True(t, auditTableExists)
+
 	hash, err := security.HashPassword("Passw0rd!")
 	require.NoError(t, err)
 	actor := uuid.New()
@@ -84,7 +88,6 @@ func TestMigrationRollbackAuditSurvivesBaselineIntegration(t *testing.T) {
 	res := httptest.NewRecorder()
 	api.Handler().ServeHTTP(res, rollbackAuditRequest())
 	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
-	var auditTableExists bool
 	require.NoError(t, db.QueryRow(`SELECT to_regclass('public.admin_audit_log') IS NOT NULL`).Scan(&auditTableExists))
 	require.False(t, auditTableExists)
 	assertRollbackAudit(t, cfg.Backup.Directory, actor, "backup-42", "completed")

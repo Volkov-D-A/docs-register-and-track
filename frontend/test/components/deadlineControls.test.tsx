@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import DeadlineControlsPage from '../../src/pages/DeadlineControlsPage';
 import DeadlineControls from '../../src/features/deadlines/DeadlineControls';
 import { organizationToday } from '../../src/features/deadlines/deadlineEvents';
 import { renderWithApp } from '../componentTestUtils';
@@ -71,14 +72,14 @@ test.each(['access-changed', 'resync'])('%s discards a response that arrives bef
 test.each([true, false])('single-role user opens the available mode (manager=%s)', async (manager) => {
   api.canControl = manager;
   api.canExecute = !manager;
-  renderWithApp(<DeadlineControls initialView={{ mineOnly: manager }} />);
+  renderWithApp(<DeadlineControlsPage initialView={{ mineOnly: manager }} />);
   await screen.findByText('Проверить ответ');
   expect(screen.queryByRole('group', { name: 'Режим контроля сроков' })).not.toBeInTheDocument();
   expect(api.List).toHaveBeenLastCalledWith(expect.objectContaining({ manageOnly: manager, mineOnly: !manager }));
 });
 
 test('deadline presets and reset send matching server filters', async () => {
-  renderWithApp(<DeadlineControls />);
+  renderWithApp(<DeadlineControlsPage />);
   await screen.findByText('Проверить ответ');
   fireEvent.click(screen.getByRole('button', { name: 'Сегодня' }));
   await waitFor(() => expect(api.List).toHaveBeenLastCalledWith(expect.objectContaining({ dueFrom: organizationToday(), dueTo: organizationToday(), overdueOnly: false, page: 1 })));

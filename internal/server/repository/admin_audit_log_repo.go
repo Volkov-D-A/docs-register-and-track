@@ -22,21 +22,21 @@ func NewAdminAuditLogRepository(db *database.DB) *AdminAuditLogRepository {
 // Create создает новую запись в журнале действий администраторов.
 func (r *AdminAuditLogRepository) Create(req models.CreateAdminAuditLogRequest) (uuid.UUID, error) {
 	query := `
-		INSERT INTO admin_audit_log (user_id, user_name, action, details, outbox_deduplication_key)
-		VALUES ($1, $2, $3, $4, NULLIF($5, '')) ON CONFLICT (outbox_deduplication_key) WHERE outbox_deduplication_key IS NOT NULL DO NOTHING
+		INSERT INTO admin_audit_log (user_name, action, details)
+		VALUES ($1, $2, $3)
 		RETURNING id
 	`
 	var id uuid.UUID
-	err := r.db.QueryRow(query, req.UserID, req.UserName, req.Action, req.Details, "").Scan(&id)
+	err := r.db.QueryRow(query, req.UserName, req.Action, req.Details).Scan(&id)
 	return id, err
 }
 
 func (r *AdminAuditLogRepository) CreateFromOutbox(ctx context.Context, req models.CreateAdminAuditLogRequest, key string) error {
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO admin_audit_log (user_id, user_name, action, details, outbox_deduplication_key)
-		VALUES ($1, $2, $3, $4, NULLIF($5, ''))
+		INSERT INTO admin_audit_log (user_name, action, details, outbox_deduplication_key)
+		VALUES ($1, $2, $3, NULLIF($4, ''))
 		ON CONFLICT (outbox_deduplication_key) WHERE outbox_deduplication_key IS NOT NULL DO NOTHING
-	`, req.UserID, req.UserName, req.Action, req.Details, key)
+	`, req.UserName, req.Action, req.Details, key)
 	return err
 }
 

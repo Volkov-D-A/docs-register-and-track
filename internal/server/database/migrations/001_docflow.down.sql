@@ -1,9 +1,23 @@
+DROP TABLE document_comments;
+
+DROP TRIGGER section_user_changed ON users;
+DROP TRIGGER section_executor ON deadline_executors;
+DROP TRIGGER section_department ON department_nomenclature;
+DROP TRIGGER section_permission ON document_permissions;
+DROP TRIGGER section_user ON users;
+DROP TRIGGER section_control ON document_deadline_controls;
+DROP TRIGGER section_link ON document_links;
+DROP TRIGGER section_document ON documents;
+DROP FUNCTION section_document_dirty(), section_user_dirty();
+DROP TABLE section_queue, section_jobs, section_members, section_state;
+
 DROP TABLE backup_settings;
 
 
 DROP TABLE IF EXISTS server_sessions;
 
 
+DROP INDEX IF EXISTS idx_event_outbox_claim;
 DROP INDEX IF EXISTS idx_event_outbox_pending;
 DROP INDEX IF EXISTS idx_event_outbox_failed;
 DROP INDEX IF EXISTS idx_event_outbox_processed_cleanup;

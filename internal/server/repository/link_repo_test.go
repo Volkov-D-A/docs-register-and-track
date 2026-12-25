@@ -25,10 +25,9 @@ func TestLinkRepository_CreateWithOutbox(t *testing.T) {
 	ctx := context.Background()
 
 	link := &models.DocumentLink{ID: uuid.New(),
-		SourceID:  uuid.New(),
-		TargetID:  uuid.New(),
-		LinkType:  "reply",
-		CreatedBy: uuid.New(),
+		SourceID: uuid.New(),
+		TargetID: uuid.New(),
+		LinkType: "reply",
 	}
 
 	query := `INSERT INTO document_links`
@@ -36,7 +35,7 @@ func TestLinkRepository_CreateWithOutbox(t *testing.T) {
 	now := time.Now()
 	mock.ExpectBegin()
 	mock.ExpectQuery(query).
-		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).
+		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
 
 	mock.ExpectCommit()
@@ -53,12 +52,12 @@ func TestLinkRepositoryCreateWithOutboxRollsBackOnEnqueueFailure(t *testing.T) {
 
 	repo := NewLinkRepository(database.Wrap(db))
 	repo.SetOutbox(NewOutboxRepository(repo.db))
-	link := &models.DocumentLink{ID: uuid.New(), SourceID: uuid.New(), TargetID: uuid.New(), LinkType: "reply", CreatedBy: uuid.New()}
+	link := &models.DocumentLink{ID: uuid.New(), SourceID: uuid.New(), TargetID: uuid.New(), LinkType: "reply"}
 	event := models.OutboxEvent{EventType: models.OutboxEventJournal, DeduplicationKey: "link:" + link.ID.String(), Payload: `{"action":"LINK_CREATE"}`}
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO document_links`).
-		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).
+		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(time.Now()))
 	mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(event.EventType, event.DeduplicationKey, event.Payload).WillReturnError(assert.AnError)
 	mock.ExpectRollback()
@@ -82,12 +81,12 @@ func TestLinkRepository_CreateAndCancelOrderWithOutbox(t *testing.T) {
 	defer db.Close()
 	repo := NewLinkRepository(database.Wrap(db))
 	repo.SetOutbox(NewOutboxRepository(repo.db))
-	link := &models.DocumentLink{ID: uuid.New(), SourceID: uuid.New(), TargetID: uuid.New(), LinkType: "order_cancels", CreatedBy: uuid.New()}
+	link := &models.DocumentLink{ID: uuid.New(), SourceID: uuid.New(), TargetID: uuid.New(), LinkType: "order_cancels"}
 	createdAt := time.Now()
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO document_links`).
-		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).
+		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(createdAt))
 	mock.ExpectExec(`UPDATE documents d`).
 		WithArgs(link.TargetID, models.DocumentKindAdministrativeOrder, createdAt).
@@ -109,13 +108,13 @@ func TestLinkRepositoryCreateAndCancelOrderWithOutboxRollsBackOnEnqueueFailure(t
 
 	repo := NewLinkRepository(database.Wrap(db))
 	repo.SetOutbox(NewOutboxRepository(repo.db))
-	link := &models.DocumentLink{ID: uuid.New(), SourceID: uuid.New(), TargetID: uuid.New(), LinkType: "order_cancels", CreatedBy: uuid.New()}
+	link := &models.DocumentLink{ID: uuid.New(), SourceID: uuid.New(), TargetID: uuid.New(), LinkType: "order_cancels"}
 	createdAt := time.Now()
 	event := models.OutboxEvent{EventType: models.OutboxEventJournal, DeduplicationKey: "link:" + link.ID.String(), Payload: `{"action":"LINK_CREATE"}`}
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO document_links`).
-		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).
+		WithArgs(link.ID, link.SourceID, link.TargetID, link.LinkType).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(createdAt))
 	mock.ExpectExec(`UPDATE documents d`).
 		WithArgs(link.TargetID, models.DocumentKindAdministrativeOrder, createdAt).

@@ -152,7 +152,7 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 	links.SetOutbox(NewOutboxRepository(db))
 	want := make(map[uuid.UUID][2]uuid.UUID)
 	for _, pair := range [][2]int{{0, 1}, {2, 1}, {2, 0}, {2, 3}, {3, 4}, {5, 4}, {5, 6}, {6, 7}, {7, 8}, {9, 10}} {
-		edge := models.DocumentLink{ID: uuid.New(), SourceID: ids[pair[0]], TargetID: ids[pair[1]], LinkType: "related", CreatedBy: user}
+		edge := models.DocumentLink{ID: uuid.New(), SourceID: ids[pair[0]], TargetID: ids[pair[1]], LinkType: "related"}
 		require.NoError(t, links.CreateWithOutbox(context.Background(), &edge, nil))
 		if pair[0] != 9 {
 			want[edge.ID] = [2]uuid.UUID{edge.SourceID, edge.TargetID}

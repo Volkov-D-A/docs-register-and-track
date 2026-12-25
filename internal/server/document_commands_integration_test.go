@@ -297,22 +297,34 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			_, err = db.Exec(`DELETE FROM document_permissions WHERE kind_code=$1 AND subject_key=$2`, tc.kind, userID.String())
 			require.NoError(t, err)
 			type commandState struct {
-				documents           string
-				nextNumber, effects int
+				documents                     string
+				nextNumber, effects, commands int
 			}
 			readState := func() commandState {
 				t.Helper()
 				var state commandState
 				require.NoError(t, db.QueryRow(`SELECT
 					(SELECT jsonb_agg(to_jsonb(d) ORDER BY id)::text FROM documents d WHERE d.nomenclature_id = $1),
-					next_number, (SELECT count(*) FROM event_outbox)
-					FROM nomenclature WHERE id = $1`, nomID).Scan(&state.documents, &state.nextNumber, &state.effects))
+					next_number, (SELECT count(*) FROM event_outbox), (SELECT count(*) FROM document_command_idempotency)
+					FROM nomenclature WHERE id = $1`, nomID).Scan(&state.documents, &state.nextNumber, &state.effects, &state.commands))
 				return state
 			}
-			beforeDenied := readState()
-			denied := request(http.MethodPost, path, uuid.NewString(), tc.payload)
-			require.Equal(t, http.StatusForbidden, denied.Code, denied.Body.String())
-			require.Equal(t, beforeDenied, readState())
+			// A system administrator can lose registration rights while a card is open.
+			// Neither admin status nor deadline control authorizes a document write.
+			for _, role := range []string{"admin only", "admin with deadline control"} {
+				t.Run(role, func(t *testing.T) {
+					if role == "admin with deadline control" {
+						_, err := db.Exec(`INSERT INTO document_permissions(kind_code,subject_type,subject_key,action,is_allowed) VALUES($1,'user',$2,'control_deadlines',TRUE)`, tc.kind, userID.String())
+						require.NoError(t, err)
+					}
+					beforeDenied := readState()
+					denied := request(http.MethodPost, path, uuid.NewString(), tc.payload)
+					require.Equal(t, http.StatusForbidden, denied.Code, denied.Body.String())
+					denied = request(http.MethodPatch, path+"/"+document["id"].(string), uuid.NewString(), conflictPayload)
+					require.Equal(t, http.StatusForbidden, denied.Code, denied.Body.String())
+					require.Equal(t, beforeDenied, readState())
+				})
+			}
 		})
 	}
 }

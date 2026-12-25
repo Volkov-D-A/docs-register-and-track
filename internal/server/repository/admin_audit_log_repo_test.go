@@ -37,7 +37,7 @@ func TestAdminAuditLogRepository_Create(t *testing.T) {
 	expectedID := uuid.New()
 
 	mock.ExpectQuery(`INSERT INTO admin_audit_log`).
-		WithArgs(req.UserID, req.UserName, req.Action, req.Details, "").
+		WithArgs(req.UserName, req.Action, req.Details).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(expectedID))
 
 	id, err := repo.Create(req)
@@ -53,7 +53,7 @@ func TestAdminAuditLogRepository_CreateFromOutboxTreatsDuplicateAsDelivered(t *t
 
 	req := models.CreateAdminAuditLogRequest{UserID: uuid.New(), UserName: "Администратор", Action: "TEST", Details: "retry"}
 	mock.ExpectExec(`INSERT INTO admin_audit_log`).
-		WithArgs(req.UserID, req.UserName, req.Action, req.Details, "audit:retry:1").
+		WithArgs(req.UserName, req.Action, req.Details, "audit:retry:1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	require.NoError(t, repo.CreateFromOutbox(context.Background(), req, "audit:retry:1"))

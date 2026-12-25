@@ -2,12 +2,16 @@ import React from 'react';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
+import OrdersPage from '../../src/pages/OrdersPage';
+import IncomingPage from '../../src/pages/IncomingPage';
+import CitizenAppealsPage from '../../src/pages/CitizenAppealsPage';
 import OutgoingPage from '../../src/pages/OutgoingPage';
 import { renderWithApp } from '../componentTestUtils';
 
 vi.mock('../../src/components/DocumentKindPage', () => ({
   default: (props: any) => <div>
-    <button onClick={props.onOpenRegister}>open registration</button>
+    <button disabled={!props.canRegister} onClick={props.onOpenRegister}>open registration</button>
+    <button disabled={props.filterDisabled}>filter</button>
     {props.registerModal.open && <div>
       {props.registerModal.content}
       <button onClick={props.registerModal.onCancel}>close registration</button>
@@ -15,20 +19,11 @@ vi.mock('../../src/components/DocumentKindPage', () => ({
   </div>,
 }));
 vi.mock('../../src/components/LinkedDocumentBadge', () => ({ default: () => null }));
-vi.mock('../../src/hooks/useDocumentKindPageAccess', () => ({
-  useDocumentKindPageAccess: () => ({
-    accessReady: true,
-    canCreateCurrentKind: true,
-    isExecutorOnly: false,
-    filterDisabled: false,
-    pageConfig: {
-      title: 'Исходящие',
-      registerModalTitle: 'Регистрация',
-      registerInitialValues: {},
-      tableClassName: '',
-      buildColumns: () => [],
-      getEditModalTitle: () => 'Редактирование',
-    },
+const access = vi.hoisted(() => ({ ready: true, actions: ['register'] }));
+vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({
+  useCurrentAccessSummary: () => ({
+    ready: access.ready,
+    getKindAccess: () => ({ availableActions: access.actions }),
   }),
 }));
 vi.mock('../../src/hooks/useDocumentListPage', () => ({
@@ -48,16 +43,44 @@ vi.mock('../../src/store/useDraftLinkStore', () => ({
   useDraftLinkStore: () => ({ sourceId: '', sourceKind: '', sourceNumber: '', targetKind: '', clearDraftLink: vi.fn() }),
 }));
 
-test('OutgoingPage confirms before discarding a touched registration form', async () => {
+const pages = [
+  { Page: OutgoingPage, field: 'Содержание' },
+  { Page: IncomingPage, field: 'Резолюция' },
+  { Page: CitizenAppealsPage, field: 'Содержание' },
+  { Page: OrdersPage, field: 'Заголовок' },
+];
+
+test.each(pages)('registration and filtering follow access changes in $Page.name', ({ Page }) => {
+  access.ready = false;
+  try {
+    const view = renderWithApp(<Page />);
+    const register = screen.getByRole('button', { name: 'open registration' });
+    const filter = screen.getByRole('button', { name: 'filter' });
+    expect(register).toBeDisabled();
+    expect(filter).toBeDisabled();
+    access.ready = true;
+    access.actions = [];
+    view.rerender(<Page />);
+    expect(screen.getByRole('button', { name: 'open registration' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'filter' })).toBeDisabled();
+    access.actions = ['register'];
+    view.rerender(<Page />);
+    expect(screen.getByRole('button', { name: 'open registration' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'filter' })).toBeEnabled();
+  } finally {
+    access.ready = true;
+    access.actions = ['register'];
+  }
+});
+
+test.each(pages)('registration protects unsaved changes in $Page.name', async ({ Page, field }) => {
   const user = userEvent.setup();
-  renderWithApp(<OutgoingPage />);
-
+  renderWithApp(<Page />);
   await user.click(screen.getByRole('button', { name: 'open registration' }));
-  await user.type(screen.getByLabelText('Содержание'), 'Письмо получателю');
+  await user.type(screen.getByLabelText(field), 'Черновик');
   await user.click(screen.getByRole('button', { name: 'close registration' }));
-
-    expect((await screen.findAllByText('Закрыть без сохранения?')).length).toBeGreaterThan(0);
-  expect(screen.getByText('Внесенные изменения будут потеряны.')).toBeInTheDocument();
+  expect((await screen.findAllByText('Закрыть без сохранения?')).length).toBeGreaterThan(0);
+  expect(screen.getByLabelText(field)).toHaveValue('Черновик');
   await user.click(screen.getByRole('button', { name: 'Закрыть' }));
-  expect(screen.queryByLabelText('Адресат (ФИО)')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(field)).not.toBeInTheDocument();
 });

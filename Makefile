@@ -8,7 +8,7 @@ GOCACHE ?= /tmp/go-build-cache
 DOCKER_PLATFORM ?= linux/amd64
 DOCKERHUB_IMAGE = hehelf/docflow-service
 
-.PHONY: help help-checks dev-client dev-server storage-up storage-down storage-reset build-linux build-windows docker-server-push release-gate release-assets _build-compiler _check-docker _check-docflow-server-version
+.PHONY: help help-checks dev-client dev-server storage-up storage-down storage-reset build-linux build-windows docker-server-push release-gate release-assets _build-compiler _check-docker
 
 help:
 	@printf '%s\n' \
@@ -71,11 +71,13 @@ build-windows: _build-compiler
 
 # Сборка и публикация используют один идентификатор. Перед запуском — docker login.
 docker-server-push: override export DOCFLOW_LOCAL_BUILD=0
-docker-server-push: _check-docker _check-docflow-server-version _build-compiler
+docker-server-push: _check-docker release-assets-check _build-compiler
 	@set -eu; \
 	 identity="$$(build/bin/docflow-go identity)"; \
-	 tag="$(DOCFLOW_SERVER_VERSION).$$(printf '%s' "$$identity" | cut -d: -f1)-$$(printf '%s' "$$identity" | cut -d: -f2)"; \
-	 docker build --platform $(DOCKER_PLATFORM) --build-arg POSTGRES_VERSION="$(or $(strip $(POSTGRES_VERSION)),18.7)" --build-arg VERSION=$(DOCFLOW_SERVER_VERSION) --build-arg BUILD_IDENTITY="$$identity" --build-arg LOCAL_BUILD=0 -f build/server/Dockerfile -t $(DOCKERHUB_IMAGE):$$tag .; \
+	 version="$$(GOCACHE=$(GOCACHE) go run ./cmd/docflow-server version)"; \
+	 test -n "$$version" || { echo "Empty server version" >&2; exit 1; }; \
+	 tag="$$version.$$(printf '%s' "$$identity" | cut -d: -f1)-$$(printf '%s' "$$identity" | cut -d: -f2)"; \
+	 docker build --platform $(DOCKER_PLATFORM) --build-arg POSTGRES_VERSION="$(or $(strip $(POSTGRES_VERSION)),18.7)" --build-arg VERSION="$$version" --build-arg BUILD_IDENTITY="$$identity" --build-arg LOCAL_BUILD=0 -f build/server/Dockerfile -t $(DOCKERHUB_IMAGE):$$tag .; \
 	 test "$$identity" = "$$(build/bin/docflow-go identity)" || { echo 'Sources changed during image build; publication cancelled' >&2; exit 1; }; \
 	 docker push $(DOCKERHUB_IMAGE):$$tag; \
 	 docker tag $(DOCKERHUB_IMAGE):$$tag $(DOCKERHUB_IMAGE):latest; \
@@ -94,10 +96,5 @@ _build-compiler:
 _check-docker:
 	@command -v docker >/dev/null 2>&1 || (echo "docker is required" >&2; exit 1)
 	@docker info >/dev/null 2>&1 || (echo "docker daemon is not available" >&2; exit 1)
-
-_check-docflow-server-version: release-assets-check
-	@test -n "$(DOCFLOW_SERVER_VERSION)" || (echo "DOCFLOW_SERVER_VERSION is required in .env" >&2; exit 1)
-	@actual="$$(GOCACHE=$(GOCACHE) go run ./cmd/docflow-server version)"; \
-		test "$$actual" = "$(DOCFLOW_SERVER_VERSION)" || (echo "DOCFLOW_SERVER_VERSION $(DOCFLOW_SERVER_VERSION) does not match embedded product version $$actual" >&2; exit 1)
 
 include build/make/checks.mk

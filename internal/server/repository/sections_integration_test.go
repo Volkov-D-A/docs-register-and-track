@@ -70,7 +70,7 @@ func TestSectionMatrixIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Greater(t, after, before)
 	link := func(x, y uuid.UUID) {
-		run("insert into document_links(source_document_id,target_document_id,link_type,created_by) values($1,$2,'related',$3)", x, y, user)
+		run("insert into document_links(source_document_id,target_document_id,link_type) values($1,$2,'related')", x, y)
 	}
 	// A healthy component precedes the failing linked component.
 	d := doc("incoming_letter")

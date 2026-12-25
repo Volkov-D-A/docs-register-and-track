@@ -223,7 +223,6 @@ type DocumentLink struct {
 	TargetKind DocumentKind `json:"targetKind"`
 	TargetID   uuid.UUID    `json:"-"`
 	LinkType   string       `json:"linkType"`
-	CreatedBy  uuid.UUID    `json:"-"`
 	CreatedAt  time.Time    `json:"createdAt"`
 
 	SourceNumber  string `json:"sourceNumber,omitempty"`

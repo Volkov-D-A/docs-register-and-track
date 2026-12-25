@@ -26,7 +26,17 @@ func (r *DocumentRepository) SearchDocuments(request dto.DocumentSearchRequest, 
 	if query == "" {
 		return result, nil
 	}
-	rows, err := r.db.Query(query, args...)
+	// Even a small visible set can cross the JIT cost threshold. Scope the
+	// setting to this search so pooled connections keep their session defaults.
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin document search: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("SET LOCAL jit = off"); err != nil {
+		return nil, fmt.Errorf("configure document search: %w", err)
+	}
+	rows, err := tx.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search documents: %w", err)
 	}
@@ -45,7 +55,13 @@ func (r *DocumentRepository) SearchDocuments(request dto.DocumentSearchRequest, 
 			result.Items = append(result.Items, item)
 		}
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("finish document search: %w", err)
+	}
+	return result, nil
 }
 
 func documentSearchQuery(request dto.DocumentSearchRequest, scopes map[models.DocumentKind]models.DocumentAccessScope) (string, []any) {
@@ -64,6 +80,9 @@ func documentSearchQuery(request dto.DocumentSearchRequest, scopes map[models.Do
             THEN 'simple'::regconfig ELSE 'russian'::regconfig END AS config
     ), search_query AS (
         SELECT config, plainto_tsquery(config, replace(lower($1), 'ё', 'е')) AS terms FROM query_config
+    ), allowed_docs AS MATERIALIZED (
+        SELECT d.id, d.kind, d.registration_number, d.registration_date, d.created_at, d.content
+        FROM documents d WHERE ` + allowed + `
     ), fields AS (
         SELECT d.id, d.kind, d.registration_number, d.registration_date, d.created_at,
             CASE WHEN d.kind = 'administrative_order' THEN coalesce(ord.title, '') ELSE d.content END AS content,
@@ -73,22 +92,24 @@ func documentSearchQuery(request dto.DocumentSearchRequest, scopes map[models.Do
                 WHEN 'incoming_letter' THEN coalesce(inc.sender_signatory, '')
                 WHEN 'outgoing_letter' THEN concat_ws('; ', nullif(out.sender_signatory, ''), nullif(out.addressee, ''))
                 ELSE '' END AS person
-        FROM documents d
+        FROM allowed_docs d
         LEFT JOIN incoming_document_details inc ON inc.document_id = d.id
         LEFT JOIN outgoing_document_details out ON out.document_id = d.id
         LEFT JOIN organizations org ON org.id = out.recipient_org_id
         LEFT JOIN administrative_order_details ord ON ord.document_id = d.id
-        LEFT JOIN LATERAL (
-            SELECT string_agg(dr.resolution, '; ' ORDER BY dr.position, dr.id) AS text
-            FROM document_resolutions dr WHERE dr.document_id = d.id
-        ) res ON true
-        LEFT JOIN LATERAL (
-            SELECT string_agg(o.name, '; ' ORDER BY cr.position, cr.id) AS names
+        LEFT JOIN (
+            SELECT dr.document_id, string_agg(dr.resolution, '; ' ORDER BY dr.position, dr.id) AS text
+            FROM document_resolutions dr
+            WHERE dr.document_id IN (SELECT id FROM allowed_docs)
+            GROUP BY dr.document_id
+        ) res ON res.document_id = d.id
+        LEFT JOIN (
+            SELECT cr.document_id, string_agg(o.name, '; ' ORDER BY cr.position, cr.id) AS names
             FROM document_correspondent_registrations cr
             JOIN organizations o ON o.id = cr.correspondent_org_id
-            WHERE cr.document_id = d.id
-        ) corr ON true
-        WHERE ` + allowed + `
+            WHERE cr.document_id IN (SELECT id FROM allowed_docs)
+            GROUP BY cr.document_id
+        ) corr ON corr.document_id = d.id
     ), vectors AS (
         SELECT f.*, q.terms,
             setweight(to_tsvector(q.config, replace(lower(content), 'ё', 'е')), 'A') ||
@@ -96,6 +117,8 @@ func documentSearchQuery(request dto.DocumentSearchRequest, scopes map[models.Do
             setweight(to_tsvector(q.config, replace(lower(correspondent), 'ё', 'е')), 'C') ||
             setweight(to_tsvector(q.config, replace(lower(person), 'ё', 'е')), 'C') AS vector
         FROM fields f CROSS JOIN search_query q
+        -- Keep the vector projection separate so matching and ranking share it.
+        OFFSET 0
     ), matched AS MATERIALIZED (
         SELECT id, kind, registration_number, registration_date, created_at,
             content, resolution, correspondent, person,

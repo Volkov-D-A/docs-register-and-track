@@ -29,8 +29,8 @@ func seedMenuBenchmark(b *testing.B, n int) (db *sql.DB, user string) {
  from generate_series(0,$1::int-1)i cross join lateral (
  select (array['outgoing_letter','incoming_letter','citizen_appeal','administrative_order'])[1+i%4] k,
  (array['Письмо','Письмо','Обращение','Приказ'])[1+i%4] typ)t`, n, user)
-	run(`insert into document_links(source_document_id,target_document_id,link_type,created_by)
- select md5(i::text)::uuid,md5((i+1)::text)::uuid,'related',$2 from generate_series(0,$1::int-1,4)i`, n, user)
+	run(`insert into document_links(source_document_id,target_document_id,link_type)
+ select md5(i::text)::uuid,md5((i+1)::text)::uuid,'related' from generate_series(0,$1::int-1,4)i`, n)
 	run("analyze")
 	return db, user
 }
@@ -66,7 +66,7 @@ func BenchmarkSectionWorker(b *testing.B) {
 					want := 0
 					if op == "add" {
 						want = 1
-						execSQL(b, db, `insert into document_links(source_document_id,target_document_id,link_type,created_by) values(md5('1')::uuid,md5('2')::uuid,'related',$1)`, user)
+						execSQL(b, db, `insert into document_links(source_document_id,target_document_id,link_type) values(md5('1')::uuid,md5('2')::uuid,'related')`)
 					} else {
 						execSQL(b, db, "delete from document_links where source_document_id=md5('1')::uuid")
 					}

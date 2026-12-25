@@ -169,15 +169,13 @@ func TestLinkService_LinkDocuments(t *testing.T) {
 	targetID := uuid.New()
 
 	t.Run("успех", func(t *testing.T) {
-		svc, repo, incRepo, outRepo, auth := setupLinkService(t, "clerk")
-		userID, authErr := auth.GetCurrentUserUUID()
-		require.NoError(t, authErr)
+		svc, repo, incRepo, outRepo, _ := setupLinkService(t, "clerk")
 		incRepo.On("GetByID", sourceID).Return(&models.IncomingDocument{ID: sourceID}, nil).Once()
 		incRepo.On("GetByID", targetID).Return((*models.IncomingDocument)(nil), nil).Once()
 		outRepo.On("GetByID", targetID).Return(&models.OutgoingDocument{ID: targetID}, nil).Once()
 
 		repo.On("CreateWithOutbox", context.Background(), mock.MatchedBy(func(link *models.DocumentLink) bool {
-			return link.SourceID == sourceID && link.TargetID == targetID && link.LinkType == "ответ" && link.CreatedBy == userID
+			return link.SourceID == sourceID && link.TargetID == targetID && link.LinkType == "ответ"
 		}), mock.Anything).Return(nil).Once()
 
 		result, err := svc.LinkDocuments(sourceID.String(), targetID.String(), "ответ")

@@ -204,9 +204,9 @@ func refreshUser(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
  DELETE FROM section_queue WHERE user_id=$1 RETURNING job_id
  ), updated AS (
  UPDATE section_jobs SET done=done+1 WHERE id IN(SELECT job_id FROM finished)
- RETURNING id,actor,actor_name,total,done)
- INSERT INTO admin_audit_log(user_id,user_name,action,details)
- SELECT u.id,j.actor_name,'sections.rebuild.completed',j.id::text||' ('||j.total||')'
- FROM updated j LEFT JOIN users u ON u.id=j.actor WHERE j.total=j.done`, id)
+ RETURNING id,actor_name,total,done)
+ INSERT INTO admin_audit_log(user_name,action,details)
+ SELECT j.actor_name,'sections.rebuild.completed',j.id::text||' ('||j.total||')'
+ FROM updated j WHERE j.total=j.done`, id)
 	return err
 }

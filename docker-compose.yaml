@@ -1,7 +1,7 @@
 # Development: HTTP. Production example differs only in Caddy TLS configuration.
 services:
   postgres:
-    image: postgres:${POSTGRES_VERSION}-alpine
+    image: postgres:${POSTGRES_VERSION}-alpine3.25
     container_name: docflow_db
     secrets: [postgres_password]
     environment:

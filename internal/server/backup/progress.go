@@ -55,7 +55,7 @@ func (s *Service) flushAudit(ctx context.Context) {
 		}
 		// One durable audit result per operation, independent of progress stages.
 		key := "backup:" + job.ID
-		_, err = s.DB.ExecContext(ctx, `INSERT INTO admin_audit_log (user_id, user_name, action, details, created_at, outbox_deduplication_key) SELECT u.id, COALESCE(u.full_name, CASE WHEN $4 = 'schedule' THEN 'Расписание' ELSE 'Пользователь ' || $4 END), 'BACKUP', $1, $2, $3 FROM (SELECT 1) seed LEFT JOIN users u ON u.id::text = $4 ON CONFLICT (outbox_deduplication_key) WHERE outbox_deduplication_key IS NOT NULL DO NOTHING`, details, job.UpdatedAt, key, actor)
+		_, err = s.DB.ExecContext(ctx, `INSERT INTO admin_audit_log (user_name, action, details, created_at, outbox_deduplication_key) SELECT COALESCE(u.full_name, CASE WHEN $4 = 'schedule' THEN 'Расписание' ELSE 'Пользователь ' || $4 END), 'BACKUP', $1, $2, $3 FROM (SELECT 1) seed LEFT JOIN users u ON u.id::text = $4 ON CONFLICT (outbox_deduplication_key) WHERE outbox_deduplication_key IS NOT NULL DO NOTHING`, details, job.UpdatedAt, key, actor)
 		if err != nil {
 			return
 		}

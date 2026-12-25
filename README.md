@@ -202,12 +202,12 @@ docker login
 make docker-server-push
 ```
 
-The Docker Hub repository is fixed as `hehelf/docflow-service`; Makefile and
-Compose read `DOCFLOW_SERVER_VERSION` from `.env`. Before building, the target
-checks that this version matches the generated release asset and Wails product
-version. Images receive immutable tags `<release>.<commit-count>-<full-SHA>`;
-the same image is then published as `latest`. Production Compose uses `latest`
-by default; set `DOCFLOW_SERVER_IMAGE_TAG` to a full tag to pin a build.
+The target checks the generated release asset and Wails product version
+against `docs/releases.yaml`, then reads the release version from
+`go run ./cmd/docflow-server version`. It uses that version for the Docker build
+and publishes `hehelf/docflow-service:<release>.<commit-count>-<full-SHA>`.
+It then publishes the same image as `latest`. Production Compose uses `latest`
+by default. Set `DOCFLOW_SERVER_IMAGE_TAG` to a full tag to pin a build.
 On the server, run `docker compose up -d --pull always docflow-server` to update.
 A running container does not update itself when an image is published.
 The desktop still needs to match the deployed server build. The Makefile never accepts or stores a Docker Hub password/token. The

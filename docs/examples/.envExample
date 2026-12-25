@@ -11,9 +11,9 @@
 # ==========================================
 # Версии
 # ==========================================
+# Для БД и утилит серверной сборки к версии добавляется -alpine3.25.
 POSTGRES_VERSION=18.7
 SEQ_VERSION=2026.1
-DOCFLOW_SERVER_VERSION=1.0.7
 DOCFLOW_SERVER_IMAGE_TAG=latest
 CADDY_VERSION=2.11.9-alpine
 

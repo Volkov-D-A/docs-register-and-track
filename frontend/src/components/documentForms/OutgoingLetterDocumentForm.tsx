@@ -1,6 +1,6 @@
 import { DocumentPersonInput } from './DocumentPersonInput';
 import React from 'react';
-import { AutoComplete, Col, DatePicker, Form, Input, Row, Select } from 'antd';
+import { AutoComplete, Col, DatePicker, Form, Row, Select } from 'antd';
 import locale from 'antd/es/date-picker/locale/ru_RU';
 import { NomenclatureField, DocumentContentField, ManualRegistrationNumberField, PagesCountField } from './formBlocks';
 

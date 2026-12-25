@@ -49,11 +49,19 @@ func TestSearchOutboxAndJournalIndexPlansIntegration(t *testing.T) {
 			CASE WHEN n BETWEEN 12001 AND 30000 THEN now() END,
 			CASE WHEN n BETWEEN 30001 AND 47000 THEN now() END
 		FROM generate_series(1,48000) n`)
+	org := insertOrganization(t, db, "Тестовая организация")
+	execSQL(t, db, `INSERT INTO document_resolutions(document_id,resolution)
+        SELECT id,'Согласовать до пятницы' FROM documents`)
+	execSQL(t, db, `INSERT INTO document_correspondent_registrations(document_id,registration_number,registration_date,correspondent_org_id)
+        SELECT id,registration_number,registration_date,$1 FROM documents`, org)
 	execSQL(t, db, `ANALYZE`)
 
 	tx, err := db.Begin()
 	require.NoError(t, err)
 	defer tx.Rollback()
+	// Compare with the pre-010 plan. The enclosing transaction restores the index.
+	_, err = tx.Exec("DROP INDEX idx_event_outbox_claim")
+	require.NoError(t, err)
 	explain := func(name, query string, args ...any) {
 		t.Helper()
 		// In particular, EXPLAIN ANALYZE on the claim UPDATE must not change
@@ -73,10 +81,22 @@ func TestSearchOutboxAndJournalIndexPlansIntegration(t *testing.T) {
 		t.Logf("%s: %s", name, out)
 	}
 	scopes := map[models.DocumentKind]models.DocumentAccessScope{models.DocumentKindIncomingLetter: {UserID: owner.String()}}
-	for _, item := range []struct{ name, query string }{{"common", "ремонт"}, {"selective", "водопровод"}} {
-		query, args := documentSearchQuery(dto.DocumentSearchRequest{Query: item.query, Page: 1, PageSize: 50}, scopes)
-		explain("full text "+item.name, query, args...)
+	_, err = tx.Exec("SAVEPOINT search_fixture")
+	require.NoError(t, err)
+	_, err = tx.Exec("SET LOCAL jit = off")
+	require.NoError(t, err)
+	for _, visibility := range []string{"wide", "narrow"} {
+		if visibility == "narrow" {
+			_, err = tx.Exec(`UPDATE documents SET nomenclature_id=$1 WHERE registration_number NOT IN ('IDX-1','IDX-30')`, unusedNom)
+			require.NoError(t, err)
+		}
+		for _, item := range []struct{ name, query string }{{"common", "ремонт"}, {"selective", "водопровод"}} {
+			query, args := documentSearchQuery(dto.DocumentSearchRequest{Query: item.query, Page: 1, PageSize: 50}, scopes)
+			explain("full text "+visibility+" "+item.name, query, args...)
+		}
 	}
+	_, err = tx.Exec("ROLLBACK TO SAVEPOINT search_fixture")
+	require.NoError(t, err)
 	var busyDocument uuid.UUID
 	require.NoError(t, tx.QueryRow("SELECT md5('doc-1')::uuid").Scan(&busyDocument))
 	probes := []struct {

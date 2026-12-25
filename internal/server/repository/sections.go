@@ -142,7 +142,7 @@ func (r *DocumentAccessRepository) RebuildSections(ctx context.Context, actor *m
 		return job, err
 	}
 	scope, _ := json.Marshal(req)
-	_, err = tx.ExecContext(ctx, `INSERT INTO admin_audit_log(user_id,user_name,action,details) VALUES($1,$2,'sections.rebuild.started',$3)`, actor.ID, actor.FullName(), fmt.Sprintf("%s (%d) %s", job.ID, job.Total, scope))
+	_, err = tx.ExecContext(ctx, `INSERT INTO admin_audit_log(user_name,action,details) VALUES($1,'sections.rebuild.started',$2)`, actor.FullName(), fmt.Sprintf("%s (%d) %s", job.ID, job.Total, scope))
 	if err != nil {
 		return job, err
 	}

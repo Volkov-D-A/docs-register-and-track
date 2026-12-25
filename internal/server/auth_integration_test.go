@@ -192,7 +192,7 @@ func TestServerRepeatedLockoutsAuditIntegration(t *testing.T) {
 		require.Equal(t, cycle+1, count, "only one event per lock, including after reactivation")
 		worker := outbox.NewWorker(repository.NewOutboxRepository(db), nil, nil, repository.NewAdminAuditLogRepository(db))
 		require.NoError(t, worker.ProcessOnce())
-		require.NoError(t, db.QueryRow(`SELECT COUNT(DISTINCT id) FROM admin_audit_log WHERE user_id=$1 AND action='USER_LOCKED'`, id).Scan(&count))
+		require.NoError(t, db.QueryRow(`SELECT COUNT(DISTINCT id) FROM admin_audit_log WHERE action='USER_LOCKED' AND user_name='Lock Audit'`).Scan(&count))
 		require.Equal(t, cycle+1, count)
 	}
 }

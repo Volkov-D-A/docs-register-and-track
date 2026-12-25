@@ -13,6 +13,9 @@ import (
 
 func TestDocumentSearchIntegration(t *testing.T) {
 	db := integrationdb.Open(t)
+	// Force the search and the following query to reuse the same session.
+	db.SetMaxOpenConns(1)
+	execSQL(t, db, "SET jit = on")
 	user := insertIntegrationUser(t, db, "search-reader")
 	org := insertOrganization(t, db, "Администрация города")
 	repo := NewDocumentRepository(database.Wrap(db))
@@ -32,9 +35,9 @@ func TestDocumentSearchIntegration(t *testing.T) {
 		return id
 	}
 	incoming := insert(models.DocumentKindIncomingLetter, "О ремонте дороги и ёлке")
-	execSQL(t,db,`INSERT INTO organization_contacts(organization_id,name) VALUES($1,'Иванов И.И.')`,org)
-    execSQL(t, db, `INSERT INTO incoming_document_details (document_id, sender_signatory,signatory_org_id)
-        VALUES ($1, 'Иванов И.И.',$2)`, incoming,org)
+	execSQL(t, db, `INSERT INTO organization_contacts(organization_id,name) VALUES($1,'Иванов И.И.')`, org)
+	execSQL(t, db, `INSERT INTO incoming_document_details (document_id, sender_signatory,signatory_org_id)
+        VALUES ($1, 'Иванов И.И.',$2)`, incoming, org)
 	execSQL(t, db, `INSERT INTO document_correspondent_registrations (document_id, registration_number, registration_date, correspondent_org_id, position)
         VALUES ($1, '1', CURRENT_DATE, $2, 1), ($1, '2', CURRENT_DATE, $2, 2)`, incoming, org)
 	execSQL(t, db, `INSERT INTO document_resolutions (document_id, resolution, position)
@@ -63,8 +66,11 @@ func TestDocumentSearchIntegration(t *testing.T) {
 	}
 	result := search("ремонт администрация Иванов ответ", 1, 20, scopes)
 	require.Equal(t, []string{incoming.String()}, ids(result))
-	require.Contains(t, result.Items[0].Resolution, "Подготовить ответ")
-	require.Contains(t, result.Items[0].Correspondent, "Администрация")
+	var jit string
+	require.NoError(t, db.QueryRow("SHOW jit").Scan(&jit))
+	require.Equal(t, "on", jit)
+	require.Equal(t, "Первичная резолюция; Подготовить ответ", result.Items[0].Resolution)
+	require.Equal(t, "Администрация города; Администрация города", result.Items[0].Correspondent)
 	require.Equal(t, 1, result.TotalCount) // Multiple correspondent/resolution rows never duplicate a document.
 	require.Equal(t, []string{outgoing.String()}, ids(search("Сидоров Петров администрация", 1, 20, scopes)))
 	require.Empty(t, search("Неиндексируемый", 1, 20, scopes).Items)
@@ -98,7 +104,7 @@ func TestDocumentSearchIntegration(t *testing.T) {
 	execSQL(t, db, `INSERT INTO department_nomenclature(department_id,nomenclature_id) VALUES($1,$2)`, department, noms[incoming])
 	require.Equal(t, 2, search("ремонт", 1, 20, restricted).TotalCount)
 	// Reading an incoming document makes the entire linked chain searchable.
-	execSQL(t, db, `INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, incoming, order, user)
+	execSQL(t, db, `INSERT INTO document_links(source_document_id,target_document_id,link_type) VALUES($1,$2,'related')`, incoming, order)
 	require.Equal(t, 3, search("ремонт", 1, 20, restricted).TotalCount)
 	execSQL(t, db, `DELETE FROM document_links WHERE source_document_id=$1 AND target_document_id=$2`, incoming, order)
 	require.Equal(t, 2, search("ремонт", 1, 20, restricted).TotalCount)

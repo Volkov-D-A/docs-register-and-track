@@ -108,9 +108,6 @@ func TestLinkAndJournalAPIUseServerPrincipalIntegration(t *testing.T) {
 		ID string `json:"id"`
 	}
 	require.NoError(t, json.NewDecoder(createResponse.Body).Decode(&created))
-	var createdBy uuid.UUID
-	require.NoError(t, db.QueryRow(`SELECT created_by FROM document_links WHERE id=$1`, created.ID).Scan(&createdBy))
-	require.Equal(t, managerID, createdBy)
 
 	duplicate := requestWithToken(http.MethodPost, "/api/v1/document-links", createBody, managerToken)
 	require.Equal(t, http.StatusConflict, duplicate.Code, duplicate.Body.String())

@@ -73,8 +73,8 @@ func (r *LinkRepository) CreateAndCancelOrderWithOutbox(ctx context.Context, lin
 }
 
 func insertDocumentLink(ctx context.Context, tx *sql.Tx, link *models.DocumentLink) error {
-	err := tx.QueryRowContext(ctx, `INSERT INTO document_links (id, source_document_id, target_document_id, link_type, created_by)
-		VALUES ($1, $2, $3, $4, $5) RETURNING created_at`, link.ID, link.SourceID, link.TargetID, link.LinkType, link.CreatedBy).Scan(&link.CreatedAt)
+	err := tx.QueryRowContext(ctx, `INSERT INTO document_links (id, source_document_id, target_document_id, link_type)
+		VALUES ($1, $2, $3, $4) RETURNING created_at`, link.ID, link.SourceID, link.TargetID, link.LinkType).Scan(&link.CreatedAt)
 	if isUniqueViolation(err, "document_links_source_document_id_target_document_id_key") {
 		return models.NewConflictWrapped("связь между этими документами уже существует", err)
 	}

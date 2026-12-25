@@ -24,8 +24,8 @@ func createRegistrationLinkTx(tx *sql.Tx, outbox *OutboxRepository, documentID, 
 	}
 	id := uuid.New()
 	var createdAt time.Time
-	if err := tx.QueryRow(`INSERT INTO document_links (id, source_document_id, target_document_id, link_type, created_by)
-		VALUES ($1, $2, $3, $4, $5) RETURNING created_at`, id, sourceID, targetID, link.LinkType, actorID).Scan(&createdAt); err != nil {
+	if err := tx.QueryRow(`INSERT INTO document_links (id, source_document_id, target_document_id, link_type)
+		VALUES ($1, $2, $3, $4) RETURNING created_at`, id, sourceID, targetID, link.LinkType).Scan(&createdAt); err != nil {
 		return err
 	}
 	if link.LinkType == "order_cancels" {

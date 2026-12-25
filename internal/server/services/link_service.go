@@ -94,8 +94,8 @@ func (s *LinkService) LinkDocuments(sourceIDStr, targetIDStr, linkType string) (
 		TargetKind: targetDoc.Kind,
 		TargetID:   targetID,
 		LinkType:   linkType,
-		CreatedBy:  userID,
-		CreatedAt:  time.Now(),
+
+		CreatedAt: time.Now(),
 	}
 
 	effects, buildErr := linkJournalEffects(link, userID, "LINK_CREATE", "Создана связь с другим документом")

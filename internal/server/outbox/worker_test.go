@@ -72,7 +72,7 @@ func TestWorkerProcessOnceDeliversAdministrativeAudit(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "event_type", "deduplication_key", "payload", "attempts", "processing_started_at"}).
 			AddRow(id, models.OutboxEventAudit, "audit-key", `{"UserID":"`+userID.String()+`","UserName":"Admin","Action":"SETTINGS_UPDATE","Details":"changed"}`, 1, claimedAt))
 	mock.ExpectCommit()
-	mock.ExpectExec(`INSERT INTO admin_audit_log`).WithArgs(userID, "Admin", "SETTINGS_UPDATE", "changed", "audit-key").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO admin_audit_log`).WithArgs("Admin", "SETTINGS_UPDATE", "changed", "audit-key").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP`).WithArgs(id, claimedAt, 1).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, worker.ProcessOnce())

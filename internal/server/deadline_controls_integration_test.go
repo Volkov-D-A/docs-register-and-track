@@ -139,7 +139,7 @@ func TestDeadlineControlsVisibilityClosureAndRevocationIntegration(t *testing.T)
 	checkRead(f.users[2], 0, true)
 	checkRead(f.users[2], 1, false)
 	for _, edge := range [][2]int{{0, 1}, {1, 2}, {2, 0}} {
-		_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, f.docs[edge[0]], f.docs[edge[1]], f.users[0])
+		_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type) VALUES($1,$2,'related')`, f.docs[edge[0]], f.docs[edge[1]])
 		require.NoError(t, err)
 	}
 	for _, i := range []int{0, 1, 2} {
@@ -440,7 +440,7 @@ func TestDeadlineGlobalReadScopeAndNotificationRevocationIntegration(t *testing.
 	control, err := f.service(0).Create(ctx, f.request())
 	require.NoError(t, err)
 	for _, edge := range [][2]int{{0, 1}, {1, 2}, {2, 0}} {
-		_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type,created_by) VALUES($1,$2,'related',$3)`, f.docs[edge[0]], f.docs[edge[1]], f.users[0])
+		_, err = f.db.Exec(`INSERT INTO document_links(source_document_id,target_document_id,link_type) VALUES($1,$2,'related')`, f.docs[edge[0]], f.docs[edge[1]])
 		require.NoError(t, err)
 	}
 	wrapped := database.Wrap(f.db)

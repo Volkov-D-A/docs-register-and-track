@@ -209,7 +209,9 @@ const MigrationsTab: React.FC = () => {
       >
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Text type="danger">
-            Откат последней миграции может удалить таблицы, столбцы и данные, созданные этой миграцией.
+            {status?.currentVersion === 1
+              ? 'Откат миграции 001 удалит все таблицы приложения, включая документы и учётные записи. Для восстановления данных потребуется резервная копия.'
+              : 'Откат последней миграции может удалить таблицы, столбцы и данные, созданные этой миграцией.'}
           </Typography.Text>
           <Form form={rollbackForm} layout="vertical" preserve={false}>
             <Form.Item

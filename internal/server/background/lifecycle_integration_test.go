@@ -57,10 +57,9 @@ func TestLifecycleProcessesOutboxAfterMigrationIntegration(t *testing.T) {
 		return err == nil && processed == 1
 	}, 5*time.Second, 25*time.Millisecond)
 
-	var actor uuid.UUID
 	var name, action, details string
-	require.NoError(t, db.QueryRow(`SELECT user_id,user_name,action,details FROM admin_audit_log WHERE outbox_deduplication_key=$1`, key).Scan(&actor, &name, &action, &details))
-	require.Equal(t, userID, actor)
+	require.NoError(t, db.QueryRow(`SELECT user_name,action,details FROM admin_audit_log WHERE outbox_deduplication_key=$1`, key).Scan(&name, &action, &details))
+
 	require.Equal(t, "Lifecycle Integration", name)
 	require.Equal(t, "LIFECYCLE_INTEGRATION", action)
 	require.Equal(t, "worker started after migration without application restart", details)

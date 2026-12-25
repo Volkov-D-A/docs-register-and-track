@@ -28,7 +28,7 @@ func TestReleaseGateMakeTargetsRemainAvailable(t *testing.T) {
 }
 
 func TestDockerPublicationRequiresSuccessfulStableCleanBuild(t *testing.T) {
-	for _, scenario := range []string{"success", "failed-build", "changed-sources", "failed-push"} {
+	for _, scenario := range []string{"success", "failed-version", "empty-version", "failed-build", "changed-sources", "failed-push"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := t.TempDir()
 			write := func(name, content string) {
@@ -48,7 +48,14 @@ func TestDockerPublicationRequiresSuccessfulStableCleanBuild(t *testing.T) {
 				}
 				write(name, string(content))
 			}
-			write(".env", "DOCFLOW_SERVER_VERSION=1.0.7\n")
+			write("bin/go", `#!/bin/sh
+test "$*" = "run ./cmd/docflow-server version" || exit 9
+case "$SCENARIO" in
+  failed-version) exit 1;;
+  empty-version) exit 0;;
+esac
+echo 2.3.4
+`)
 			write("build/bin/docflow-go", `#!/bin/sh
 if test "$DOCFLOW_LOCAL_BUILD" != 0; then exit 9; fi
 if test -f changed; then echo '364:other:'; else echo '363:revision:'; fi
@@ -63,7 +70,7 @@ if test "$1" = build; then
  esac
 fi
 `)
-			cmd := exec.Command("make", "--no-print-directory", "-o", "_build-compiler", "-o", "_check-docker", "-o", "_check-docflow-server-version", "docker-server-push", "DOCFLOW_LOCAL_BUILD=1")
+			cmd := exec.Command("make", "--no-print-directory", "-o", "_build-compiler", "-o", "_check-docker", "-o", "release-assets-check", "docker-server-push", "DOCFLOW_LOCAL_BUILD=1")
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"), "SCENARIO="+scenario)
 			output, err := cmd.CombinedOutput()
@@ -71,13 +78,22 @@ fi
 				t.Fatalf("%v: %s", err, output)
 			}
 			calls, err := os.ReadFile(filepath.Join(root, "calls"))
+			if scenario == "failed-version" || scenario == "empty-version" {
+				if !os.IsNotExist(err) {
+					t.Fatalf("unexpected Docker calls: %s (%v)", calls, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !strings.Contains(string(calls), "--build-arg VERSION=2.3.4 ") || !strings.Contains(string(calls), "-t hehelf/docflow-service:2.3.4.363-revision ") {
+				t.Fatalf("build must use the embedded version: %s", calls)
 			}
 			if !strings.Contains(string(calls), "--build-arg LOCAL_BUILD=0") {
 				t.Fatalf("not a clean build: %s", calls)
 			}
-			pushed := strings.Contains(string(calls), "push hehelf/docflow-service:1.0.7.363-revision")
+			pushed := strings.Contains(string(calls), "push hehelf/docflow-service:2.3.4.363-revision")
 			if pushed != (scenario == "success" || scenario == "failed-push") {
 				t.Fatalf("unexpected publication: %s", calls)
 			}
@@ -85,7 +101,7 @@ fi
 			if latest != (scenario == "success") {
 				t.Fatalf("unexpected latest publication: %s", calls)
 			}
-			if latest && !strings.Contains(string(calls), "push hehelf/docflow-service:1.0.7.363-revision\ntag hehelf/docflow-service:1.0.7.363-revision hehelf/docflow-service:latest\npush hehelf/docflow-service:latest") {
+			if latest && !strings.Contains(string(calls), "push hehelf/docflow-service:2.3.4.363-revision\ntag hehelf/docflow-service:2.3.4.363-revision hehelf/docflow-service:latest\npush hehelf/docflow-service:latest") {
 				t.Fatalf("latest must follow the exact image publication: %s", calls)
 			}
 
