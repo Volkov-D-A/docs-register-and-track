@@ -1,6 +1,3 @@
-# Run from the repository/deployment root:
-# docker compose --project-directory . --env-file .env -f docs/examples/docker-compose.prod.example.yaml up -d
-# Or copy this example beside .env and the caddy and scripts directories before running it.
 services:
   postgres:
     image: postgres:${POSTGRES_VERSION}-alpine3.25
