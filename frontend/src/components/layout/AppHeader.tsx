@@ -45,7 +45,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     onUserMenu,
 }) => (
     <Header style={{
-        backgroundColor: token.colorBgLayout,
+        backgroundColor: token.colorBgContainer,
         padding: '0 24px',
         display: 'flex',
         alignItems: 'center',
