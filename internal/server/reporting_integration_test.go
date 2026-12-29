@@ -215,14 +215,22 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 func reportPDFPageContent(t *testing.T, data []byte) string {
 	t.Helper()
 	require.True(t, bytes.HasPrefix(data, []byte("%PDF-")))
+	page, _ := nextReportPDFPage(t, data)
+	return page
+}
+
+// gofpdf emits one compressed stream per page before the font streams.
+func nextReportPDFPage(t *testing.T, data []byte) (string, []byte) {
+	t.Helper()
 	_, stream, found := bytes.Cut(data, []byte("\nstream\n"))
 	require.True(t, found, "PDF page stream missing")
-	reader, err := zlib.NewReader(bytes.NewReader(stream))
+	source := bytes.NewReader(stream)
+	reader, err := zlib.NewReader(source)
 	require.NoError(t, err)
 	defer reader.Close()
 	content, err := io.ReadAll(reader)
 	require.NoError(t, err)
-	return string(content)
+	return string(content), stream[len(stream)-source.Len():]
 }
 
 // The fixture labels contain only letters and need no PDF literal escaping.

@@ -16,13 +16,27 @@ test('bundle checks work in a path with spaces and Cyrillic and still enforce li
     for (const prefix of ['StatisticsPage', 'DocumentStatisticsTab', 'DeadlineStatisticsTab', 'SystemStatisticsTab', 'line']) {
         writeFileSync(join(assets, prefix + '-test.js'), 'ok');
     }
-    const run = () => spawnSync(process.execPath, [script], {
-        cwd: root, encoding: 'utf8', env: { ...process.env, BUNDLE_BASELINE: '' },
+    const run = (baseline = '') => spawnSync(process.execPath, [script], {
+        cwd: root, encoding: 'utf8', env: { ...process.env, BUNDLE_BASELINE: baseline },
     });
     const pass = run();
     assert.equal(pass.status, 0, pass.stderr);
     const readReport = () => JSON.parse(readFileSync(join(root, 'dist', 'bundle-sizes.json'), 'utf8'));
     assert.equal(readReport().chunks['StatisticsPage-test.js'], 2);
+
+    const baseline = join(root, 'baseline.json');
+    assert.notEqual(run(baseline).status, 0);
+    const compare = (chunks: Record<string, number>) => {
+        writeFileSync(baseline, JSON.stringify({ chunks }));
+        return run(baseline);
+    };
+    writeFileSync(join(assets, 'my-chart-abc_1-23.js'), 'abc');
+    assert.match(compare({ 'my-chart-OLDHASH1.js': 2 }).stderr, /exceeds baseline/);
+    assert.equal(compare({ 'my-chart-OLDHASH1.js': 4 }).status, 0);
+    assert.notEqual(compare({ 'other-OLDHASH1.js': 4 }).status, 0);
+    writeFileSync(join(assets, 'my-chart-12345678.js'), 'abc');
+    assert.equal(compare({ 'my-chart-OLDHASH1.js': 3, 'my-chart-OLDHASH2.js': 3 }).status, 0);
+    assert.match(compare({ 'my-chart-OLDHASH1.js': 5 }).stderr, /exceeds baseline/);
 
     // The plots runtime can live in column while line is only a small re-export.
     const column = join(assets, 'column-test.js');

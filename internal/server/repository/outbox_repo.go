@@ -241,7 +241,8 @@ func (r *OutboxRepository) RequiredAuditStats(ctx context.Context) (models.Requi
 		COUNT(*) FILTER (WHERE processed_at IS NULL AND failed_at IS NULL AND processing_started_at IS NOT NULL),
 		COUNT(*) FILTER (WHERE failed_at IS NOT NULL)
 		FROM event_outbox
-		WHERE event_type IN ($1, $2)`, models.OutboxEventJournal, models.OutboxEventAudit).
+		WHERE event_type IN ($1, $2)
+		  AND (processed_at IS NULL OR failed_at IS NOT NULL)`, models.OutboxEventJournal, models.OutboxEventAudit).
 		Scan(&stats.Pending, &stats.Processing, &stats.Failed)
 	return stats, err
 }

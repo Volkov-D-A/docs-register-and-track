@@ -11,7 +11,7 @@ PERFORMANCE_DIR = build/performance
 PERFORMANCE_DOCUMENTS ?= 10000
 PERFORMANCE_PAGE_SIZE ?= 50
 PERFORMANCE_CURSOR_DEPTH ?= 0
-GOVULNCHECK ?= $(shell command -v govulncheck 2>/dev/null || echo "go run golang.org/x/vuln/cmd/govulncheck@latest")
+GOVULNCHECK_VERSION := v1.3.0
 
 release-assets-check:
 	GOCACHE=$(GOCACHE) go run ./tools/releasegen -source docs/releases.yaml -out internal/shared/releaseassets/current_release.yaml -wails-config wails.json -check
@@ -84,7 +84,7 @@ go-vet:
 	GOCACHE=$(GOCACHE) go vet $(GO_PACKAGES)
 
 govulncheck:
-	GOCACHE=$(GOCACHE) $(GOVULNCHECK) $(GO_PACKAGES)
+	GOCACHE=$(GOCACHE) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) $(GO_PACKAGES)
 
 frontend-ci:
 	cd $(FRONTEND_DIR) && npm ci

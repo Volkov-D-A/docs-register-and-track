@@ -27,6 +27,18 @@ func TestReleaseGateMakeTargetsRemainAvailable(t *testing.T) {
 	}
 }
 
+func TestGovulncheckUsesPinnedModule(t *testing.T) {
+	cmd := exec.Command("make", "--no-print-directory", "-n", "govulncheck")
+	cmd.Dir = ".."
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	if !regexp.MustCompile(`go run golang\.org/x/vuln/cmd/govulncheck@v[0-9]+\.[0-9]+\.[0-9]+ `).Match(output) {
+		t.Fatalf("expected a versioned govulncheck invocation, got %s", output)
+	}
+}
+
 func TestDockerPublicationRequiresSuccessfulStableCleanBuild(t *testing.T) {
 	for _, scenario := range []string{"success", "failed-version", "empty-version", "failed-build", "changed-sources", "failed-push"} {
 		t.Run(scenario, func(t *testing.T) {

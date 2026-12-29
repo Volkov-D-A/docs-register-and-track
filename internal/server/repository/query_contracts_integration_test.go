@@ -17,6 +17,21 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
 )
 
+func TestRequiredAuditStatsIntegration(t *testing.T) {
+	db := integrationdb.Open(t)
+	execSQL(t, db, `INSERT INTO event_outbox(event_type,deduplication_key,payload,processed_at,processing_started_at,failed_at) VALUES
+ ($1,'pending','{}',NULL,NULL,NULL),
+ ($2,'processing','{}',NULL,now(),NULL),
+ ($1,'completed','{}',now(),NULL,NULL),
+ ($2,'failed','{}',NULL,NULL,now()),
+ ($1,'both','{}',now(),NULL,now()),
+ ($3,'other','{}',NULL,NULL,NULL)`, models.OutboxEventAudit, models.OutboxEventJournal, models.OutboxEventUserEvent)
+	stats, err := NewOutboxRepository(database.Wrap(db)).RequiredAuditStats(t.Context())
+	require.NoError(t, err)
+	// A failure remains visible even if a historical row also has processed_at.
+	require.Equal(t, models.RequiredAuditStats{Pending: 1, Processing: 1, Failed: 2}, stats)
+}
+
 func TestOutboxRetentionIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
 	db := database.Wrap(sqlDB)

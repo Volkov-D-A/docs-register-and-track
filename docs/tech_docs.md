@@ -406,7 +406,7 @@ trust store.
 - обработанные outbox-события хранятся 90 дней; worker очищает их пакетами по
   1000 строк при запуске и затем раз в час, не затрагивая pending, processing и
   failed;
-- пятисекундный мониторинг считает только активную очередь, а количество
+- пятисекундный мониторинг считает активную очередь. Для обязательного аудита дополнительно учитываются все строки с `failed_at`, даже при заполненном `processed_at`. Количество
   processed за retention-период запрашивается административным экраном;
 - после очистки outbox-строки постоянную идемпотентность journal, audit и user
   events обеспечивают уникальные deduplication keys в целевых таблицах;
@@ -1034,6 +1034,10 @@ bindings, startup/shutdown и logger callback. Отдельные server integra
 - binary warning threshold: 100 MB;
 - route chunk warning threshold: 1.6 MB.
 
+При сборке frontend скрипт `check-bundle-size.mjs` проверяет абсолютные лимиты и сохраняет `frontend/dist/bundle-sizes.json`. Для сравнения сохраните предыдущий JSON вне `dist` и передайте его абсолютный путь через `BUNDLE_BASELINE`. Скрипт отбрасывает восьмисимвольный хеш Vite и суммирует размеры файлов с одинаковым базовым именем. Рост любой сопоставленной группы, недоступная база или отсутствие общих групп прерывают сборку. При изменении шаблона имён Vite обновите правило сопоставления и тест.
+
+Для измерения экспорта используйте `go test ./internal/server -run '^$' -bench BenchmarkReportExport -benchmem -benchtime=2x`. Отдельно измеряются PDF на 10 000 строк и одновременная генерация PDF и XLSX. Сжатие страниц сохранено. Более широкие столбцы названий сокращают число переносов и страниц, высота каждой строки вычисляется один раз.
+
 Расчётные эксплуатационные предположения, требующие проверки на целевом контуре:
 
 - up to 1000 documents/year;
@@ -1073,7 +1077,7 @@ Rule: a change is not production-ready just because local unit tests pass. Relea
 
 ## Security And Dependency Rules
 
-- Keep `govulncheck` in release gate.
+- В release gate цель `make govulncheck` запускает CLI через `go run` с версией из `GOVULNCHECK_VERSION` в `build/make/checks.mk`. Версия исполняемого файла из PATH не влияет на результат. Для первого запуска требуется доступ к Go proxy и проверке контрольных сумм. База предупреждений обновляется отдельно.
 - Keep `npm audit --audit-level=critical` in release gate.
 - Dependency inventories и license review при необходимости выполняются отдельным production-процессом; текущий `release-gate` их не генерирует.
 - Do not commit secrets.

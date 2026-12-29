@@ -171,38 +171,40 @@ func reportPDF(out io.Writer, result *models.ReportResult) error {
 	pdf.Ln(3)
 	headers := reportHeaders(result.Template)
 	widths := reportPDFWidths(result.Template)
+	const lineHeight = 4.5
 	rowHeight := func(values []string) float64 {
 		height := 8.0
 		for i, value := range values {
 			lines := pdf.SplitText(value, widths[i]-4)
-			if h := float64(len(lines))*5 + 2; h > height {
+			if h := float64(len(lines))*lineHeight + 2; h > height {
 				height = h
 			}
 		}
 		return height
 	}
-	writeRow := func(values []string) {
-		height := rowHeight(values)
+	writeRow := func(values []string, height float64) {
 		x, y := pdf.GetX(), pdf.GetY()
 		for i, value := range values {
 			pdf.Rect(x, y, widths[i], height, "D")
 			pdf.SetXY(x+2, y+1)
-			pdf.MultiCell(widths[i]-4, 5, value, "", "L", false)
+			pdf.MultiCell(widths[i]-4, lineHeight, value, "", "L", false)
 			x += widths[i]
 		}
 		pdf.SetXY(12, y+height)
 	}
-	writeRow(headers)
+	headerHeight := rowHeight(headers)
+	writeRow(headers, headerHeight)
 	for _, row := range result.Rows {
 		values := make([]string, 0, len(headers))
 		for _, value := range reportValues(result.Template, row) {
 			values = append(values, fmt.Sprint(value))
 		}
-		if pdf.GetY()+rowHeight(values) > 278 {
+		height := rowHeight(values)
+		if pdf.GetY()+height > 278 {
 			pdf.AddPage()
-			writeRow(headers)
+			writeRow(headers, headerHeight)
 		}
-		writeRow(values)
+		writeRow(values, height)
 	}
 	if len(result.Rows) == 0 {
 		pdf.CellFormat(186, 8, "Нет данных за выбранный период", "", 0, "L", false, 0, "")
@@ -213,13 +215,13 @@ func reportPDF(out io.Writer, result *models.ReportResult) error {
 func reportPDFWidths(template string) []float64 {
 	switch template {
 	case "organizations":
-		return []float64{90, 48, 48}
+		return []float64{124, 30, 32}
 	case "department_load":
-		return []float64{32, 106, 48}
+		return []float64{32, 122, 32}
 	case "execution_time":
-		return []float64{90, 48, 48}
+		return []float64{114, 32, 40}
 	default:
-		return []float64{75, 42, 33, 36}
+		return []float64{80, 46, 35, 25}
 	}
 }
 
