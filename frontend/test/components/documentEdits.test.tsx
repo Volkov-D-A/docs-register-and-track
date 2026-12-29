@@ -63,10 +63,12 @@ test('shows the owner on SSE, then rechecks expiration without a release notific
     installWailsMock({ DocumentRegistrationService: { DocumentEdit: edit } });
     const { result } = renderHook(() => useEditNotices(['one']));
     await act(async () => {
-        window.dispatchEvent(new CustomEvent('server:event', { detail: {
+        for (let i = 0; i < 3; i++) window.dispatchEvent(new CustomEvent('server:event', { detail: {
             topic: 'document-changed', revision: 7, documentId: 'one', resource: 'edit',
         } }));
     });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(edit).toHaveBeenCalledTimes(2);
     expect(result.current.one).toContain('Иванов');
     await act(() => vi.advanceTimersByTimeAsync(3200));
     expect(result.current.one).toBeUndefined();
@@ -93,4 +95,18 @@ test('disables the edit button while another editor is present', () => {
     view.rerender(<DocumentEditButton onEdit={onEdit} />);
     view.getByRole('button', { name: 'Редактировать документ' }).click();
     expect(onEdit).toHaveBeenCalledOnce();
+});
+
+test('retains the last owner during an outage and retries without SSE', async () => {
+    vi.useFakeTimers();
+    const edit = vi.fn().mockResolvedValueOnce({
+        locks: [{ id: 'one', owner: 'Иванов', startedAt: new Date().toISOString(), remainingMs: 900 }],
+    }).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ locks: [] });
+    installWailsMock({ DocumentRegistrationService: { DocumentEdit: edit } });
+    const { result } = renderHook(() => useEditNotices(['one']));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current.one).toMatch(/Иванов.*устаревшим/);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current.one).toBeUndefined();
+    expect(edit).toHaveBeenCalledTimes(3);
 });

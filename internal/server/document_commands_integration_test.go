@@ -13,6 +13,7 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/observability"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/repository"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/security"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
 	"github.com/google/uuid"
@@ -171,12 +172,42 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			}
 			acquire(t, document["id"].(string), update)
 			stale := maps.Clone(update)
-			stale["editVersion"] = 0
+			delete(stale, "editVersion")
 			require.Equal(t, 409, request(http.MethodPatch, path+"/"+document["id"].(string), uuid.NewString(), stale).Code)
 			stale["editVersion"] = update["editVersion"]
 			stale["editToken"] = uuid.NewString()
 			require.Equal(t, 409, request(http.MethodPatch, path+"/"+document["id"].(string), uuid.NewString(), stale).Code)
 			updateKey := uuid.NewString()
+			id := document["id"].(string)
+			patchPath := path + "/" + id
+			if tc.kind == "incoming_letter" {
+				first := token
+				second := request(http.MethodPost, "/api/v1/auth/login", "", map[string]any{"login": "command-user", "password": "DocumentCommandPassw0rd!"})
+				require.Equal(t, 200, second.Code)
+				require.NoError(t, json.Unmarshal(second.Body.Bytes(), &session))
+				token = session.AccessToken
+				require.NotEqual(t, first, token)
+				edit := func(action string) int {
+					return request(http.MethodPost, "/api/v1/document-edits", "", dto.DocumentEditRequest{Action: action, IDs: []string{id}, Token: update["editToken"].(string)}).Code
+				}
+				require.Equal(t, 409, edit("acquire"))
+				require.Equal(t, 409, edit("renew"))
+				require.Equal(t, 409, request(http.MethodPatch, patchPath, uuid.NewString(), update).Code)
+				require.Equal(t, 200, edit("release"))
+				token = first
+				require.Equal(t, 200, edit("renew"))
+
+				_, err = db.Exec(`ALTER TABLE event_outbox ADD CONSTRAINT reject_edit CHECK(false) NOT VALID`)
+				require.NoError(t, err)
+				failed := request(http.MethodPatch, patchPath, updateKey, update)
+				_, err = db.Exec(`ALTER TABLE event_outbox DROP CONSTRAINT reject_edit`)
+				require.NoError(t, err)
+				require.Equal(t, 500, failed.Code, failed.Body.String())
+				var intact bool
+				require.NoError(t, db.QueryRow(`SELECT content='original' AND edit_version=$2 FROM documents WHERE id=$1`, id, update["editVersion"]).Scan(&intact))
+				require.True(t, intact)
+				require.Equal(t, 200, edit("renew"))
+			}
 			changed := request(http.MethodPatch, path+"/"+document["id"].(string), updateKey, update)
 			require.Equal(t, http.StatusOK, changed.Code, changed.Body.String())
 			require.Contains(t, changed.Body.String(), "updated")
@@ -194,6 +225,17 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			}
 			conflict := request(http.MethodPatch, path+"/"+document["id"].(string), updateKey, conflictPayload)
 			require.Equal(t, http.StatusConflict, conflict.Code, conflict.Body.String())
+			fresh := maps.Clone(conflictPayload)
+			acquire(t, id, fresh)
+			require.Equal(t, update["editVersion"].(int64)+1, fresh["editVersion"])
+			previous := maps.Clone(fresh)
+			previous["editVersion"] = update["editVersion"]
+			require.Equal(t, 409, request(http.MethodPatch, patchPath, uuid.NewString(), previous).Code)
+			var content string
+			require.NoError(t, db.QueryRow(`SELECT content FROM documents WHERE id=$1`, id).Scan(&content))
+			require.Equal(t, "updated", content)
+			release := dto.DocumentEditRequest{Action: "release", IDs: []string{id}, Token: fresh["editToken"].(string)}
+			require.Equal(t, 200, request(http.MethodPost, "/api/v1/document-edits", "", release).Code)
 			draft := map[string]any{"nomenclatureId": nomID.String(), "registrationDate": "2026-09-09", "adminNumberOverride": map[string]any{"mode": "literal", "number": 7, "suffix": "а"}}
 			draftKey := uuid.NewString()
 			drafted := request(http.MethodPost, path+"/admin-drafts", draftKey, draft)
@@ -321,6 +363,70 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 					require.NoError(t, db.QueryRow(`SELECT registration_number FROM documents WHERE id=$1`, registered.ID).Scan(&number))
 					require.Equal(t, "MANUAL-1", number)
 				})
+			}
+			t.Run("external change invalidates open form", func(t *testing.T) {
+				form := maps.Clone(update)
+				acquire(t, id, form)
+				assertStale := func() {
+					response := request(http.MethodPatch, patchPath, uuid.NewString(), form)
+					require.Equal(t, 409, response.Code, response.Body.String())
+				}
+				if tc.kind == "administrative_order" {
+					var source uuid.UUID
+					require.NoError(t, db.QueryRow(`SELECT id FROM documents WHERE nomenclature_id=$1 AND id<>$2 LIMIT 1`, nomID, id).Scan(&source))
+					links := repository.NewLinkRepository(db)
+					links.SetOutbox(repository.NewOutboxRepository(db))
+					link := &models.DocumentLink{ID: uuid.New(), SourceID: source, TargetID: uuid.MustParse(id), LinkType: "order_cancels"}
+					require.NoError(t, links.CreateAndCancelOrderWithOutbox(t.Context(), link, nil))
+					form["title"] = "stale title"
+					assertStale()
+					var cancelled bool
+					require.NoError(t, db.QueryRow(`SELECT NOT o.is_active AND o.cancelled_at=l.created_at AND o.title='updated'
+ FROM administrative_order_details o JOIN document_links l ON l.target_document_id=o.document_id WHERE l.id=$1`, link.ID).Scan(&cancelled))
+					require.True(t, cancelled)
+					return
+				}
+				name := "Recipient"
+				if tc.kind != "outgoing_letter" {
+					name = tc.payload["correspondents"].([]map[string]any)[0]["correspondentName"].(string)
+				}
+				refs := repository.NewReferenceRepository(db)
+				source, err := refs.FindOrCreateOrganization(name)
+				require.NoError(t, err)
+				target, err := refs.FindOrCreateOrganization(name + " merged")
+				require.NoError(t, err)
+				require.NoError(t, refs.MergeOrganizationsWithOutbox(source.ID, target.ID, nil))
+				assertStale()
+				var count int
+				require.NoError(t, db.QueryRow(`SELECT count(*) FROM organizations WHERE name=$1`, name).Scan(&count))
+				require.Zero(t, count)
+				release.Token = form["editToken"].(string)
+				require.Equal(t, 200, request(http.MethodPost, "/api/v1/document-edits", "", release).Code)
+				acquire(t, id, form)
+				if tc.kind == "outgoing_letter" {
+					form["recipientOrgName"] = target.Name
+				} else {
+					form["correspondents"] = []map[string]any{maps.Clone(tc.payload["correspondents"].([]map[string]any)[0])}
+					form["correspondents"].([]map[string]any)[0]["correspondentName"] = target.Name
+				}
+				require.NoError(t, refs.UpdateOrganizationWithOutbox(target.ID, target.Name+" renamed", nil))
+				assertStale()
+			})
+			if tc.kind == "outgoing_letter" {
+				hidden := uuid.NewString()
+				_, err = db.Exec(`WITH nom AS (
+ INSERT INTO nomenclature(name,index,year,kind_code,numbering_mode) VALUES ('Hidden','HID',2026,'administrative_order','manual_only') RETURNING id)
+ INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
+ SELECT $1,'administrative_order',id,'HID/1',CURRENT_DATE,'Приказ','hidden',$2 FROM nom`, hidden, userID)
+				require.NoError(t, err)
+				_, err = db.Exec(`INSERT INTO document_edits(document_id,user_id,session_key) VALUES($1,$2,'hidden')`, hidden, userID)
+				require.NoError(t, err)
+				status := request(http.MethodPost, "/api/v1/document-edits", "", dto.DocumentEditRequest{Action: "status", IDs: []string{id, hidden}})
+				require.Equal(t, 200, status.Code)
+				var result dto.DocumentEditResult
+				require.NoError(t, json.Unmarshal(status.Body.Bytes(), &result))
+				require.Len(t, result.Locks, 1)
+				require.Equal(t, id, result.Locks[0].ID)
 			}
 			_, err = db.Exec(`DELETE FROM document_permissions WHERE kind_code=$1 AND subject_key=$2`, tc.kind, userID.String())
 			require.NoError(t, err)

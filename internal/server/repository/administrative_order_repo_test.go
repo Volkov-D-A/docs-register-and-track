@@ -378,7 +378,7 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 		now := time.Now()
 		deadline := now.AddDate(0, 0, 10)
 		cancelledAt := now.AddDate(0, 0, 1)
-		req := models.UpdateAdministrativeOrderDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateAdministrativeOrderDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:                  docID,
 			OrderDate:           now,
 			Title:               "Обновленный приказ",
@@ -395,6 +395,7 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindAdministrativeOrder)
 		mock.ExpectExec(`UPDATE documents SET`).
 			WithArgs(req.OrderDate, req.Title, req.PagesCount, req.ID, models.DocumentKindAdministrativeOrder).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -443,7 +444,7 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 		repo := NewAdministrativeOrderRepository(database.Wrap(db))
 		docID := uuid.New()
 		now := time.Now()
-		req := models.UpdateAdministrativeOrderDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateAdministrativeOrderDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:                      docID,
 			OrderDate:               now,
 			Title:                   "Обновленный приказ",
@@ -454,6 +455,7 @@ func TestAdministrativeOrderRepository_Update(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindAdministrativeOrder)
 		mock.ExpectExec(`UPDATE documents SET`).
 			WithArgs(req.OrderDate, req.Title, req.PagesCount, req.ID, models.DocumentKindAdministrativeOrder).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -509,7 +511,7 @@ func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
 		defer db.Close()
 
 		repo := NewAdministrativeOrderRepository(database.Wrap(db))
-		req := models.UpdateAdministrativeOrderDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateAdministrativeOrderDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:        uuid.New(),
 			OrderDate: time.Now(),
 			Title:     "Приказ",
@@ -518,6 +520,7 @@ func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindAdministrativeOrder)
 		mock.ExpectExec(`UPDATE documents SET`).
 			WithArgs(req.OrderDate, req.Title, req.PagesCount, req.ID, models.DocumentKindAdministrativeOrder).
 			WillReturnError(sql.ErrConnDone)
@@ -537,7 +540,7 @@ func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
 		defer db.Close()
 
 		repo := NewAdministrativeOrderRepository(database.Wrap(db))
-		req := models.UpdateAdministrativeOrderDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateAdministrativeOrderDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:                  uuid.New(),
 			OrderDate:           time.Now(),
 			Title:               "Приказ",
@@ -547,6 +550,7 @@ func TestAdministrativeOrderRepository_UpdateErrors(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindAdministrativeOrder), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindAdministrativeOrder)
 		mock.ExpectExec(`UPDATE documents SET`).
 			WithArgs(req.OrderDate, req.Title, req.PagesCount, req.ID, models.DocumentKindAdministrativeOrder).
 			WillReturnResult(sqlmock.NewResult(0, 1))

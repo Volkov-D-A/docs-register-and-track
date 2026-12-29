@@ -48,7 +48,7 @@ func TestDocumentCommandsRequireSessionAndIdempotencyKey(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, missingKeyResponse.Code)
 
 	key := "5d53cc58-9437-43e4-ad12-503ced0ef22d"
-	request := httptest.NewRequest(http.MethodPatch, "/api/v1/documents/outgoing_letter/document-id", strings.NewReader(`{"content":"changed","editToken":"5d53cc58-9437-43e4-ad12-503ced0ef22d"}`))
+	request := httptest.NewRequest(http.MethodPatch, "/api/v1/documents/outgoing_letter/document-id", strings.NewReader(`{"content":"changed","editVersion":7,"editToken":"5d53cc58-9437-43e4-ad12-503ced0ef22d"}`))
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Idempotency-Key", key)
 	response := httptest.NewRecorder()
@@ -60,6 +60,7 @@ func TestDocumentCommandsRequireSessionAndIdempotencyKey(t *testing.T) {
 	assert.Equal(t, "document-id", body["id"])
 	assert.Equal(t, key, body["idempotencyKey"])
 	assert.Equal(t, "changed", body["content"])
+	assert.EqualValues(t, 7, body["editVersion"])
 
 	register := httptest.NewRequest(http.MethodPost, "/api/v1/documents/incoming_letter", strings.NewReader(`{"content":"new","idempotencyKey":"body-key"}`))
 	register.Header.Set("Authorization", "Bearer "+token)

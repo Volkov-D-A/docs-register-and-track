@@ -8,8 +8,8 @@ import { deferred, installWailsMock, renderWithApp } from '../componentTestUtils
 vi.mock('../../src/features/statistics/DocumentCharts', () => ({ default: () => <div>document charts</div> }));
 vi.mock('../../src/features/statistics/DeadlineCharts', () => ({ default: () => <div>assignment charts</div> }));
 
-const events = vi.hoisted(() => ({ listeners: [] as Array<(event: { topic: string }) => void> }));
-vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string }) => void) => { events.listeners.push(listener); return () => { events.listeners = events.listeners.filter((item) => item !== listener); }; } }));
+const events = vi.hoisted(() => ({ listeners: [] as Array<(event: { topic: string, resource?: string }) => void> }));
+vi.mock('../../src/events/serverEvents', () => ({ onServerEvent: (listener: (event: { topic: string, resource?: string }) => void) => { events.listeners.push(listener); return () => { events.listeners = events.listeners.filter((item) => item !== listener); }; } }));
 
 describe('statistics tabs reject stale report responses', () => {
   test('document report keeps the newest grouping result', async () => {
@@ -79,6 +79,8 @@ test('statistics clear visible totals and ignore old responses when access is re
  installWailsMock({StatisticsService:{GetDeadlineStatistics:vi.fn().mockResolvedValue({year:2026,monthlyTotals:[],monthlyByExecutor:[],overdueRating:[],statusCounts:[]}),GetDeadlineFilterOptions:vi.fn().mockResolvedValue({users:[]}),GetDeadlineReport:report}});
  renderWithApp(<DeadlineStatisticsTab scope="department" />);
  expect(await screen.findByText('Доступный исполнитель')).toBeInTheDocument();
+ act(() => events.listeners.forEach(listener => listener({ topic: 'document-changed', resource: 'edit' })));
+ expect(report).toHaveBeenCalledTimes(1);
  fireEvent.click(screen.getByText('С нарушением сроков'));await waitFor(()=>expect(report).toHaveBeenCalledTimes(2));
  act(()=>events.listeners.forEach((listener)=>listener({topic:'resync'})));
  expect(screen.queryByText('Доступный исполнитель')).not.toBeInTheDocument();

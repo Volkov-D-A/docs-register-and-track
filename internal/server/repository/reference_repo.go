@@ -138,7 +138,39 @@ func (r *ReferenceRepository) SearchOrganizations(query string) ([]models.Organi
 }
 
 func (r *ReferenceRepository) UpdateOrganizationWithOutbox(id uuid.UUID, name string, effects []models.OutboxEvent) error {
-	return r.execWithOutbox(`UPDATE organizations SET name = $1 WHERE id = $2`, []interface{}{name, id}, effects)
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var oldName string
+	err = tx.QueryRow(`SELECT name FROM organizations WHERE id=$1 FOR UPDATE`, id).Scan(&oldName)
+	if err == sql.ErrNoRows {
+		return models.NewNotFound("запись справочника не найдена")
+	}
+	if err != nil {
+		return err
+	}
+	if oldName != name {
+		if err := invalidateOrganizationEdits(tx, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE organizations SET name=$1 WHERE id=$2`, name, id); err != nil {
+			return err
+		}
+	}
+	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func invalidateOrganizationEdits(tx *sql.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(`UPDATE documents SET edit_version=edit_version+1 WHERE id IN (
+ SELECT document_id FROM document_correspondent_registrations WHERE correspondent_org_id=$1
+ UNION ALL SELECT document_id FROM incoming_document_details WHERE signatory_org_id=$1
+ UNION ALL SELECT document_id FROM outgoing_document_details WHERE recipient_org_id=$1)`, id)
+	return err
 }
 
 func (r *ReferenceRepository) DeleteOrganizationWithOutbox(id uuid.UUID, effects []models.OutboxEvent) error {
@@ -171,6 +203,9 @@ func (r *ReferenceRepository) MergeOrganizationsWithOutbox(sourceID, targetID uu
 		if err != nil {
 			return err
 		}
+	}
+	if err := invalidateOrganizationEdits(tx, sourceID); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO organization_contacts(organization_id,name)
         SELECT $1,name FROM organization_contacts WHERE organization_id=$2

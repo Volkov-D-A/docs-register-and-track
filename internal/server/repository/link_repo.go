@@ -83,7 +83,7 @@ func insertDocumentLink(ctx context.Context, tx *sql.Tx, link *models.DocumentLi
 
 func cancelAdministrativeOrderByLink(ctx context.Context, executor linkSQLExecutor, id uuid.UUID, cancelledAt time.Time) error {
 	if _, err := executor.ExecContext(ctx, `
-		UPDATE documents d SET updated_at = CURRENT_TIMESTAMP
+		UPDATE documents d SET updated_at = CURRENT_TIMESTAMP, edit_version = d.edit_version + 1
 		FROM administrative_order_details ord
 		WHERE ord.document_id = d.id AND d.id = $1 AND d.kind = $2
 		  AND (ord.is_active = true OR ord.cancelled_at IS DISTINCT FROM $3)

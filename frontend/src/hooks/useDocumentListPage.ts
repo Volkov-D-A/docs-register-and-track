@@ -148,9 +148,12 @@ export const useDocumentListPage = <TFilter,>({
         if (cursorIndex > 0) setCursorIndex((index) => index - 1);
     }, [cursorIndex]);
 
-    const notices = useEditNotices(data.map(item => item.id));
+    const ids = useMemo(() => data.map(item => item.id), [data]);
+    const notices = useEditNotices(ids);
+    const rows = useMemo(() => data.map(item => notices[item.id]
+        ? { ...item, editNotice: notices[item.id] } : item), [data, notices]);
     return {
-        data: data.map(item => ({ ...item, editNotice: notices[item.id] })),
+        data: rows,
         loading,
         page,
         pageSize,

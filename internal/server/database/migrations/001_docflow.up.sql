@@ -228,6 +228,8 @@ CREATE UNLOGGED TABLE document_edits (
     expires_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '60 seconds'
 );
 
+CREATE INDEX idx_document_edits_user_expiry ON document_edits(user_id, expires_at);
+
 -- Stores the durable result of registration, update and admin-draft commands.
 CREATE TABLE document_command_idempotency (
     principal_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

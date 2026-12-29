@@ -520,7 +520,7 @@ func TestCitizenAppealRepository_Update(t *testing.T) {
 		resolution := "Повторно рассмотреть"
 		author := "Руководитель"
 		executors := "Исполнитель"
-		req := models.UpdateCitizenAppealDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateCitizenAppealDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:                   docID,
 			RegistrationNumber:   "ОГ-002",
 			RegistrationDate:     now,
@@ -548,6 +548,7 @@ func TestCitizenAppealRepository_Update(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindCitizenAppeal), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindCitizenAppeal)
 		mock.ExpectExec(`UPDATE documents SET`).WithArgs(
 			req.RegistrationNumber,
 			req.RegistrationDate,
@@ -607,7 +608,7 @@ func TestCitizenAppealRepository_Update(t *testing.T) {
 		defer db.Close()
 
 		repo := NewCitizenAppealRepository(database.Wrap(db))
-		req := models.UpdateCitizenAppealDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateCitizenAppealDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:                 uuid.New(),
 			RegistrationNumber: "ОГ-003",
 			RegistrationDate:   time.Now(),
@@ -616,6 +617,7 @@ func TestCitizenAppealRepository_Update(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindCitizenAppeal), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindCitizenAppeal)
 		mock.ExpectExec(`UPDATE documents SET`).WithArgs(
 			req.RegistrationNumber,
 			req.RegistrationDate,

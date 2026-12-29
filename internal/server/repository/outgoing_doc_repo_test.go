@@ -449,7 +449,7 @@ func TestOutgoingDocumentRepository_Update(t *testing.T) {
 	docID := uuid.New()
 	now := time.Now()
 
-	req := models.UpdateOutgoingDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+	req := models.UpdateOutgoingDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 		ID:             docID,
 		DocumentTypeID: models.DocumentTypeLetter,
 		RecipientOrgID: uuid.New(),
@@ -458,6 +458,7 @@ func TestOutgoingDocumentRepository_Update(t *testing.T) {
 
 	mock.ExpectBegin()
 	expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindOutgoingLetter), req.IdempotencyKey, req.CommandHash)
+	expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindOutgoingLetter)
 	mock.ExpectExec(`UPDATE documents SET`).WithArgs(
 		req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.OutgoingDate, req.ID, models.DocumentKindOutgoingLetter,
 	).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -501,11 +502,12 @@ func TestOutgoingDocumentRepositoryUpdateWithOutboxRollsBackOnEnqueueFailure(t *
 	defer db.Close()
 	repo := NewOutgoingDocumentRepository(database.Wrap(db))
 	repo.SetOutbox(NewOutboxRepository(database.Wrap(db)))
-	req := models.UpdateOutgoingDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(), ID: uuid.New(), DocumentTypeID: models.DocumentTypeLetter, Content: "новый текст", RecipientOrgName: "Новый получатель"}
+	req := models.UpdateOutgoingDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(), ID: uuid.New(), DocumentTypeID: models.DocumentTypeLetter, Content: "новый текст", RecipientOrgName: "Новый получатель"}
 	event := models.OutboxEvent{EventType: models.OutboxEventJournal, DeduplicationKey: "outgoing:" + req.ID.String() + ":update", Payload: `{}`}
 
 	mock.ExpectBegin()
 	expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindOutgoingLetter), req.IdempotencyKey, req.CommandHash)
+	expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindOutgoingLetter)
 	mock.ExpectExec(`UPDATE documents SET`).WithArgs(req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.OutgoingDate, req.ID, models.DocumentKindOutgoingLetter).WillReturnResult(sqlmock.NewResult(1, 1))
 	recipientID := uuid.New()
 	mock.ExpectQuery(`SELECT id, name FROM organizations WHERE name = \$1`).WithArgs(req.RecipientOrgName).
@@ -556,7 +558,7 @@ func TestOutgoingDocumentRepository_UpdateErrors(t *testing.T) {
 		defer db.Close()
 
 		repo := NewOutgoingDocumentRepository(database.Wrap(db))
-		req := models.UpdateOutgoingDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateOutgoingDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:             uuid.New(),
 			DocumentTypeID: models.DocumentTypeLetter,
 			Content:        "Текст",
@@ -564,6 +566,7 @@ func TestOutgoingDocumentRepository_UpdateErrors(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindOutgoingLetter), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindOutgoingLetter)
 		mock.ExpectExec(`UPDATE documents SET`).
 			WithArgs(req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.OutgoingDate, req.ID, models.DocumentKindOutgoingLetter).
 			WillReturnError(sql.ErrConnDone)
@@ -582,7 +585,7 @@ func TestOutgoingDocumentRepository_UpdateErrors(t *testing.T) {
 		defer db.Close()
 
 		repo := NewOutgoingDocumentRepository(database.Wrap(db))
-		req := models.UpdateOutgoingDocRequest{CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
+		req := models.UpdateOutgoingDocRequest{EditKey: "fixture-session-key", EditVersion: 7, CommandHash: "repository-fixture-hash", ActorID: uuid.New(), IdempotencyKey: uuid.New(),
 			ID:             uuid.New(),
 			DocumentTypeID: models.DocumentTypeLetter,
 			Content:        "Текст",
@@ -591,6 +594,7 @@ func TestOutgoingDocumentRepository_UpdateErrors(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectDocumentCommandReservation(mock, req.ActorID, "documents.update:"+string(models.DocumentKindOutgoingLetter), req.IdempotencyKey, req.CommandHash)
+		expectDocumentEdit(mock, req.ID, req.ActorID, models.DocumentKindOutgoingLetter)
 		mock.ExpectExec(`UPDATE documents SET`).
 			WithArgs(req.DocumentTypeID, req.Content, req.PagesCount, req.AttachmentPagesCount, req.OutgoingDate, req.ID, models.DocumentKindOutgoingLetter).
 			WillReturnResult(sqlmock.NewResult(0, 1))

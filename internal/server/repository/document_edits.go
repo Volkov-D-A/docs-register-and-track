@@ -39,6 +39,17 @@ func (r *DocumentRepository) AcquireEdit(ctx context.Context, id, user uuid.UUID
 		return 0, err
 	}
 	defer tx.Rollback()
+	// Serialize quota checks across all sessions of this user.
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`, user); err != nil {
+		return 0, err
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM document_edits WHERE user_id=$1 AND expires_at>statement_timestamp()`, user).Scan(&count); err != nil {
+		return 0, err
+	}
+	if count >= 10 {
+		return 0, models.NewConflict("Одновременно можно редактировать до 10 документов")
+	}
 	// Serialize acquisition with saving so the version always belongs to this lease.
 	var version int64
 	if err := tx.QueryRowContext(ctx, `SELECT edit_version FROM documents WHERE id=$1 FOR UPDATE`, id).Scan(&version); err != nil {
@@ -61,8 +72,10 @@ func (r *DocumentRepository) AcquireEdit(ctx context.Context, id, user uuid.UUID
 }
 
 func (r *DocumentRepository) RenewEdit(ctx context.Context, id, user uuid.UUID, key string) error {
-	result, err := r.db.ExecContext(ctx, `UPDATE document_edits SET expires_at=DEFAULT
- WHERE document_id=$1 AND user_id=$2 AND session_key=$3 AND expires_at>clock_timestamp()`, id, user, key)
+	result, err := r.db.ExecContext(ctx, `UPDATE document_edits
+ SET expires_at=LEAST(clock_timestamp()+interval '60 seconds', started_at+interval '8 hours')
+ WHERE document_id=$1 AND user_id=$2 AND session_key=$3 AND expires_at>clock_timestamp()
+ AND started_at+interval '8 hours'>clock_timestamp()`, id, user, key)
 	return requireEdit(result, err)
 }
 

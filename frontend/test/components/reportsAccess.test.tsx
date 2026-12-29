@@ -10,8 +10,8 @@ vi.mock('../../src/hooks/useCurrentAccessSummary', () => ({
   useCurrentAccessSummary: () => ({ summary: access }),
 }));
 
-const events=vi.hoisted(()=>({listeners:[] as Array<(event:{topic:string})=>void>}));
-vi.mock('../../src/events/serverEvents',()=>({onServerEvent:(listener:(event:{topic:string})=>void)=>{events.listeners.push(listener);return()=>{events.listeners=events.listeners.filter((item)=>item!==listener);};}}));
+const events=vi.hoisted(()=>({listeners:[] as Array<(event:{topic:string,resource?:string})=>void>}));
+vi.mock('../../src/events/serverEvents',()=>({onServerEvent:(listener:(event:{topic:string,resource?:string})=>void)=>{events.listeners.push(listener);return()=>{events.listeners=events.listeners.filter((item)=>item!==listener);};}}));
 const filters={kinds:[],users:[],executors:[],organizations:[],departments:[],nomenclature:[]};
 const result={template:'organizations',rows:[{key:'org',name:'Доступная организация',incoming:1,outgoing:0,count:1,metric:0}],summary:{count:1,incoming:1,outgoing:0,uniqueDocuments:1},definition:'Документы',filters:'Доступная область',timezone:'Asia/Yekaterinburg',startDate:'2026-01-01',endDate:'2026-12-31',generatedAt:'2026-10-14T12:00:00Z',version:2};
 beforeEach(() => {
@@ -41,7 +41,7 @@ test('a late report response cannot restore data after access invalidation',asyn
 });
 
 test('switching the report between registrars and executors clears the selected user', async () => {
- const run = vi.fn().mockResolvedValue({ ...result, rows: [], summary: { ...result.summary, metric: 0 } });
+ const run = vi.fn().mockResolvedValueOnce(result).mockResolvedValueOnce(result).mockResolvedValue({ ...result, rows: [], summary: { ...result.summary, metric: 0 } });
  const getFilters = vi.fn().mockResolvedValue({
    ...filters,
    users: [{ value: 'registrar', label: 'Иванов' }],
@@ -62,12 +62,22 @@ test('switching the report between registrars and executors clears the selected 
 
  await select('Регистратор', 'Иванов');
  await generate(1, 'organizations', 'registrar');
+ const loads = getFilters.mock.calls.length;
+ for (let i = 0; i < 2; i++) {
+   act(() => events.listeners.forEach(listener => listener({ topic: 'document-changed', resource: 'edit' })));
+ }
+ expect(screen.getByText('Доступная организация')).toBeInTheDocument();
+ await generate(2, 'organizations', 'registrar');
+ expect(screen.getByText('Доступная организация')).toBeInTheDocument();
+ expect(getFilters).toHaveBeenCalledTimes(loads);
+ act(() => events.listeners.forEach(listener => listener({ topic: 'document-changed', resource: 'document' })));
+ expect(screen.queryByText('Доступная организация')).not.toBeInTheDocument();
  await select('Вид отчёта', 'Доля просрочки');
- await generate(2, 'overdue_rate', '');
+ await generate(3, 'overdue_rate', '');
  await select('Исполнитель', 'Петров');
- await generate(3, 'overdue_rate', 'executor');
+ await generate(4, 'overdue_rate', 'executor');
  await select('Вид отчёта', 'Входящие и исходящие по организациям');
- await generate(4, 'organizations', '');
+ await generate(5, 'organizations', '');
 });
 
 test('switching scope reloads filters and discards a pending department report', async () => {

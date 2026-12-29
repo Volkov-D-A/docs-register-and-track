@@ -13,6 +13,9 @@ export function useEditNotices(ids: string[]) {
         if (!key) return;
         const documents = key.split(',');
         let request = 0;
+        let retry = 1000;
+        let last: Record<string, string> = {};
+        let pending: ReturnType<typeof setTimeout> | undefined;
         let timer: ReturnType<typeof setTimeout>;
         const refresh = async () => {
             const current = ++request;
@@ -25,21 +28,36 @@ export function useEditNotices(ids: string[]) {
                     const time = new Date(lock.startedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
                     next[lock.id] = `Документ редактирует ${lock.owner} с ${time}. Реквизиты доступны только для просмотра.`;
                 }
+                last = next;
+                retry = 1000;
                 setNotices(next);
                 // Only occupied rows need a wake-up when a client disappears without releasing.
                 if (locks.length) timer = setTimeout(refresh, Math.min(...locks.map(lock => lock.remainingMs)) + 100);
             } catch {
-                if (current === request) setNotices({});
+                if (current !== request) return;
+                setNotices(Object.fromEntries(Object.entries(last).map(([id, notice]) =>
+                    [id, notice + ' Статус может быть устаревшим.'])));
+                timer = setTimeout(refresh, retry);
+                retry = Math.min(retry * 2, 30_000);
             }
         };
         const stop = onServerEvent(event => {
             if (isDocumentResyncEvent(event) || (event.topic === 'document-changed' &&
                 (event.resource === 'edit' || event.resource === 'document') && documents.includes(event.documentId || ''))) {
-                void refresh();
+                if (isDocumentResyncEvent(event)) {
+                    last = {};
+                    setNotices({});
+                }
+                request++;
+                clearTimeout(timer);
+                pending ??= setTimeout(() => {
+                    pending = undefined;
+                    void refresh();
+                }, 100);
             }
         });
         void refresh();
-        return () => { request++; clearTimeout(timer); stop(); };
+        return () => { request++; clearTimeout(timer); clearTimeout(pending); stop(); };
     }, [key]);
     return notices;
 }
