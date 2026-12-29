@@ -71,6 +71,7 @@ DROP TABLE IF EXISTS document_correspondent_registrations;
 
 DROP TABLE IF EXISTS document_command_idempotency;
 
+DROP TABLE IF EXISTS document_edits;
 DROP TABLE IF EXISTS documents;
 
 

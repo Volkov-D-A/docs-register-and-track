@@ -206,6 +206,7 @@ CREATE TABLE documents (
     created_by UUID NOT NULL REFERENCES users(id),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    edit_version BIGINT NOT NULL DEFAULT 1,
     attachment_pages_count INT NOT NULL DEFAULT 0 CHECK (attachment_pages_count >= 0)
 );
 
@@ -218,6 +219,14 @@ CREATE INDEX idx_documents_kind_created_at ON documents (kind, created_at DESC);
 -- Matches the actual document-list scope and ORDER BY created_at DESC.
 CREATE INDEX idx_documents_kind_nomenclature_created_at
     ON documents (kind, nomenclature_id, created_at DESC);
+
+CREATE UNLOGGED TABLE document_edits (
+    document_id uuid PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_key text NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '60 seconds'
+);
 
 -- Stores the durable result of registration, update and admin-draft commands.
 CREATE TABLE document_command_idempotency (
