@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,18 +21,19 @@ import (
 )
 
 type Job struct {
-	Stages        []models.BackupStage `json:"stages"`
-	ID            string               `json:"id"`
-	State         string               `json:"state"`
-	CreatedAt     time.Time            `json:"createdAt"`
-	UpdatedAt     time.Time            `json:"updatedAt"`
-	Error         string               `json:"error,omitempty"`
-	Attempts      int                  `json:"attempts"`
-	ArchiveSize   int64                `json:"archiveSize"`
-	ArchiveSHA256 string               `json:"archiveSha256"`
-	Actor         string               `json:"actor"`
-	ScheduledFor  time.Time            `json:"scheduledFor,omitempty"`
-	Target        StoredSettings       `json:"target"`
+	Stages           []models.BackupStage `json:"stages"`
+	ID               string               `json:"id"`
+	State            string               `json:"state"`
+	CreatedAt        time.Time            `json:"createdAt"`
+	UpdatedAt        time.Time            `json:"updatedAt"`
+	Error            string               `json:"error,omitempty"`
+	CheckPublication bool                 `json:"checkPublication,omitempty"`
+	Attempts         int                  `json:"attempts"`
+	ArchiveSize      int64                `json:"archiveSize"`
+	ArchiveSHA256    string               `json:"archiveSha256"`
+	Actor            string               `json:"actor"`
+	ScheduledFor     time.Time            `json:"scheduledFor,omitempty"`
+	Target           StoredSettings       `json:"target"`
 }
 type JobView = models.BackupJob
 
@@ -39,7 +41,7 @@ const maxBackupTransferAttempts = 5
 
 func (j Job) exhaustedTransfer() bool {
 	switch j.State {
-	case "staged", "transferring", "verifying":
+	case "staged", "transferring":
 		return j.Attempts >= maxBackupTransferAttempts && j.ArchiveSHA256 != ""
 	default:
 		return false
@@ -219,7 +221,13 @@ func (s *Service) jobs() ([]Job, error) {
 	sort.Slice(jobs, func(i, j int) bool { return jobs[i].CreatedAt.After(jobs[j].CreatedAt) })
 	return jobs, nil
 }
-func (s *Service) persist(job *Job) error {
+func (s *Service) persist(job *Job) (err error) {
+	defer func() {
+		if err != nil {
+			// Filesystem errors can contain private paths. Log only the affected transition.
+			slog.Error("failed to persist backup job", "job_id", job.ID, "state", job.State)
+		}
+	}()
 	job.UpdatedAt = time.Now().UTC()
 	job.Stages = appendStage(job.Stages, job.State, job.Error, job.UpdatedAt)
 	raw, err := json.Marshal(job)
@@ -391,10 +399,10 @@ func (s *Service) tick(ctx context.Context) {
 		if job.State != "queued" && job.State != "staged" && job.State != "transferring" && job.State != "verifying" {
 			continue
 		}
-		if job.Attempts >= maxBackupTransferAttempts {
+		if job.State != "verifying" && job.Attempts >= maxBackupTransferAttempts {
 			continue
 		}
-		if job.Attempts > 0 && time.Since(job.UpdatedAt) < time.Duration(1<<job.Attempts)*time.Minute {
+		if job.State != "verifying" && job.Attempts > 0 && time.Since(job.UpdatedAt) < time.Duration(1<<job.Attempts)*time.Minute {
 			continue
 		}
 		s.active = job.ID
@@ -404,7 +412,9 @@ func (s *Service) tick(ctx context.Context) {
 		err = s.execute(work, &job)
 		workErr := work.Err()
 		cancel()
-		if err != nil && job.State != "completed" {
+		if err != nil && job.State == "completed" {
+			slog.Error("backup published but local finalization failed", "job_id", job.ID)
+		} else if err != nil {
 			// Detailed errors stay in the local protected journal. Never include settings.
 			job.Error = err.Error()
 			if job.ArchiveSHA256 != "" {
@@ -485,11 +495,20 @@ func (s *Service) execute(ctx context.Context, job *Job) error {
 			return err
 		}
 	}
-	job.Attempts++
-	job.State = "transferring"
-	job.Error = ""
-	if err := s.persist(job); err != nil {
-		return err
+	// A crash after the final SMB rename can leave the journal at verifying.
+	// Reconcile even on the last attempt, without spending another upload.
+	resume := job.State == "verifying"
+	checkRemote := resume || job.Attempts > 0 || job.CheckPublication
+	if !resume {
+		job.Attempts++
+		job.State = "transferring"
+		if checkRemote {
+			job.State = "verifying"
+		}
+		job.Error = ""
+		if err := s.persist(job); err != nil {
+			return err
+		}
 	}
 	password, err := s.Box.Decrypt(job.Target.Secret)
 	if err != nil {
@@ -500,6 +519,22 @@ func (s *Service) execute(ctx context.Context, job *Job) error {
 		return err
 	}
 	defer client.Close()
+	if checkRemote {
+		published, err := checkPublication(ctx, client, job)
+		if err != nil {
+			return err
+		}
+		if published {
+			return s.finishPublication(ctx, client, job, archive)
+		}
+		if resume {
+			return fmt.Errorf("публикация прервана до записи manifest")
+		}
+		job.State = "transferring"
+		if err := s.persist(job); err != nil {
+			return err
+		}
+	}
 	file, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -521,7 +556,7 @@ func (s *Service) execute(ctx context.Context, job *Job) error {
 		return err
 	}
 	// A small final marker is the only indication that the archive is complete.
-	marker, _ := json.Marshal(RemoteCopy{Format: ArchiveFormat, ID: job.ID, Size: job.ArchiveSize, SHA256: job.ArchiveSHA256, CreatedAt: job.CreatedAt})
+	marker, _ := json.Marshal(job.remoteCopy())
 	markerTmp := partial + ".manifest"
 	if err = client.Write(ctx, markerTmp, strings.NewReader(string(marker))); err != nil {
 		return err
@@ -530,16 +565,55 @@ func (s *Service) execute(ctx context.Context, job *Job) error {
 	if err = client.Rename(ctx, markerTmp, job.ID+".manifest.json"); err != nil {
 		return err
 	}
+	return s.finishPublication(ctx, client, job, archive)
+}
+
+func (job *Job) remoteCopy() RemoteCopy {
+	return RemoteCopy{Format: ArchiveFormat, ID: job.ID, Size: job.ArchiveSize, SHA256: job.ArchiveSHA256, CreatedAt: job.CreatedAt}
+}
+
+type publicationReader interface {
+	remoteReader
+	Verify(context.Context, string, int64, string) error
+}
+
+func checkPublication(ctx context.Context, client publicationReader, job *Job) (bool, error) {
+	marker, err := readCopyMarker(ctx, client, job.ID)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !sameCopy(marker, job.remoteCopy()) {
+		return false, fmt.Errorf("manifest не соответствует заданию резервирования")
+	}
+	if err := client.Verify(ctx, job.ID+".tar.gz", job.ArchiveSize, job.ArchiveSHA256); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) recordPublication(job *Job, archive string) error {
 	job.State = "completed"
+	job.Error = ""
+	job.CheckPublication = false
 	job.Target.Secret = EncryptedSecret{}
-	if err = s.persist(job); err != nil {
+	if err := s.persist(job); err != nil {
 		return err
 	}
-	if err = os.Remove(archive); err != nil {
+	if err := os.Remove(archive); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) finishPublication(ctx context.Context, client *smb.Client, job *Job, archive string) error {
+	if err := s.recordPublication(job, archive); err != nil {
 		return err
 	}
 	// Retention errors do not invalidate the newly verified copy.
-	if err = s.retention(ctx, client, job.Target.Settings, job.Actor); err != nil {
+	if err := s.retention(ctx, client, job.Target.Settings, job.Actor); err != nil {
 		job.Error = "Копия создана; очистка старых копий не выполнена"
 		return s.persist(job)
 	}
@@ -620,6 +694,7 @@ func (s *Service) Retry(ctx context.Context, id string) error {
 			return err
 		}
 		job.Target = settings
+		job.CheckPublication = true
 		job.Attempts = 0
 		job.Error = ""
 		job.State = "staged"

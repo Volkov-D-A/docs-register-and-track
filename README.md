@@ -219,10 +219,9 @@ secret delivery must be verified on the target host.
 Run automated checks:
 
 ```bash
-make release-assets
-GOCACHE=/tmp/go-build-cache go test ./...
-cd frontend
-npm run build
+make frontend-ci
+make frontend-build
+make go-test
 ```
 
 ## Desktop Configuration

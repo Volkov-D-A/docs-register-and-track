@@ -62,6 +62,7 @@
   ],
   "DocumentRegistrationService": [
     "CreateAdminDraft",
+    "DocumentEdit",
     "Register",
     "Update"
   ],
