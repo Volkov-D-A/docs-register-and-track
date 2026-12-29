@@ -445,7 +445,6 @@ body {
 }
 
 .app-sider-brand {
-  background: var(--app-bg);
   height: 64px;
   display: flex;
   align-items: center;
