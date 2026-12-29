@@ -162,14 +162,17 @@ const OrdersPage: React.FC = () => {
     };
 
     const onUpdate = async (values: any) => {
+        if (lost || !editDoc) return;
         await updateDocument({
             payload: {
                 id: editDoc.id,
+                editToken: editDoc.editToken,
+                editVersion: editDoc.editVersion,
                 ...buildPayload(values),
             },
             successMessage: 'Приказ обновлён',
             onSuccess: () => {
-                closeEditModal();
+                closeEditModal(true);
                 editForm.resetFields();
                 void load();
             },
@@ -178,6 +181,7 @@ const OrdersPage: React.FC = () => {
 
     const {
         registerModalOpen,
+        warning, lost,
         editModalOpen,
         editDoc,
         openRegisterModal,
@@ -196,20 +200,10 @@ const OrdersPage: React.FC = () => {
         },
     });
 
-    const openEditModalWithFreshData = async (record: any) => {
-        try {
-            const { GetByID } = await import('../../wailsjs/go/services/DocumentQueryService');
-            const card = await GetByID(record.id);
-            openEditModal(card?.administrativeOrder || record);
-        } catch (err: any) {
-            message.error(formatAppError(err));
-        }
-    };
-
     const columns = pageConfig.buildColumns({
         isExecutorOnly,
         openViewModal,
-        onEdit: openEditModalWithFreshData,
+        onEdit: openEditModal,
     });
 
     return (
@@ -285,6 +279,7 @@ const OrdersPage: React.FC = () => {
                 ),
             }}
             editModal={{
+                warning, lost,
                 title: pageConfig.getEditModalTitle(editDoc),
                 open: editModalOpen,
                 onCancel: () => !editSubmitting && confirmDiscardFormChanges(modal, editForm, () => {

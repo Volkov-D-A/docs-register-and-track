@@ -240,6 +240,8 @@ func (h *AdministrativeOrderCommandHandler) Update(req dto.AdministrativeOrderUp
 	}
 
 	updateReq := models.UpdateAdministrativeOrderDocRequest{
+		EditKey:                 req.EditToken,
+		EditVersion:             req.EditVersion,
 		ID:                      uid,
 		ActorID:                 actorID,
 		IdempotencyKey:          idempotencyKey,

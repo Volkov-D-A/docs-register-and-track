@@ -48,6 +48,25 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(login.Body.Bytes(), &session))
 	token = session.AccessToken
+
+	acquire := func(t *testing.T, id string, payload map[string]any) {
+		nonce := uuid.NewString()
+		req := dto.DocumentEditRequest{Action: "acquire", IDs: []string{id}, Token: nonce}
+		response := request(http.MethodPost, "/api/v1/document-edits", "", req)
+		require.Equal(t, 200, response.Code, response.Body.String())
+		var edit dto.DocumentEditResult
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &edit))
+		payload["editToken"], payload["editVersion"] = nonce, edit.Version
+		req.Action = "renew"
+		require.Equal(t, 200, request(http.MethodPost, "/api/v1/document-edits", "", req).Code)
+		req.Token = uuid.NewString()
+		require.Equal(t, 409, request(http.MethodPost, "/api/v1/document-edits", "", req).Code)
+		req.Action = "acquire"
+		require.Equal(t, 409, request(http.MethodPost, "/api/v1/document-edits", "", req).Code)
+		req.Action = "status"
+		status := request(http.MethodPost, "/api/v1/document-edits", "", req)
+		require.Contains(t, status.Body.String(), "Command User")
+	}
 	cases := []struct {
 		kind    string
 		payload map[string]any
@@ -150,6 +169,13 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			if tc.kind == "outgoing_letter" {
 				update["outgoingDate"] = "2026-09-10"
 			}
+			acquire(t, document["id"].(string), update)
+			stale := maps.Clone(update)
+			stale["editVersion"] = 0
+			require.Equal(t, 409, request(http.MethodPatch, path+"/"+document["id"].(string), uuid.NewString(), stale).Code)
+			stale["editVersion"] = update["editVersion"]
+			stale["editToken"] = uuid.NewString()
+			require.Equal(t, 409, request(http.MethodPatch, path+"/"+document["id"].(string), uuid.NewString(), stale).Code)
 			updateKey := uuid.NewString()
 			changed := request(http.MethodPatch, path+"/"+document["id"].(string), updateKey, update)
 			require.Equal(t, http.StatusOK, changed.Code, changed.Body.String())
@@ -239,6 +265,7 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			require.Equal(t, 2, effects, "registration replay must not duplicate journal effects")
 			if tc.kind == "citizen_appeal" {
 				t.Run("preserves registration identity", func(t *testing.T) {
+					acquire(t, document["id"].(string), update)
 					updatePath := path + "/" + document["id"].(string)
 					for _, field := range []struct{ name, changed string }{
 						{"registrationNumber", "CMD/2"},
@@ -286,6 +313,7 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 					var registered dto.CitizenAppealDocument
 					require.NoError(t, json.Unmarshal(created.Body.Bytes(), &registered))
 					manualUpdate := maps.Clone(update)
+					acquire(t, registered.ID, manualUpdate)
 					manualUpdate["registrationNumber"] = "MANUAL-2"
 					rejected := request(http.MethodPatch, path+"/"+registered.ID, uuid.NewString(), manualUpdate)
 					require.Equal(t, http.StatusConflict, rejected.Code, rejected.Body.String())

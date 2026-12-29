@@ -709,6 +709,9 @@ func (r *IncomingDocumentRepository) UpdateWithOutbox(req models.UpdateIncomingD
 		}
 		return r.GetByID(existingCommandID)
 	}
+	if err := consumeDocumentEdit(tx, req.ID, req.ActorID, models.DocumentKindIncomingLetter, req.EditKey, req.EditVersion); err != nil {
+		return nil, err
+	}
 
 	if _, err = tx.Exec(`
 		UPDATE documents SET
@@ -742,6 +745,9 @@ func (r *IncomingDocumentRepository) UpdateWithOutbox(req models.UpdateIncomingD
 		return nil, fmt.Errorf("failed to update incoming document details: %w", err)
 	}
 
+	if err := saveEditExecutors(tx, req.ResolutionExecutors); err != nil {
+		return nil, err
+	}
 	if err := replaceResolution(tx, req.ID, req.Resolution, req.ResolutionAuthor, req.ResolutionExecutors); err != nil {
 		return nil, err
 	}
@@ -757,4 +763,14 @@ func (r *IncomingDocumentRepository) UpdateWithOutbox(req models.UpdateIncomingD
 	}
 
 	return r.GetByID(req.ID)
+}
+
+func saveEditExecutors(tx *sql.Tx, executors *string) error {
+	if executors == nil {
+		return nil
+	}
+	_, err := tx.Exec(`INSERT INTO resolution_executors(name)
+ SELECT DISTINCT btrim(name) FROM unnest(string_to_array($1, '; ')) AS t(name)
+ WHERE btrim(name)<>'' ORDER BY 1 ON CONFLICT(name) DO NOTHING`, *executors)
+	return err
 }

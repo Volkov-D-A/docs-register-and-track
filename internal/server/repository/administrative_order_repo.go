@@ -311,6 +311,9 @@ func (r *AdministrativeOrderRepository) UpdateWithOutbox(req models.UpdateAdmini
 		}
 		return r.GetByID(existingCommandID)
 	}
+	if err := consumeDocumentEdit(tx, req.ID, req.ActorID, models.DocumentKindAdministrativeOrder, req.EditKey, req.EditVersion); err != nil {
+		return nil, err
+	}
 
 	if _, err = tx.Exec(`
 		UPDATE documents SET

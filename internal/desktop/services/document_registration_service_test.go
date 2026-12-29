@@ -42,7 +42,7 @@ func TestDocumentRegistrationServiceHTTPCommands(t *testing.T) {
 					case "register":
 						require.Equal(t, dto.IncomingLetterRegisterRequest{Content: "test", IdempotencyKey: key}, req)
 					case "update":
-						require.Equal(t, dto.IncomingLetterUpdateRequest{ID: "doc-id", IdempotencyKey: key}, req)
+						require.Equal(t, dto.IncomingLetterUpdateRequest{ID: "doc-id", EditToken: "nonce", EditVersion: 5, IdempotencyKey: key}, req)
 					case "draft":
 						require.Equal(t, dto.AdminDraftCreateRequest{IdempotencyKey: key}, req)
 					}
@@ -57,7 +57,7 @@ func TestDocumentRegistrationServiceHTTPCommands(t *testing.T) {
 					case "register":
 						return service.Register("incoming_letter", map[string]any{"content": "test", "idempotencyKey": key})
 					case "update":
-						return service.Update("incoming_letter", map[string]any{"id": "doc-id", "idempotencyKey": key})
+						return service.Update("incoming_letter", map[string]any{"id": "doc-id", "editToken": "nonce", "editVersion": 5, "idempotencyKey": key})
 					default:
 						return service.CreateAdminDraft("incoming_letter", dto.AdminDraftCreateRequest{IdempotencyKey: key})
 					}
@@ -117,4 +117,9 @@ func TestDocumentRegistrationServiceShutdownCancelsInFlightCommand(t *testing.T)
 	defer cancel()
 	require.NoError(t, lifecycle.Shutdown(ctx))
 	require.ErrorIs(t, <-finished, context.Canceled)
+}
+
+func (c documentCommandClientStub) DocumentEdit(ctx context.Context, req dto.DocumentEditRequest) (dto.DocumentEditResult, error) {
+	_, err := c.call(ctx, "edit", req)
+	return dto.DocumentEditResult{}, err
 }

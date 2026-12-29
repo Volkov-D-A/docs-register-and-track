@@ -4,7 +4,7 @@ import { models } from '../../wailsjs/go/models';
 import { useAuthStore } from '../store/useAuthStore';
 import { invalidateCurrentAccessSummary } from '../store/accessSummaryCache';
 
-export type DocumentResource = 'document' | 'controls' | 'links';
+export type DocumentResource = 'document' | 'controls' | 'links' | 'edit';
 
 export type ServerEvent = {
     topic: string;

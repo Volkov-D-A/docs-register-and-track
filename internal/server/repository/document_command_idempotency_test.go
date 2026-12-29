@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -61,6 +62,10 @@ func expectDocumentCommandReservation(mock sqlmock.Sqlmock, principal uuid.UUID,
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT INTO document_command_idempotency").WithArgs(principal, operation, key, hash).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	if strings.HasPrefix(operation, "documents.update:") {
+		mock.ExpectExec("UPDATE documents SET edit_version").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("DELETE FROM document_edits").WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 }
 
 func expectDocumentCommandCompletion(mock sqlmock.Sqlmock, principal uuid.UUID, operation string, key uuid.UUID, hash string, document uuid.UUID) {

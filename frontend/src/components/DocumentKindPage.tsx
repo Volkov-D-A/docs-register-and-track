@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal, Select } from 'antd';
+import { Alert, Modal, Select } from 'antd';
 import DocumentListPage from './DocumentListPage';
 
 type DocumentKindPageProps = {
@@ -41,6 +41,8 @@ type DocumentKindPageProps = {
         content: React.ReactNode;
     };
     editModal: {
+        warning: string;
+        lost: boolean;
         title: string;
         open: boolean;
         onCancel: () => void;
@@ -138,11 +140,13 @@ const DocumentKindPage: React.FC<DocumentKindPageProps> = ({
             open={editModal.open}
             forceRender
             onCancel={editModal.onCancel}
+            okButtonProps={{ disabled: editModal.lost }}
             onOk={editModal.onOk}
             width={editModal.width}
             okText={editModal.okText}
             confirmLoading={editModal.confirmLoading}
         >
+            {editModal.warning && <Alert type="warning" showIcon title={editModal.warning} />}
             {editModal.content}
         </Modal>
     </div>

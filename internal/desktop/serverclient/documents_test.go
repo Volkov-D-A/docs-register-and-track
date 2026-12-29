@@ -72,6 +72,7 @@ func TestDocumentQueryClientValidatesInputBeforeRequest(t *testing.T) {
 func TestDocumentCommandClientUsesIdempotencyHeaders(t *testing.T) {
 	documentID := uuid.NewString()
 	ctx := context.Background()
+	nonce := uuid.NewString()
 	const base = "/api/v1/documents/incoming_letter"
 	for _, operation := range []struct {
 		name, method, path string
@@ -85,9 +86,9 @@ func TestDocumentCommandClientUsesIdempotencyHeaders(t *testing.T) {
 			return `{"idempotencyKey":"` + key + `","content":"register this"}`
 		}},
 		{"update", http.MethodPatch, base + "/" + documentID, http.StatusOK, func(client *Client, key string) (any, error) {
-			return client.UpdateDocument(ctx, "incoming_letter", dto.IncomingLetterUpdateRequest{ID: documentID, IdempotencyKey: key, Content: "updated text", PagesCount: 5})
+			return client.UpdateDocument(ctx, "incoming_letter", dto.IncomingLetterUpdateRequest{ID: documentID, EditToken: nonce, EditVersion: 7, IdempotencyKey: key, Content: "updated text", PagesCount: 5})
 		}, func(key string) string {
-			return `{"id":"` + documentID + `","idempotencyKey":"` + key + `","documentTypeId":"","correspondents":null,"content":"updated text",
+			return `{"id":"` + documentID + `","idempotencyKey":"` + key + `","editToken":"` + nonce + `","editVersion":7,"documentTypeId":"","correspondents":null,"content":"updated text",
 				"pagesCount":5,"attachmentPagesCount":0,"senderSignatory":"","resolution":"","resolutionAuthor":"","resolutionExecutors":""}`
 		}},
 		{"draft", http.MethodPost, base + "/admin-drafts", http.StatusCreated, func(client *Client, key string) (any, error) {

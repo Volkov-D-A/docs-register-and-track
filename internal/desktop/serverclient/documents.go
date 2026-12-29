@@ -21,6 +21,7 @@ type DocumentQueryClient interface {
 }
 
 type DocumentCommandClient interface {
+	DocumentEdit(context.Context, dto.DocumentEditRequest) (dto.DocumentEditResult, error)
 	RegisterDocument(context.Context, string, any) (any, error)
 	UpdateDocument(context.Context, string, any) (any, error)
 	CreateAdminDocumentDraft(context.Context, string, dto.AdminDraftCreateRequest) (any, error)
@@ -141,4 +142,10 @@ func (c *Client) SearchDocuments(ctx context.Context, request dto.DocumentSearch
 		return nil, err
 	}
 	return &result, nil
+}
+
+func (c *Client) DocumentEdit(ctx context.Context, req dto.DocumentEditRequest) (dto.DocumentEditResult, error) {
+	var result dto.DocumentEditResult
+	err := c.doUserRequest(ctx, http.MethodPost, "/api/v1/document-edits", req, http.StatusOK, &result)
+	return result, err
 }

@@ -233,8 +233,8 @@ func TestDB_MigratorCloseKeepsSharedDatabaseOpen(t *testing.T) {
 func TestEmbeddedMigrationsAvailable(t *testing.T) {
 	catalog, err := inspectMigrationCatalog(DefaultMigrationsPath)
 	require.NoError(t, err)
-	assert.Equal(t, 1, catalog.AvailableCount)
-	assert.Equal(t, uint(1), catalog.LatestAvailableVersion)
+	assert.Equal(t, 2, catalog.AvailableCount)
+	assert.Equal(t, uint(2), catalog.LatestAvailableVersion)
 }
 
 func TestInspectMigrationCatalog(t *testing.T) {

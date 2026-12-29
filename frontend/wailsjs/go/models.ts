@@ -1003,6 +1003,73 @@ export namespace dto {
 		}
 	}
 	
+	export class DocumentEditRequest {
+	    action: string;
+	    ids: string[];
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DocumentEditRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.ids = source["ids"];
+	        this.token = source["token"];
+	    }
+	}
+	export class DocumentEditStatus {
+	    id: string;
+	    owner: string;
+	    startedAt: string;
+	    remainingMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DocumentEditStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.owner = source["owner"];
+	        this.startedAt = source["startedAt"];
+	        this.remainingMs = source["remainingMs"];
+	    }
+	}
+	export class DocumentEditResult {
+	    version: number;
+	    locks: DocumentEditStatus[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DocumentEditResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.locks = this.convertValues(source["locks"], DocumentEditStatus);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	
 	export class DocumentLink {
 	    id: string;

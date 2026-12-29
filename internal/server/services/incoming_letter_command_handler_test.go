@@ -373,8 +373,6 @@ func TestIncomingLetterCommandHandler_Update(t *testing.T) {
 			},
 		}
 
-		deps.refRepo.On("FindOrCreateResolutionExecutor", "Иванов").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Иванов"}, nil).Once()
-		deps.refRepo.On("FindOrCreateResolutionExecutor", "Петров").Return(&models.ResolutionExecutor{ID: uuid.New(), Name: "Петров"}, nil).Once()
 		deps.repo.On("UpdateWithOutbox", mock.MatchedBy(func(updateReq models.UpdateIncomingDocRequest) bool {
 			return updateReq.Resolution != nil &&
 				updateReq.ResolutionAuthor != nil &&

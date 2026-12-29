@@ -222,6 +222,8 @@ func (h *OutgoingLetterCommandHandler) Update(req dto.OutgoingLetterUpdateReques
 	}
 
 	updateReq := models.UpdateOutgoingDocRequest{
+		EditKey:              req.EditToken,
+		EditVersion:          req.EditVersion,
 		ID:                   uid,
 		ActorID:              actorID,
 		IdempotencyKey:       idempotencyKey,

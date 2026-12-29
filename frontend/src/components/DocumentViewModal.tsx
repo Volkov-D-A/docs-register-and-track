@@ -1,5 +1,6 @@
+import { useEditNotices } from '../hooks/useDocumentEdits';
 import React, { useCallback, useEffect, useState } from 'react';
-import { App, Button, Modal, Spin, Tabs } from 'antd';
+import { Alert, App, Button, Modal, Spin, Tabs } from 'antd';
 import DeadlineControls from '../features/deadlines/DeadlineControls';
 
 import { LinksTab } from './DocumentLinks/LinksTab';
@@ -33,6 +34,7 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
 }) => {
     const { message } = App.useApp();
     const { hasAction, kinds, loading: kindsLoading, ready: accessReady } = useDocumentKindAccess();
+    const editNotice = useEditNotices(open && documentId ? [documentId] : [])[documentId];
     const [activeTab, setActiveTab] = useState('info');
     const [createRelatedModalOpen, setCreateRelatedModalOpen] = useState(false);
 
@@ -218,6 +220,7 @@ const DocumentViewModal: React.FC<DocumentViewModalProps> = ({
                     </div>
                 }
             >
+                {open && editNotice && <Alert type="info" showIcon title={editNotice} />}
                 {((loading && !data) || accessPending) && <Spin />}
                 {!accessPending && data && details && (
                     <Tabs

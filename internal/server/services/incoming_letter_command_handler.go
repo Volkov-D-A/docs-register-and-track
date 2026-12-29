@@ -251,17 +251,6 @@ func (h *IncomingLetterCommandHandler) Update(req dto.IncomingLetterUpdateReques
 		return nil, err
 	}
 
-	if req.ResolutionExecutors != "" {
-		for _, name := range strings.Split(req.ResolutionExecutors, "; ") {
-			name = strings.TrimSpace(name)
-			if name != "" {
-				if _, err := h.refRepo.FindOrCreateResolutionExecutor(name); err != nil {
-					return nil, fmt.Errorf("ошибка исполнителя резолюции: %w", err)
-				}
-			}
-		}
-	}
-
 	correspondents, err := h.buildCorrespondents(req.Correspondents)
 	if err != nil {
 		return nil, err
@@ -281,6 +270,8 @@ func (h *IncomingLetterCommandHandler) Update(req dto.IncomingLetterUpdateReques
 	}
 
 	updateReq := models.UpdateIncomingDocRequest{
+		EditKey:               req.EditToken,
+		EditVersion:           req.EditVersion,
 		ID:                    uid,
 		ActorID:               actorID,
 		IdempotencyKey:        idempotencyKey,

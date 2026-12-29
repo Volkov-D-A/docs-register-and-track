@@ -393,6 +393,9 @@ func (r *CitizenAppealRepository) UpdateWithOutbox(req models.UpdateCitizenAppea
 		}
 		return r.GetByID(existingCommandID)
 	}
+	if err := consumeDocumentEdit(tx, req.ID, req.ActorID, models.DocumentKindCitizenAppeal, req.EditKey, req.EditVersion); err != nil {
+		return nil, err
+	}
 
 	// Match the registration identity when updating the locked row, including
 	// after a concurrent administrative number shift.
@@ -442,6 +445,11 @@ func (r *CitizenAppealRepository) UpdateWithOutbox(req models.UpdateCitizenAppea
 
 	if err := replaceCorrespondents(tx, req.ID, req.Correspondents); err != nil {
 		return nil, err
+	}
+	for _, item := range req.Resolutions {
+		if err := saveEditExecutors(tx, item.ResolutionExecutors); err != nil {
+			return nil, err
+		}
 	}
 	if err := replaceResolutions(tx, req.ID, req.Resolutions); err != nil {
 		return nil, err

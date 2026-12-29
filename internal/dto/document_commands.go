@@ -22,6 +22,8 @@ type IncomingLetterRegisterRequest struct {
 
 // IncomingLetterUpdateRequest описывает команду обновления входящего письма.
 type IncomingLetterUpdateRequest struct {
+	EditToken             string                               `json:"editToken"`
+	EditVersion           int64                                `json:"editVersion"`
 	ID                    string                               `json:"id"`
 	IdempotencyKey        string                               `json:"idempotencyKey,omitempty"`
 	DocumentTypeID        string                               `json:"documentTypeId"`
@@ -63,6 +65,8 @@ type OutgoingLetterRegisterRequest struct {
 
 // OutgoingLetterUpdateRequest описывает команду обновления исходящего письма.
 type OutgoingLetterUpdateRequest struct {
+	EditToken            string `json:"editToken"`
+	EditVersion          int64  `json:"editVersion"`
 	ID                   string `json:"id"`
 	IdempotencyKey       string `json:"idempotencyKey,omitempty"`
 	DocumentTypeID       string `json:"documentTypeId"`
@@ -100,6 +104,8 @@ type CitizenAppealRegisterRequest struct {
 
 // CitizenAppealUpdateRequest описывает команду обновления обращения граждан.
 type CitizenAppealUpdateRequest struct {
+	EditToken            string                              `json:"editToken"`
+	EditVersion          int64                               `json:"editVersion"`
 	ID                   string                              `json:"id"`
 	IdempotencyKey       string                              `json:"idempotencyKey,omitempty"`
 	RegistrationNumber   string                              `json:"registrationNumber"`
@@ -151,6 +157,8 @@ type AdministrativeOrderRegisterRequest struct {
 
 // AdministrativeOrderUpdateRequest описывает команду обновления приказа.
 type AdministrativeOrderUpdateRequest struct {
+	EditToken               string   `json:"editToken"`
+	EditVersion             int64    `json:"editVersion"`
 	ID                      string   `json:"id"`
 	IdempotencyKey          string   `json:"idempotencyKey,omitempty"`
 	OrderDate               string   `json:"orderDate"`

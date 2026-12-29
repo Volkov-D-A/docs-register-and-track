@@ -575,6 +575,7 @@ func TestCitizenAppealRepository_Update(t *testing.T) {
 			req.Correspondents[0].CorrespondentOrgID,
 			1,
 		).WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectExec(`INSERT INTO resolution_executors`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM document_resolutions`).WithArgs(docID).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`INSERT INTO document_resolutions`).WithArgs(
 			docID,

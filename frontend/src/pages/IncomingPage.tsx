@@ -188,9 +188,12 @@ const IncomingPage: React.FC = () => {
 
     // Редактирование
     const onEdit = async (values: any) => {
+        if (lost || !editDoc) return;
         await updateDocument({
             payload: {
                 id: editDoc.id,
+                editToken: editDoc.editToken,
+                editVersion: editDoc.editVersion,
                 documentTypeId: values.documentTypeId,
                 correspondents: buildCorrespondentsPayload(values),
                 content: values.content || '',
@@ -204,7 +207,7 @@ const IncomingPage: React.FC = () => {
             },
             successMessage: 'Документ обновлён',
             onSuccess: () => {
-                closeEditModal();
+                closeEditModal(true);
                 editForm.resetFields();
                 void load();
             },
@@ -213,6 +216,7 @@ const IncomingPage: React.FC = () => {
 
     const {
         registerModalOpen,
+        warning, lost,
         editModalOpen,
         editDoc,
         openRegisterModal,
@@ -317,6 +321,7 @@ const IncomingPage: React.FC = () => {
                 ),
             }}
             editModal={{
+                warning, lost,
                 title: pageConfig.getEditModalTitle(editDoc),
                 open: editModalOpen,
                 onCancel: () => !editSubmitting && confirmDiscardFormChanges(modal, editForm, () => {

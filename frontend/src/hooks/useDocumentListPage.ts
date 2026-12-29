@@ -1,3 +1,4 @@
+import { useEditNotices } from './useDocumentEdits';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GetList } from '../../wailsjs/go/services/DocumentQueryService';
 import { useAuthStore } from '../store/useAuthStore';
@@ -147,8 +148,9 @@ export const useDocumentListPage = <TFilter,>({
         if (cursorIndex > 0) setCursorIndex((index) => index - 1);
     }, [cursorIndex]);
 
+    const notices = useEditNotices(data.map(item => item.id));
     return {
-        data,
+        data: data.map(item => ({ ...item, editNotice: notices[item.id] })),
         loading,
         page,
         pageSize,

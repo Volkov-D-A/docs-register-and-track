@@ -114,6 +114,13 @@ func (h *CitizenAppealCommandHandler) Register(req dto.CitizenAppealRegisterRequ
 	if err != nil {
 		return nil, err
 	}
+	for _, item := range resolutions {
+		if item.ResolutionExecutors != nil {
+			if err := h.ensureResolutionExecutors(*item.ResolutionExecutors); err != nil {
+				return nil, err
+			}
+		}
+	}
 
 	createdBy, err := h.auth.GetCurrentUserUUID()
 	if err != nil {
@@ -278,6 +285,8 @@ func (h *CitizenAppealCommandHandler) Update(req dto.CitizenAppealUpdateRequest)
 	}
 
 	updateReq := models.UpdateCitizenAppealDocRequest{
+		EditKey:              req.EditToken,
+		EditVersion:          req.EditVersion,
 		ID:                   uid,
 		ActorID:              actorID,
 		IdempotencyKey:       idempotencyKey,
@@ -353,9 +362,6 @@ func (h *CitizenAppealCommandHandler) buildResolutions(reqs []dto.CitizenAppealR
 		}
 		if resolution == "" {
 			return nil, models.NewBadRequest("укажите текст резолюции")
-		}
-		if err := h.ensureResolutionExecutors(executors); err != nil {
-			return nil, err
 		}
 
 		result = append(result, models.DocumentResolution{

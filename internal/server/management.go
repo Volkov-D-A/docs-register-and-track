@@ -57,6 +57,7 @@ type managementAPI struct {
 	userCommands        userManagementStore
 	userAccess          userAccessManagementStore
 	sections            *repository.DocumentAccessRepository
+	documents           *repository.DocumentRepository
 	departments         departmentManagementStore
 
 	references                         referenceManagementStore
@@ -170,6 +171,7 @@ func newManagementAPI(app *App) *managementAPI {
 		userCommands:   users,
 		userAccess:     access,
 		sections:       access,
+		documents:      documents,
 
 		departments: departments,
 		references:  references,
@@ -327,6 +329,7 @@ func (api *managementAPI) Handler() http.Handler {
 	mux.Handle("GET /api/v1/documents/{id}", api.requireSession(http.HandlerFunc(api.getDocumentCard)))
 	mux.Handle("POST /api/v1/documents/search", api.requireSession(http.HandlerFunc(api.searchDocuments)))
 	mux.Handle("POST /api/v1/documents/query", api.requireSession(http.HandlerFunc(api.listDocuments)))
+	mux.Handle("POST /api/v1/document-edits", api.requireSession(http.HandlerFunc(api.documentEdit)))
 	mux.Handle("POST /api/v1/documents/{kind}", api.requireSession(http.HandlerFunc(api.registerDocument)))
 	mux.Handle("PATCH /api/v1/documents/{kind}/{id}", api.requireSession(http.HandlerFunc(api.updateDocument)))
 	mux.Handle("POST /api/v1/documents/{kind}/admin-drafts", api.requireSession(http.HandlerFunc(api.createAdminDocumentDraft)))

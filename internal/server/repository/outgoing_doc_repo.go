@@ -345,6 +345,9 @@ func (r *OutgoingDocumentRepository) UpdateWithOutbox(req models.UpdateOutgoingD
 		}
 		return r.GetByID(existingCommandID)
 	}
+	if err := consumeDocumentEdit(tx, req.ID, req.ActorID, models.DocumentKindOutgoingLetter, req.EditKey, req.EditVersion); err != nil {
+		return nil, err
+	}
 
 	result, err := tx.Exec(`
 		UPDATE documents SET

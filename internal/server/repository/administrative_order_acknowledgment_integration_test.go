@@ -67,13 +67,15 @@ func TestAdministrativeOrderAcknowledgmentRepeatedMarkerIntegration(t *testing.T
 	unmarkedID, markedID := uuid.New(), uuid.New()
 	execSQL(t, sqlDB, `INSERT INTO administrative_order_acknowledgment_people (id, document_id, full_name, position)
 		VALUES ($1, $2, 'Duplicate', 2), ($3, $2, 'Duplicate', 3)`, unmarkedID, documentID, markedID)
+	version, err := NewDocumentRepository(db).AcquireEdit(t.Context(), documentID, firstMarker, "first")
+	require.NoError(t, err)
 	gate, err := sqlDB.Begin()
 	require.NoError(t, err)
 	defer gate.Rollback()
 	var lockedID uuid.UUID
 	require.NoError(t, gate.QueryRow(`SELECT id FROM documents WHERE id = $1 FOR UPDATE`, documentID).Scan(&lockedID))
 	update := models.UpdateAdministrativeOrderDocRequest{
-		ID: documentID, ActorID: firstMarker, IdempotencyKey: uuid.New(), CommandHash: "concurrent-edit",
+		EditKey: "first", EditVersion: version, ID: documentID, ActorID: firstMarker, IdempotencyKey: uuid.New(), CommandHash: "concurrent-edit",
 		OrderDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Title: "Edited order", IsActive: true,
 		AcknowledgmentFullNames: []string{"Person", "Duplicate"},
 	}

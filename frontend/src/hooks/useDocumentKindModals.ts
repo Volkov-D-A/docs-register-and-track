@@ -1,3 +1,4 @@
+import { useDocumentEditor } from './useDocumentEdits';
 import { useCallback, useEffect, useState } from 'react';
 import { useRegisterDocumentStore } from '../store/useRegisterDocumentStore';
 
@@ -19,8 +20,7 @@ export const useDocumentKindModals = ({
     onPrepareEdit,
 }: UseDocumentKindModalsOptions) => {
     const [registerModalOpen, setRegisterModalOpen] = useState(false);
-    const [editModalOpen, setEditModalOpen] = useState(false);
-    const [editDoc, setEditDoc] = useState<any>(null);
+    const editor = useDocumentEditor(kindCode, onPrepareEdit);
     const requestedKind = useRegisterDocumentStore((state) => state.requestedKind);
     const requestedId = useRegisterDocumentStore((state) => state.requestId);
     const requestedInitialValues = useRegisterDocumentStore((state) => state.initialValues);
@@ -40,17 +40,6 @@ export const useDocumentKindModals = ({
         clearRequest();
     }, [clearRequest]);
 
-    const openEditModal = useCallback((record: any) => {
-        setEditDoc(record);
-        onPrepareEdit(record);
-        setEditModalOpen(true);
-    }, [onPrepareEdit]);
-
-    const closeEditModal = useCallback(() => {
-        setEditModalOpen(false);
-        setEditDoc(null);
-    }, []);
-
     useEffect(() => {
         if (!registerModalOpen && sourceId && targetKind === kindCode) {
             openRegisterModal();
@@ -65,11 +54,8 @@ export const useDocumentKindModals = ({
 
     return {
         registerModalOpen,
-        editModalOpen,
-        editDoc,
+        ...editor,
         openRegisterModal,
         closeRegisterModal,
-        openEditModal,
-        closeEditModal,
     };
 };

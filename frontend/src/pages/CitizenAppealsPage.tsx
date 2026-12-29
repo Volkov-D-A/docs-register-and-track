@@ -187,9 +187,12 @@ const CitizenAppealsPage: React.FC = () => {
     };
 
     const onUpdate = async (values: any) => {
+        if (lost || !editDoc) return;
         await updateDocument({
             payload: {
                 id: editDoc.id,
+                editToken: editDoc.editToken,
+                editVersion: editDoc.editVersion,
                 registrationNumber: values.registrationNumber || editDoc.registrationNumber || '',
                 registrationDate: values.registrationDate?.format('YYYY-MM-DD') || '',
                 appealDate: values.appealDate?.format('YYYY-MM-DD') || '',
@@ -207,7 +210,7 @@ const CitizenAppealsPage: React.FC = () => {
             },
             successMessage: 'Обращение обновлено',
             onSuccess: () => {
-                closeEditModal();
+                closeEditModal(true);
                 editForm.resetFields();
                 void load();
             },
@@ -216,6 +219,7 @@ const CitizenAppealsPage: React.FC = () => {
 
     const {
         registerModalOpen,
+        warning, lost,
         editModalOpen,
         editDoc,
         openRegisterModal,
@@ -318,6 +322,7 @@ const CitizenAppealsPage: React.FC = () => {
                 ),
             }}
             editModal={{
+                warning, lost,
                 title: pageConfig.getEditModalTitle(editDoc),
                 open: editModalOpen,
                 onCancel: () => !editSubmitting && confirmDiscardFormChanges(modal, editForm, () => {

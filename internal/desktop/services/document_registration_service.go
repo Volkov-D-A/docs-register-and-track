@@ -70,3 +70,12 @@ func (s *DocumentRegistrationService) CreateAdminDraft(kindCode string, req dto.
 	}
 	return s.client.CreateAdminDocumentDraft(ctx, kindCode, req)
 }
+
+func (s *DocumentRegistrationService) DocumentEdit(req dto.DocumentEditRequest) (dto.DocumentEditResult, error) {
+	ctx, release := s.lifecycle.OperationContext()
+	defer release()
+	if s.client == nil {
+		return dto.DocumentEditResult{}, errors.New("docflow-server document command client is not configured")
+	}
+	return s.client.DocumentEdit(ctx, req)
+}

@@ -1,5 +1,6 @@
+import { DocumentEditButton } from '../../../components/DocumentEditButton';
 import { Button, Space, Tag, Tooltip } from 'antd';
-import { EyeOutlined, EditOutlined } from '@ant-design/icons';
+import { EyeOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { isAdminDraft } from '../../../constants/adminDraft';
 import { DOCUMENT_KIND_OUTGOING_LETTER } from '../../../constants/documentKinds';
@@ -78,9 +79,7 @@ export const outgoingLetterPageConfig = {
                         <Button size="small" aria-label="Открыть документ" icon={<EyeOutlined />} onClick={() => openViewModal(record.id)} />
                     </Tooltip>
                     {!isExecutorOnly && (
-                        <Tooltip title="Редактировать документ">
-                            <Button size="small" aria-label="Редактировать документ" icon={<EditOutlined />} onClick={() => onEdit(record)} />
-                        </Tooltip>
+                        <DocumentEditButton notice={record.editNotice} onEdit={() => onEdit(record)} />
                     )}
                 </Space>
             ),

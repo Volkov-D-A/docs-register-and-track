@@ -349,6 +349,8 @@ type CreateIncomingDocRequest struct {
 
 // UpdateIncomingDocRequest — запрос на обновление входящего документа (уровень репозитория).
 type UpdateIncomingDocRequest struct {
+	EditKey               string
+	EditVersion           int64
 	ID                    uuid.UUID
 	ActorID               uuid.UUID
 	IdempotencyKey        uuid.UUID
@@ -388,6 +390,8 @@ type CreateOutgoingDocRequest struct {
 
 // UpdateOutgoingDocRequest — запрос на обновление исходящего документа (уровень репозитория).
 type UpdateOutgoingDocRequest struct {
+	EditKey              string
+	EditVersion          int64
 	ID                   uuid.UUID
 	ActorID              uuid.UUID
 	IdempotencyKey       uuid.UUID
@@ -430,6 +434,8 @@ type CreateCitizenAppealDocRequest struct {
 
 // UpdateCitizenAppealDocRequest — запрос на обновление обращения граждан.
 type UpdateCitizenAppealDocRequest struct {
+	EditKey              string
+	EditVersion          int64
 	ID                   uuid.UUID
 	ActorID              uuid.UUID
 	IdempotencyKey       uuid.UUID
@@ -482,6 +488,8 @@ type AdminNumberOverride struct {
 
 // UpdateAdministrativeOrderDocRequest — запрос на обновление приказа.
 type UpdateAdministrativeOrderDocRequest struct {
+	EditKey                 string
+	EditVersion             int64
 	ID                      uuid.UUID
 	ActorID                 uuid.UUID
 	IdempotencyKey          uuid.UUID

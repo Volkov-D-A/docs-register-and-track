@@ -68,6 +68,18 @@ func (api *managementAPI) updateDocument(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
+	token, _ := req["editToken"].(string)
+	bound, err := editKey(authenticatedFromContext(r.Context()).TokenHash, token)
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
+	for name := range req {
+		if strings.EqualFold(name, "editToken") || strings.EqualFold(name, "id") || strings.EqualFold(name, "idempotencyKey") {
+			delete(req, name)
+		}
+	}
+	req["editToken"] = bound
 	req["id"] = r.PathValue("id")
 	req["idempotencyKey"] = key
 	result, err := api.documentCommands(authenticatedFromContext(r.Context()).User).Update(r.PathValue("kind"), req)
@@ -75,6 +87,7 @@ func (api *managementAPI) updateDocument(w http.ResponseWriter, r *http.Request)
 		writeUserError(w, err)
 		return
 	}
+	api.notifyEdit(r.PathValue("id"))
 	writeJSON(w, http.StatusOK, result)
 }
 

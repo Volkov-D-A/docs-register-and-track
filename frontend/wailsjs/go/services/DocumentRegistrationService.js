@@ -6,6 +6,10 @@ export function CreateAdminDraft(arg1, arg2) {
   return window['go']['services']['DocumentRegistrationService']['CreateAdminDraft'](arg1, arg2);
 }
 
+export function DocumentEdit(arg1) {
+  return window['go']['services']['DocumentRegistrationService']['DocumentEdit'](arg1);
+}
+
 export function Register(arg1, arg2) {
   return window['go']['services']['DocumentRegistrationService']['Register'](arg1, arg2);
 }

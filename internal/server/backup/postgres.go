@@ -93,7 +93,7 @@ func (p PostgreSQL) Dump(ctx context.Context, file string, maxBytes int64) error
 	if err := CheckDumpVersion(ctx, db); err != nil {
 		return err
 	}
-	cmd, cleanupDump, err := p.command(ctx, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+	cmd, cleanupDump, err := p.command(ctx, "pg_dump", "--format=custom", "--exclude-table-data=public.document_edits", "--no-owner", "--no-acl")
 	if err != nil {
 		return err
 	}

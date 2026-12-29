@@ -4,6 +4,8 @@ import {dto} from '../models';
 
 export function CreateAdminDraft(arg1:string,arg2:dto.AdminDraftCreateRequest):Promise<any>;
 
+export function DocumentEdit(arg1:dto.DocumentEditRequest):Promise<dto.DocumentEditResult>;
+
 export function Register(arg1:string,arg2:any):Promise<any>;
 
 export function Update(arg1:string,arg2:any):Promise<any>;
