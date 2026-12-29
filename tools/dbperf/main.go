@@ -113,12 +113,12 @@ func main() {
 		measureOutgoingList("outgoing_search_selective", db, documentRepo, nomenclatureID, "needle", *pageSize),
 		measureOutgoingList("outgoing_number_contains", db, documentRepo, nomenclatureID, "", *pageSize),
 		measure("monthly_document_statistics", db, func() error {
-			items, err := statisticsRepo.GetMonthlyDocumentCountsByKind(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
-			if err == nil && len(items) == 0 {
+			items, err := statisticsRepo.GetDocumentOverview(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+			if err == nil && len(items.DocumentsByKindMonthly) == 0 {
 				return fmt.Errorf("got no statistics rows")
 			}
 			return err
-		}, `SELECT EXTRACT(MONTH FROM registration_date)::int, kind, COUNT(*) FROM documents WHERE registration_date >= $1 AND registration_date < $2 GROUP BY 1, 2`, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
+		}, `SELECT EXTRACT(MONTH FROM registration_date)::int, kind, created_by, COUNT(*) FROM documents WHERE registration_date >= $1 AND registration_date < $2 GROUP BY 1, GROUPING SETS ((kind), (created_by))`, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
 	}
 
 	current := snapshot{CreatedAt: time.Now().UTC(), PostgresVersion: version, DocumentCount: *documentCount, PageSize: *pageSize, CursorDepth: *cursorDepth, Metrics: metrics}

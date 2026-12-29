@@ -89,9 +89,11 @@ func TestTwoWorkersClaimIndependentlyIntegration(t *testing.T) {
 	require.EqualValues(t, 1, stats.Processing)
 	require.EqualValues(t, 1, stats.Processed)
 
-	require.NoError(t, secondQueue.ReleaseStaleClaims(time.Now().Add(time.Hour)))
+	require.NoError(t, secondQueue.ReleaseStaleClaims(t.Context(), time.Now().Add(time.Hour)))
 	secondResult := make(chan error, 1)
-	go func() { secondResult <- second.ProcessOnceContext(ctx) }()
+	deliveryCtx, stopDelivery := context.WithCancel(ctx)
+	defer stopDelivery()
+	go func() { secondResult <- second.ProcessOnceContext(deliveryCtx) }()
 	select {
 	case action := <-secondDelivered:
 		require.Equal(t, "FIRST", action)
@@ -112,6 +114,8 @@ func TestTwoWorkersClaimIndependentlyIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, stats.Processing, "the stale worker must not finish the new claim")
 	require.EqualValues(t, 1, stats.Processed)
+	// The consumer has committed. Shutdown must still allow acknowledgement.
+	stopDelivery()
 	close(resumeSecond)
 	select {
 	case err := <-secondResult:

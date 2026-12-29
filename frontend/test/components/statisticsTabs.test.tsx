@@ -87,3 +87,53 @@ test('statistics clear visible totals and ignore old responses when access is re
  await act(async()=>pending.resolve({total:10,rows:[{key:'stale',name:'Отозванный исполнитель',count:10}]}));
  expect(screen.queryByText('Отозванный исполнитель')).not.toBeInTheDocument();
 });
+
+describe.each([
+  { name: 'Document', Tab: DocumentStatisticsTab, filter: 'Дело' },
+  { name: 'Deadline', Tab: DeadlineStatisticsTab, filter: 'С нарушением сроков' },
+])('$name statistics refresh', ({ name, Tab, filter }) => {
+  function setup() {
+    const overview = vi.fn().mockResolvedValue({ year: 2026 });
+    const options = vi.fn().mockResolvedValue({ users: [] });
+    const report = vi.fn().mockResolvedValue({ total: 17, rows: [{ key: 'old', name: 'Прошлый период', count: 17 }] });
+    installWailsMock({ StatisticsService: {
+      [`Get${name}Statistics`]: overview,
+      [`Get${name}FilterOptions`]: options,
+      [`Get${name}Report`]: report,
+    } });
+    renderWithApp(<Tab scope="department" />);
+    return { overview, options, report };
+  }
+
+  test('a failed filter change hides old rows and totals until a successful retry', async () => {
+    const { report } = setup();
+    await screen.findByText('Прошлый период');
+    report.mockRejectedValueOnce(new Error('Ошибка загрузки'));
+    fireEvent.click(screen.getByRole('radio', { name: filter }));
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Прошлый период')).not.toBeInTheDocument();
+    expect(screen.queryByText('Итого')).not.toBeInTheDocument();
+    report.mockResolvedValueOnce({ total: 0, rows: [] });
+    fireEvent.click(screen.getByText('Обновить'));
+    await screen.findByText('Итого');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/Нет строк за выбранный период/)).toBeInTheDocument();
+  });
+
+  test('a filter change during debounce preserves the overview refresh', async () => {
+    const { overview, options, report } = setup();
+    await screen.findByText('Прошлый период');
+    vi.useFakeTimers();
+    try {
+      act(() => events.listeners.forEach(listener => listener({ topic: 'document-changed', resource: 'document' })));
+      await act(async () => vi.advanceTimersByTimeAsync(50));
+      fireEvent.click(screen.getByRole('radio', { name: filter }));
+      await act(async () => vi.advanceTimersByTimeAsync(150));
+      expect(overview).toHaveBeenCalledTimes(2);
+      expect(options).toHaveBeenCalledTimes(2);
+      expect(report).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

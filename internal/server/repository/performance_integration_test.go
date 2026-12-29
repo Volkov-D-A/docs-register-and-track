@@ -44,12 +44,12 @@ func BenchmarkIntegrationStatistics(b *testing.B) {
 	repo := NewStatisticsRepository(db).ForUser(owner)
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(1, 0, 0)
-	logExplain(b, sqlDB, `SELECT EXTRACT(MONTH FROM registration_date)::int, kind, COUNT(*) FROM documents WHERE registration_date >= $1 AND registration_date < $2 GROUP BY 1, 2`, start, end)
+	logExplain(b, sqlDB, `SELECT EXTRACT(MONTH FROM registration_date)::int, kind, created_by, COUNT(*) FROM documents WHERE registration_date >= $1 AND registration_date < $2 GROUP BY 1, GROUPING SETS ((kind), (created_by))`, start, end)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		points, err := repo.GetMonthlyDocumentCountsByKind(start, end)
-		if err != nil || len(points) == 0 {
-			b.Fatalf("statistics points=%d err=%v", len(points), err)
+		points, err := repo.GetDocumentOverview(start, end)
+		if err != nil || len(points.DocumentsByKindMonthly) == 0 {
+			b.Fatalf("statistics points=%d err=%v", len(points.DocumentsByKindMonthly), err)
 		}
 	}
 }

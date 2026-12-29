@@ -282,7 +282,7 @@ func TestOutboxClaimConcurrencyIntegration(t *testing.T) {
 		go func() {
 			defer workers.Done()
 			<-start
-			claimed, err := outbox.ClaimPending(1)
+			claimed, err := outbox.ClaimPending(t.Context(), 1)
 			errs <- err
 			results <- claimed
 		}()

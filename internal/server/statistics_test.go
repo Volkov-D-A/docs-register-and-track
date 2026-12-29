@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,7 +40,7 @@ func (*fakeStatisticsAPI) GetDeadlineReport(string, string, bool, string) (*mode
 func (*fakeStatisticsAPI) GetDeadlineFilterOptions() (*models.DeadlineStatisticsFilters, error) {
 	return &models.DeadlineStatisticsFilters{}, nil
 }
-func (*fakeStatisticsAPI) GetSystemStatistics() (*models.SystemStatistics, error) {
+func (*fakeStatisticsAPI) GetSystemStatistics(ctx context.Context) (*models.SystemStatistics, error) {
 	return &models.SystemStatistics{}, nil
 }
 func TestWorkspaceAndStatisticsAPIsRequireSessionAndUsePrincipal(t *testing.T) {

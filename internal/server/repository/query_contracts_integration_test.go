@@ -76,7 +76,7 @@ func TestOutboxRetentionIntegration(t *testing.T) {
 	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM event_outbox WHERE processed_at = $1`, []any{cutoff}, 1)
 	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM event_outbox WHERE processed_at IS NULL`, nil, 3)
 
-	queueStats, err := repo.QueueStats()
+	queueStats, err := repo.QueueStats(t.Context())
 	if err != nil || queueStats != (models.OutboxStats{Pending: 1, Processing: 1, Failed: 1}) {
 		t.Fatalf("queue stats=%+v err=%v", queueStats, err)
 	}
@@ -176,7 +176,7 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 		t.Fatalf("deduplicated enqueue: %v", err)
 	}
 	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM event_outbox WHERE deduplication_key = 'lifecycle'`, nil, 1)
-	claimed, err := outbox.ClaimPending(1)
+	claimed, err := outbox.ClaimPending(t.Context(), 1)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("claim pending: count=%d err=%v", len(claimed), err)
 	}
@@ -184,16 +184,16 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 	if firstID == uuid.Nil || claimed[0].EventType != event.EventType || claimed[0].DeduplicationKey != event.DeduplicationKey || claimed[0].Payload != event.Payload || claimed[0].Attempts != 1 {
 		t.Fatalf("unexpected delivery inputs: %+v", claimed[0])
 	}
-	if updated, err := outbox.MarkFailed(claimed[0], 0, 1, "terminal"); err != nil || !updated {
+	if updated, err := outbox.MarkFailed(t.Context(), claimed[0], 0, 1, "terminal"); err != nil || !updated {
 		t.Fatalf("mark terminal failure: %v", err)
 	}
-	if again, err := outbox.ClaimPending(1); err != nil || len(again) != 0 {
+	if again, err := outbox.ClaimPending(t.Context(), 1); err != nil || len(again) != 0 {
 		t.Fatalf("terminal event claim=%d err=%v", len(again), err)
 	}
 	if err := outbox.Requeue(claimed[0].ID); err != nil {
 		t.Fatalf("requeue: %v", err)
 	}
-	claimed, err = outbox.ClaimPending(1)
+	claimed, err = outbox.ClaimPending(t.Context(), 1)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("claim requeued: count=%d err=%v", len(claimed), err)
 	}
@@ -201,23 +201,23 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 		t.Fatalf("requeue must reset attempts and preserve event identity: %+v", claimed[0])
 	}
 	stale := claimed[0]
-	if err := outbox.ReleaseStaleClaims(time.Now().UTC().Add(time.Hour)); err != nil {
+	if err := outbox.ReleaseStaleClaims(t.Context(), time.Now().UTC().Add(time.Hour)); err != nil {
 		t.Fatalf("release stale claim: %v", err)
 	}
-	claimed, err = outbox.ClaimPending(1)
+	claimed, err = outbox.ClaimPending(t.Context(), 1)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("claim released stale event: count=%d err=%v", len(claimed), err)
 	}
 	if claimed[0].ID != firstID || claimed[0].Attempts != 2 {
 		t.Fatalf("reclaimed event must increment attempts: %+v", claimed[0])
 	}
-	if updated, err := outbox.MarkProcessed(stale); err != nil || updated {
+	if updated, err := outbox.MarkProcessed(t.Context(), stale); err != nil || updated {
 		t.Fatalf("stale success modified the current claim: updated=%v err=%v", updated, err)
 	}
-	if updated, err := outbox.MarkFailed(stale, 0, 1, "stale"); err != nil || updated {
+	if updated, err := outbox.MarkFailed(t.Context(), stale, 0, 1, "stale"); err != nil || updated {
 		t.Fatalf("stale failure modified the current claim: updated=%v err=%v", updated, err)
 	}
-	if updated, err := outbox.MarkProcessed(claimed[0]); err != nil || !updated {
+	if updated, err := outbox.MarkProcessed(t.Context(), claimed[0]); err != nil || !updated {
 		t.Fatalf("current claim could not finish: updated=%v err=%v", updated, err)
 	}
 }

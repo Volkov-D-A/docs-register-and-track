@@ -23,90 +23,35 @@ func setupStatisticsRepository(t *testing.T) (*StatisticsRepository, sqlmock.Sql
 	return NewStatisticsRepository(database.Wrap(db)).ForUser(uuid.New()), mock, func() { db.Close() }
 }
 
-func TestStatisticsRepository_GetDocumentTotalByYear(t *testing.T) {
+func TestStatisticsRepository_GetDocumentOverview(t *testing.T) {
 	repo, mock, cleanup := setupStatisticsRepository(t)
 	defer cleanup()
-
-	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(1, 0, 0)
-
-	t.Run("success", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT COUNT\(\*\)\s+FROM documents`).
-			WithArgs(start, end).
-			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(42))
-
-		count, err := repo.GetDocumentTotalByYear(start, end)
-
-		require.NoError(t, err)
-		assert.Equal(t, 42, count)
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
-	t.Run("query error", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT COUNT\(\*\)\s+FROM documents`).
-			WithArgs(start, end).
-			WillReturnError(sql.ErrConnDone)
-
-		count, err := repo.GetDocumentTotalByYear(start, end)
-
-		require.Error(t, err)
-		assert.Equal(t, 0, count)
-		assert.Contains(t, err.Error(), "failed to get document total by year")
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-}
-
-func TestStatisticsRepository_MonthlyDocumentCounts(t *testing.T) {
-	repo, mock, cleanup := setupStatisticsRepository(t)
-	defer cleanup()
-
-	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	end := start.AddDate(1, 0, 0)
-
-	t.Run("by kind", func(t *testing.T) {
-		mock.ExpectQuery(`EXTRACT\(MONTH FROM registration_date\)::int AS month, kind, COUNT\(\*\)`).
-			WithArgs(start, end).
-			WillReturnRows(sqlmock.NewRows([]string{"month", "kind", "count"}).
-				AddRow(1, string(models.DocumentKindIncomingLetter), 3).
-				AddRow(2, string(models.DocumentKindOutgoingLetter), 4))
-
-		points, err := repo.GetMonthlyDocumentCountsByKind(start, end)
-
-		require.NoError(t, err)
-		assert.Equal(t, []models.StatisticsSeriesPoint{
-			{Month: 1, CategoryKey: string(models.DocumentKindIncomingLetter), Value: 3},
-			{Month: 2, CategoryKey: string(models.DocumentKindOutgoingLetter), Value: 4},
-		}, points)
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
-	t.Run("by registrar", func(t *testing.T) {
-		mock.ExpectQuery(`EXTRACT\(MONTH FROM d\.registration_date\)::int AS month`).
-			WithArgs(start, end).
-			WillReturnRows(sqlmock.NewRows([]string{"month", "created_by", "user_name", "count"}).
-				AddRow(3, "user-1", "Регистратор", 5))
-
-		points, err := repo.GetMonthlyDocumentCountsByRegistrar(start, end)
-
-		require.NoError(t, err)
-		assert.Equal(t, []models.StatisticsSeriesPoint{
-			{Month: 3, CategoryKey: "user-1", CategoryName: "Регистратор", Value: 5},
-		}, points)
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
-	t.Run("by kind scan error", func(t *testing.T) {
-		mock.ExpectQuery(`EXTRACT\(MONTH FROM registration_date\)::int AS month, kind, COUNT\(\*\)`).
-			WithArgs(start, end).
-			WillReturnRows(sqlmock.NewRows([]string{"month", "kind", "count"}).
-				AddRow("not-a-month", string(models.DocumentKindIncomingLetter), 3))
-
-		points, err := repo.GetMonthlyDocumentCountsByKind(start, end)
-
-		require.Error(t, err)
-		assert.Nil(t, points)
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
+	columns := []string{"month", "by_kind", "category_key", "category_name", "count"}
+	expect := func() *sqlmock.ExpectedQuery { return mock.ExpectQuery("GROUPING SETS").WithArgs(start, end) }
+	expect().WillReturnRows(sqlmock.NewRows(columns).
+		AddRow(1, true, "incoming_letter", "", 3).
+		AddRow(1, false, "user-1", "Регистратор", 3).
+		AddRow(12, true, "outgoing_letter", "", 4).
+		AddRow(12, false, "user-1", "Регистратор", 4))
+	stats, err := repo.GetDocumentOverview(start, end)
+	require.NoError(t, err)
+	require.Equal(t, 7, stats.TotalYear)
+	require.Equal(t, []models.StatisticsSeriesPoint{{Month: 1, CategoryKey: "incoming_letter", Value: 3}, {Month: 12, CategoryKey: "outgoing_letter", Value: 4}}, stats.DocumentsByKindMonthly)
+	require.Equal(t, []models.StatisticsSeriesPoint{{Month: 1, CategoryKey: "user-1", CategoryName: "Регистратор", Value: 3}, {Month: 12, CategoryKey: "user-1", CategoryName: "Регистратор", Value: 4}}, stats.DocumentsByRegistrarMonthly)
+	expect().WillReturnRows(sqlmock.NewRows(columns))
+	empty, err := repo.GetDocumentOverview(start, end)
+	require.NoError(t, err)
+	require.Zero(t, empty)
+	expect().WillReturnError(sql.ErrConnDone)
+	_, err = repo.GetDocumentOverview(start, end)
+	require.ErrorIs(t, err, sql.ErrConnDone)
+	expect().WillReturnRows(sqlmock.NewRows(columns).AddRow(1, true, "incoming_letter", "", 2).AddRow("invalid", true, "outgoing_letter", "", 3))
+	partial, err := repo.GetDocumentOverview(start, end)
+	require.Error(t, err)
+	require.Zero(t, partial)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestStatisticsRepository_GetDocumentReport(t *testing.T) {

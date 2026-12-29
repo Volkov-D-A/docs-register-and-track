@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"sync/atomic"
 	"testing"
@@ -15,9 +16,7 @@ import (
 )
 
 type fakeStatisticsStore struct {
-	documentTotal       int
-	documentByKind      []models.StatisticsSeriesPoint
-	documentByRegistrar []models.StatisticsSeriesPoint
+	overview            models.DocumentStatistics
 	documentReport      []models.StatisticsReportRow
 	nomenclatureOptions []models.StatisticsOption
 	userOptions         []models.StatisticsOption
@@ -41,20 +40,12 @@ type fakeSystemDiagnostics struct {
 	err   error
 }
 
-func (d fakeSystemDiagnostics) GetSystemDiagnostics() (*models.SystemDiagnostics, error) {
+func (d fakeSystemDiagnostics) GetSystemDiagnostics(ctx context.Context) (*models.SystemDiagnostics, error) {
 	return d.value, d.err
 }
 
-func (s *fakeStatisticsStore) GetDocumentTotalByYear(yearStart, yearEnd time.Time) (int, error) {
-	return s.documentTotal, s.err
-}
-
-func (s *fakeStatisticsStore) GetMonthlyDocumentCountsByKind(yearStart, yearEnd time.Time) ([]models.StatisticsSeriesPoint, error) {
-	return s.documentByKind, s.err
-}
-
-func (s *fakeStatisticsStore) GetMonthlyDocumentCountsByRegistrar(yearStart, yearEnd time.Time) ([]models.StatisticsSeriesPoint, error) {
-	return s.documentByRegistrar, s.err
+func (s *fakeStatisticsStore) GetDocumentOverview(yearStart, yearEnd time.Time) (models.DocumentStatistics, error) {
+	return s.overview, s.err
 }
 
 func (s *fakeStatisticsStore) GetDocumentReport(startDate, endDate time.Time, groupBy, kindCode, nomenclatureID, userID string) ([]models.StatisticsReportRow, error) {
@@ -119,25 +110,24 @@ func setupStatisticsService(t *testing.T, permissions ...string) (*StatisticsSer
 
 func TestStatisticsService_GetDocumentStatistics(t *testing.T) {
 	svc, store, _ := setupStatisticsService(t, models.SystemPermissionReferences)
-	store.documentTotal = 7
-	store.documentByKind = []models.StatisticsSeriesPoint{{
-		Month:       1,
-		CategoryKey: string(models.DocumentKindIncomingLetter),
-		Value:       2,
-	}}
-	store.documentByRegistrar = []models.StatisticsSeriesPoint{{
-		Month:        2,
-		CategoryKey:  "user-1",
-		CategoryName: "Регистратор",
-		Value:        3,
-	}}
+	store.overview = models.DocumentStatistics{
+		TotalYear: 5,
+		DocumentsByKindMonthly: []models.StatisticsSeriesPoint{
+			{Month: 1, CategoryKey: string(models.DocumentKindIncomingLetter), Value: 2},
+			{Month: 2, CategoryKey: string(models.DocumentKindOutgoingLetter), Value: 3},
+		},
+		DocumentsByRegistrarMonthly: []models.StatisticsSeriesPoint{
+			{Month: 1, CategoryKey: "user-1", CategoryName: "Регистратор", Value: 2},
+			{Month: 2, CategoryKey: "user-1", CategoryName: "Регистратор", Value: 3},
+		},
+	}
 
 	stats, err := svc.GetDocumentStatistics()
 
 	require.NoError(t, err)
 	require.NotNil(t, stats)
 	assert.Equal(t, time.Now().Year(), stats.Year)
-	assert.Equal(t, 7, stats.TotalYear)
+	assert.Equal(t, 5, stats.TotalYear)
 	assert.Len(t, stats.DocumentsByKindMonthly, len(models.AllDocumentKindSpecs())*12)
 	assert.Contains(t, stats.DocumentsByKindMonthly, models.StatisticsSeriesPoint{
 		Month:        1,
@@ -291,7 +281,7 @@ func TestStatisticsService_GetSystemStatistics(t *testing.T) {
 	store.systemUserCount = 4
 	store.systemDocumentCount = 11
 	store.dbSize = "128 MB"
-	stats, err := svc.GetSystemStatistics()
+	stats, err := svc.GetSystemStatistics(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, 4, stats.UserCount)
 	require.Equal(t, 11, stats.TotalDocuments)
@@ -315,7 +305,7 @@ func TestStatisticsServiceIncludesServerDiagnostics(t *testing.T) {
 		Outbox:   models.SystemOutboxStatistics{Pending: 1},
 	}}
 
-	stats, err := svc.GetSystemStatistics()
+	stats, err := svc.GetSystemStatistics(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, "1.0.6", stats.Service.Version)
@@ -387,7 +377,7 @@ func TestStatisticsServiceBusinessDataRequiresLoginAndDiagnosticsRequireAdmin(t 
 	require.NoError(t, err)
 	_, err = svc.GetDeadlineStatistics()
 	require.NoError(t, err)
-	_, err = svc.GetSystemStatistics()
+	_, err = svc.GetSystemStatistics(t.Context())
 	requireAppError(t, err, "FORBIDDEN", 403, "Недостаточно прав для просмотра статистики")
 	auth.currentUserID = uuid.Nil
 	_, err = svc.GetDocumentStatistics()

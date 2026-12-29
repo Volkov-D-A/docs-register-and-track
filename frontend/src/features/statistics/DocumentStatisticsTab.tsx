@@ -1,11 +1,10 @@
-import { isDocumentUpdateEvent } from '../../events/documentEvents';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Button, Card, Col, DatePicker, Radio, Row, Select, Spin, Table, Typography } from 'antd';
+import { useStatisticsRefresh, useStatisticsReport } from './useStatisticsRefresh';
+import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { Alert, App, Button, Card, Col, DatePicker, Radio, Row, Select, Spin, Table, Typography } from 'antd';
 import { BarChartOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { formatAppError } from '../../utils/appError';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
-import { onServerEvent } from '../../events/serverEvents';
 import { DocumentYearCard, ReportTotal } from './statisticsShared';
 import { chartHeight, reportColumns } from './statisticsConstants';
 
@@ -17,10 +16,8 @@ const DocumentStatisticsTab: React.FC<{ scope: string }> = ({ scope }) => {
   const { message } = App.useApp();
   const [stats, setStats] = useState<any>(null);
   const [filters, setFilters] = useState<any>({ kinds: [], nomenclature: [], users: [] });
-  const [report, setReport] = useState<any>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [filtersLoading, setFiltersLoading] = useState(false);
-  const [reportLoading, setReportLoading] = useState(false);
   const [range, setRange] = useState<[dayjs.Dayjs, dayjs.Dayjs]>(thisYearRange());
   const [groupBy, setGroupBy] = useState('kind');
   const [kind, setKind] = useState<string | undefined>();
@@ -28,7 +25,6 @@ const DocumentStatisticsTab: React.FC<{ scope: string }> = ({ scope }) => {
   const [user, setUser] = useState<string | undefined>();
   const { run: runLatestStats, invalidate: invalidateStats } = useLatestRequest();
   const { run: runLatestFilters, invalidate: invalidateFilters } = useLatestRequest();
-  const { run: runLatestReport, invalidate: invalidateReport } = useLatestRequest();
 
   const loadOverview = useCallback(async () => {
     setStatsLoading(true);
@@ -53,32 +49,18 @@ const DocumentStatisticsTab: React.FC<{ scope: string }> = ({ scope }) => {
     ]);
   }, [scope, message, runLatestFilters, runLatestStats]);
 
-  const loadReport = useCallback(async () => {
-    setReportLoading(true);
-    await runLatestReport(async () => {
-      const { GetDocumentReport } = await import('../../../wailsjs/go/services/StatisticsService');
-      return GetDocumentReport(scope, range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD'), groupBy, kind || '', nomenclature || '', user || '');
-    }, {
-      onSuccess: setReport,
-      onError: (err) => message.error(formatAppError(err)),
-      onSettled: () => setReportLoading(false),
-    });
-  }, [scope, groupBy, kind, message, nomenclature, range, runLatestReport, user]);
+  useStatisticsRefresh(loadOverview, () => {
+    invalidateStats();
+    invalidateFilters();
+    setStats(null);
+    setFilters({ users: [], kinds: [], nomenclature: [] });
+  });
 
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stop = onServerEvent((event) => {
-      if (!isDocumentUpdateEvent(event)) return;
-      invalidateStats(); invalidateFilters(); invalidateReport();
-      setStats(null); setReport(null); setFilters({ users: [], kinds: [], nomenclature: [] });
-      clearTimeout(timer);
-      timer = setTimeout(() => { void loadOverview(); void loadReport(); }, 100);
-    });
-    return () => { stop(); clearTimeout(timer); };
-  }, [invalidateStats, invalidateFilters, invalidateReport, loadOverview, loadReport]);
-
-  useEffect(() => { void loadOverview(); }, [loadOverview]);
-  useEffect(() => { void loadReport(); }, [loadReport]);
+  const request = useCallback(async () => {
+    const { GetDocumentReport } = await import('../../../wailsjs/go/services/StatisticsService');
+    return GetDocumentReport(scope, range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD'), groupBy, kind || '', nomenclature || '', user || '');
+  }, [scope, groupBy, kind, nomenclature, range, user]);
+  const { report, reportError, loadReport } = useStatisticsReport(request);
 
   const kindTotals = useMemo(() => {
     const totals = new Map<string, { key: string; name: string; count: number }>();
@@ -105,7 +87,9 @@ const DocumentStatisticsTab: React.FC<{ scope: string }> = ({ scope }) => {
         <Col xs={24} md={8}><Select allowClear showSearch optionFilterProp="label" placeholder="Дело" value={nomenclature} onChange={setNomenclature} options={filters.nomenclature || []} style={{ width: '100%' }} /></Col>
         <Col xs={24} md={8}><Select allowClear showSearch optionFilterProp="label" placeholder="Пользователь" value={user} onChange={setUser} options={filters.users || []} style={{ width: '100%' }} /></Col>
       </Row>
-      <Row gutter={[16, 16]}><Col xs={24} md={6}><ReportTotal title="Итого" value={report?.total || 0} icon={<BarChartOutlined />} color="#13c2c2" /></Col><Col xs={24} md={18}><Table size="small" rowKey="key" loading={reportLoading} columns={reportColumns} dataSource={report?.rows || []} pagination={false} locale={{ emptyText: 'Нет строк за выбранный период. Измените период, группировку или фильтры.' }} /></Col></Row>
+      {reportError !== null ? <Alert type="error" showIcon title={reportError} /> : !report ? <Spin /> : (
+        <Row gutter={[16, 16]}><Col xs={24} md={6}><ReportTotal title="Итого" value={report.total} icon={<BarChartOutlined />} color="#13c2c2" /></Col><Col xs={24} md={18}><Table size="small" rowKey="key" columns={reportColumns} dataSource={report.rows} pagination={false} locale={{ emptyText: 'Нет строк за выбранный период. Измените период, группировку или фильтры.' }} /></Col></Row>
+      )}
     </Card>
   </div></Spin>;
 };

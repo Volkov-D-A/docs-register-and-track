@@ -137,22 +137,25 @@ func (w *Worker) Run(ctx context.Context) {
 	cleanupTicker := time.NewTicker(w.options.CleanupInterval)
 	defer cleanupTicker.Stop()
 	cleanupDue := true
-	for {
-		if cleanupDue && ctx.Err() == nil {
+	for ctx.Err() == nil {
+		if cleanupDue {
 			w.cleanupProcessed(ctx)
 			cleanupDue = false
 		}
 		// A crashed process can leave a claimed task behind. Reaping on every
 		// polling iteration, rather than just at startup, also recovers claims
 		// from a stalled concurrent worker.
-		if err := w.outbox.ReleaseStaleClaims(time.Now().Add(-w.options.StaleClaimTimeout)); err != nil {
+		if err := w.outbox.ReleaseStaleClaims(ctx, time.Now().Add(-w.options.StaleClaimTimeout)); err != nil && ctx.Err() == nil {
 			slog.Warn("failed to release stale outbox claims", "error", err)
 		}
-		if err := w.ProcessOnceContext(ctx); err != nil {
+		if err := w.ProcessOnceContext(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("outbox processing failed", "error", err)
 		}
-		w.observeRequiredAudit()
-		w.observeQueue()
+		if ctx.Err() != nil {
+			return
+		}
+		w.observeRequiredAudit(ctx)
+		w.observeQueue(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -184,8 +187,11 @@ func (w *Worker) cleanupProcessed(ctx context.Context) {
 	}
 }
 
-func (w *Worker) observeQueue() {
-	stats, err := w.outbox.QueueStats()
+func (w *Worker) observeQueue(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	stats, err := w.outbox.QueueStats(ctx)
 	if err != nil {
 		slog.Warn("failed to read outbox queue state", "error", err)
 		return
@@ -202,8 +208,11 @@ func (w *Worker) observeQueue() {
 // observeRequiredAudit emits a state-change alert for effects that represent
 // business and administrative audit. Keeping the previous state avoids a log
 // message every polling interval while still making a restart visible.
-func (w *Worker) observeRequiredAudit() {
-	stats, err := w.outbox.RequiredAuditStats()
+func (w *Worker) observeRequiredAudit(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	stats, err := w.outbox.RequiredAuditStats(ctx)
 	if err != nil {
 		slog.Warn("failed to read required outbox audit state", "error", err)
 		return
@@ -230,7 +239,7 @@ func (w *Worker) ProcessOnceContext(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		events, err := w.outbox.ClaimPending(1)
+		events, err := w.outbox.ClaimPending(ctx, 1)
 		if err != nil {
 			return err
 		}
@@ -239,7 +248,11 @@ func (w *Worker) ProcessOnceContext(ctx context.Context) error {
 		}
 		event := events[0]
 		if err := w.process(ctx, event); err != nil {
-			updated, markErr := w.outbox.MarkFailed(event, retryDelay(event.Attempts), maxAttempts, err.Error())
+			// Shutdown is not a consumer failure. Stale-claim recovery will retry.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			updated, markErr := w.outbox.MarkFailed(ctx, event, retryDelay(event.Attempts), maxAttempts, err.Error())
 			if markErr != nil {
 				return markErr
 			}
@@ -248,7 +261,10 @@ func (w *Worker) ProcessOnceContext(ctx context.Context) error {
 			}
 			continue
 		}
-		updated, err := w.outbox.MarkProcessed(event)
+		// A durable delivery gets a short acknowledgement window even during shutdown.
+		ack, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		updated, err := w.outbox.MarkProcessed(ack, event)
+		cancel()
 		if err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 type diagnosticsOutbox interface {
-	QueueStats() (models.OutboxStats, error)
+	QueueStats(context.Context) (models.OutboxStats, error)
 }
 
 type diagnosticsSessions interface {
@@ -29,7 +30,7 @@ func newServerDiagnostics(app *App, outbox diagnosticsOutbox, sessions diagnosti
 	return &serverDiagnostics{app: app, outbox: outbox, sessions: sessions, now: time.Now}
 }
 
-func (d *serverDiagnostics) GetSystemDiagnostics() (*models.SystemDiagnostics, error) {
+func (d *serverDiagnostics) GetSystemDiagnostics(ctx context.Context) (*models.SystemDiagnostics, error) {
 	now := d.now().UTC()
 	result := &models.SystemDiagnostics{}
 	result.Service = d.serviceStatistics(now)
@@ -42,7 +43,7 @@ func (d *serverDiagnostics) GetSystemDiagnostics() (*models.SystemDiagnostics, e
 		result.Usage.ActiveUsers15m = users
 	}
 	if d.outbox != nil {
-		stats, err := d.outbox.QueueStats()
+		stats, err := d.outbox.QueueStats(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("read outbox diagnostics: %w", err)
 		}

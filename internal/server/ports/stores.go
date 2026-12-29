@@ -80,9 +80,7 @@ type WorkspaceStore interface {
 
 // StatisticsStore — интерфейс для получения аналитических данных раздела статистики.
 type StatisticsStore interface {
-	GetDocumentTotalByYear(yearStart, yearEnd time.Time) (int, error)
-	GetMonthlyDocumentCountsByKind(yearStart, yearEnd time.Time) ([]models.StatisticsSeriesPoint, error)
-	GetMonthlyDocumentCountsByRegistrar(yearStart, yearEnd time.Time) ([]models.StatisticsSeriesPoint, error)
+	GetDocumentOverview(yearStart, yearEnd time.Time) (models.DocumentStatistics, error)
 	GetDocumentReport(startDate, endDate time.Time, groupBy, kindCode, nomenclatureID, userID string) ([]models.StatisticsReportRow, error)
 	GetNomenclatureOptions() ([]models.StatisticsOption, error)
 	GetUserOptions() ([]models.StatisticsOption, error)
@@ -100,7 +98,7 @@ type StatisticsStore interface {
 // SystemDiagnosticsProvider supplies process and service metrics that do not
 // belong to the business statistics repository.
 type SystemDiagnosticsProvider interface {
-	GetSystemDiagnostics() (*models.SystemDiagnostics, error)
+	GetSystemDiagnostics(ctx context.Context) (*models.SystemDiagnostics, error)
 }
 
 // JournalStore — интерфейс для работы с журналом действий.

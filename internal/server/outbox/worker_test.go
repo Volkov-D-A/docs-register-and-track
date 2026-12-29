@@ -79,21 +79,35 @@ func TestWorkerProcessOnceDeliversAdministrativeAudit(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestWorkerRunReleasesStaleClaimsAndStopsOnContextCancellation(t *testing.T) {
-	db, mock, err := sqlmock.New()
+func TestWorkerCancellationInterruptsPoolWait(t *testing.T) {
+	db, _, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
-	wrapped := database.Wrap(db)
-	worker := NewWorker(repository.NewOutboxRepository(wrapped), repository.NewUserEventRepository(wrapped), repository.NewJournalRepository(wrapped), repository.NewAdminAuditLogRepository(wrapped))
-	mock.ExpectExec(`UPDATE event_outbox SET processing_started_at = NULL`).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(`FROM event_outbox\s+WHERE event_type IN`).WithArgs(models.OutboxEventJournal, models.OutboxEventAudit).
-		WillReturnRows(sqlmock.NewRows([]string{"pending", "processing", "failed"}).AddRow(0, 0, 0))
-	mock.ExpectQuery(`FROM event_outbox\s+WHERE processed_at IS NULL`).
-		WillReturnRows(sqlmock.NewRows([]string{"pending", "processing", "failed"}).AddRow(0, 0, 0))
-	ctx, cancel := context.WithCancel(context.Background())
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(t.Context())
+	require.NoError(t, err)
+	defer conn.Close()
+	worker := NewWorker(repository.NewOutboxRepository(database.Wrap(db)), nil, nil, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- worker.ProcessOnceContext(ctx) }()
+	require.Eventually(t, func() bool { return db.Stats().WaitCount > 0 }, time.Second, time.Millisecond)
 	cancel()
-	worker.Run(ctx)
-	require.NoError(t, mock.ExpectationsWereMet())
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("claim still waiting for a connection after cancellation")
+	}
+	// A stopped worker must not attempt cleanup, stale-claim recovery or observation.
+	stopped := make(chan struct{})
+	go func() { worker.Run(ctx); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("cancelled worker attempted SQL")
+	}
 }
 
 func TestWorkerCleanupProcessedUsesRetentionAndBoundedBatches(t *testing.T) {

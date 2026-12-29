@@ -102,16 +102,16 @@ const claimOutboxQuery = `WITH due AS (
 
 // ClaimPending atomically reserves due events for one worker. SKIP LOCKED
 // allows several application instances to process independent events safely.
-func (r *OutboxRepository) ClaimPending(limit int) ([]models.OutboxEvent, error) {
+func (r *OutboxRepository) ClaimPending(ctx context.Context, limit int) ([]models.OutboxEvent, error) {
 	if limit < 1 {
 		return []models.OutboxEvent{}, nil
 	}
-	tx, err := r.db.Begin()
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(claimOutboxQuery, limit)
+	rows, err := tx.QueryContext(ctx, claimOutboxQuery, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -133,8 +133,8 @@ func (r *OutboxRepository) ClaimPending(limit int) ([]models.OutboxEvent, error)
 	return events, nil
 }
 
-func (r *OutboxRepository) MarkProcessed(event models.OutboxEvent) (bool, error) {
-	result, err := r.db.Exec(`UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP, processing_started_at = NULL, last_error = NULL
+func (r *OutboxRepository) MarkProcessed(ctx context.Context, event models.OutboxEvent) (bool, error) {
+	result, err := r.db.ExecContext(ctx, `UPDATE event_outbox SET processed_at = CURRENT_TIMESTAMP, processing_started_at = NULL, last_error = NULL
 		WHERE id = $1 AND processing_started_at = $2 AND attempts = $3 AND processed_at IS NULL`,
 		event.ID, event.ClaimedAt, event.Attempts)
 	return outboxClaimUpdated(result, err)
@@ -142,11 +142,11 @@ func (r *OutboxRepository) MarkProcessed(event models.OutboxEvent) (bool, error)
 
 // MarkFailed applies bounded exponential retry. At maxAttempts the task becomes
 // terminal and is excluded from automatic claiming until Requeue is called.
-func (r *OutboxRepository) MarkFailed(event models.OutboxEvent, delay time.Duration, maxAttempts int, message string) (bool, error) {
+func (r *OutboxRepository) MarkFailed(ctx context.Context, event models.OutboxEvent, delay time.Duration, maxAttempts int, message string) (bool, error) {
 	if maxAttempts < 1 {
 		maxAttempts = 1
 	}
-	result, err := r.db.Exec(`UPDATE event_outbox
+	result, err := r.db.ExecContext(ctx, `UPDATE event_outbox
 		SET processing_started_at = NULL, last_error = $5,
 			failed_at = CASE WHEN $2 >= $3 THEN CURRENT_TIMESTAMP ELSE NULL END,
 			available_at = CASE WHEN $2 >= $3 THEN available_at ELSE CURRENT_TIMESTAMP + ($4 * INTERVAL '1 second') END
@@ -195,9 +195,9 @@ func (r *OutboxRepository) Stats() (models.OutboxStats, error) {
 // QueueStats is the hot-path operational view used by the worker. Processed
 // rows are intentionally excluded so the five-second observation loop only
 // scans the bounded active queue.
-func (r *OutboxRepository) QueueStats() (models.OutboxStats, error) {
+func (r *OutboxRepository) QueueStats(ctx context.Context) (models.OutboxStats, error) {
 	var stats models.OutboxStats
-	err := r.db.QueryRow(`SELECT
+	err := r.db.QueryRowContext(ctx, `SELECT
 		COUNT(*) FILTER (WHERE failed_at IS NULL AND processing_started_at IS NULL),
 		COUNT(*) FILTER (WHERE failed_at IS NULL AND processing_started_at IS NOT NULL),
 		COUNT(*) FILTER (WHERE failed_at IS NOT NULL)
@@ -234,9 +234,9 @@ func (r *OutboxRepository) DeleteProcessedBefore(ctx context.Context, before tim
 	return deleted, nil
 }
 
-func (r *OutboxRepository) RequiredAuditStats() (models.RequiredAuditStats, error) {
+func (r *OutboxRepository) RequiredAuditStats(ctx context.Context) (models.RequiredAuditStats, error) {
 	var stats models.RequiredAuditStats
-	err := r.db.QueryRow(`SELECT
+	err := r.db.QueryRowContext(ctx, `SELECT
 		COUNT(*) FILTER (WHERE processed_at IS NULL AND failed_at IS NULL AND processing_started_at IS NULL),
 		COUNT(*) FILTER (WHERE processed_at IS NULL AND failed_at IS NULL AND processing_started_at IS NOT NULL),
 		COUNT(*) FILTER (WHERE failed_at IS NOT NULL)
@@ -268,8 +268,8 @@ func (r *OutboxRepository) GetFailed(limit int) ([]models.FailedOutboxEvent, err
 }
 
 // ReleaseStaleClaims makes events retryable after a process crash.
-func (r *OutboxRepository) ReleaseStaleClaims(before time.Time) error {
-	_, err := r.db.Exec(`UPDATE event_outbox SET processing_started_at = NULL
+func (r *OutboxRepository) ReleaseStaleClaims(ctx context.Context, before time.Time) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE event_outbox SET processing_started_at = NULL
 		WHERE processed_at IS NULL AND failed_at IS NULL AND processing_started_at < $1`, before)
 	return err
 }

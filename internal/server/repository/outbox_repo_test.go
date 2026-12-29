@@ -76,7 +76,7 @@ func TestOutboxRepositoryClaimPending(t *testing.T) {
 			AddRow(id, models.OutboxEventUserEvent, "key", `{"request":{}}`, 1, time.Now()))
 	mock.ExpectCommit()
 
-	events, err := repo.ClaimPending(10)
+	events, err := repo.ClaimPending(t.Context(), 10)
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	require.Equal(t, id, events[0].ID)
@@ -94,7 +94,7 @@ func TestOutboxRepositoryMarkFailedAndRequeue(t *testing.T) {
 	mock.ExpectExec(`UPDATE event_outbox.*failed_at = CASE`).
 		WithArgs(id, 10, 10, 3600.0, "unavailable", claim.ClaimedAt).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	updated, err := repo.MarkFailed(claim, time.Hour, 10, "unavailable")
+	updated, err := repo.MarkFailed(t.Context(), claim, time.Hour, 10, "unavailable")
 	require.NoError(t, err)
 	require.True(t, updated)
 	mock.ExpectExec(`UPDATE event_outbox.*failed_at = NULL`).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -122,7 +122,7 @@ func TestOutboxRepositoryQueueStatsExcludesProcessedCount(t *testing.T) {
 	repo := NewOutboxRepository(database.Wrap(db))
 	mock.ExpectQuery(`FROM event_outbox\s+WHERE processed_at IS NULL`).
 		WillReturnRows(sqlmock.NewRows([]string{"pending", "processing", "failed"}).AddRow(2, 1, 3))
-	stats, err := repo.QueueStats()
+	stats, err := repo.QueueStats(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, models.OutboxStats{Pending: 2, Processing: 1, Failed: 3}, stats)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -163,7 +163,7 @@ func TestOutboxRepositoryRequiredAuditStats(t *testing.T) {
 	mock.ExpectQuery(`FROM event_outbox\s+WHERE event_type IN`).
 		WithArgs(models.OutboxEventJournal, models.OutboxEventAudit).
 		WillReturnRows(sqlmock.NewRows([]string{"pending", "processing", "failed"}).AddRow(2, 1, 3))
-	stats, err := repo.RequiredAuditStats()
+	stats, err := repo.RequiredAuditStats(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, models.RequiredAuditStats{Pending: 2, Processing: 1, Failed: 3}, stats)
 	require.NoError(t, mock.ExpectationsWereMet())

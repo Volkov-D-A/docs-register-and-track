@@ -49,12 +49,12 @@ func TestAdminOperationsAPIPersistsRequeueIntegration(t *testing.T) {
 	outbox := repository.NewOutboxRepository(db)
 	event := models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: "admin-operations:" + uuid.NewString(), Payload: `{"test":true}`}
 	require.NoError(t, outbox.Enqueue(event))
-	claimed, err := outbox.ClaimPending(1)
+	claimed, err := outbox.ClaimPending(t.Context(), 1)
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 	require.Equal(t, event.DeduplicationKey, claimed[0].DeduplicationKey)
 	eventID := claimed[0].ID
-	updated, err := outbox.MarkFailed(claimed[0], time.Second, 1, "terminal integration failure")
+	updated, err := outbox.MarkFailed(t.Context(), claimed[0], time.Second, 1, "terminal integration failure")
 	require.NoError(t, err)
 	require.True(t, updated)
 

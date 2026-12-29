@@ -58,79 +58,43 @@ func (r *StatisticsRepository) readPredicate(alias string) string {
 	return documentReadPredicate("'"+r.userID.String()+"'::uuid", alias)
 }
 
-// GetDocumentTotalByYear возвращает общее количество документов за год по дате регистрации.
-func (r *StatisticsRepository) GetDocumentTotalByYear(yearStart, yearEnd time.Time) (int, error) {
-	var count int
-	err := r.db.QueryRow(`
-		SELECT COUNT(*)
-		FROM documents d
-		WHERE `+r.readPredicate("d")+` AND registration_date >= $1::date AND registration_date < $2::date
-	`, yearStart, yearEnd).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("failed to get document total by year: %w", err)
-	}
-	return count, nil
-}
-
-// GetMonthlyDocumentCountsByKind возвращает помесячное количество документов по видам.
-func (r *StatisticsRepository) GetMonthlyDocumentCountsByKind(yearStart, yearEnd time.Time) ([]models.StatisticsSeriesPoint, error) {
+// GetDocumentOverview reads both series from the same statement snapshot.
+// Only the kind groups contribute to the total, so each document counts once.
+func (r *StatisticsRepository) GetDocumentOverview(yearStart, yearEnd time.Time) (models.DocumentStatistics, error) {
 	rows, err := r.db.Query(`
-		SELECT EXTRACT(MONTH FROM registration_date)::int AS month, kind, COUNT(*)
-		FROM documents d
-		WHERE `+r.readPredicate("d")+` AND registration_date >= $1::date AND registration_date < $2::date
-		GROUP BY month, kind
-		ORDER BY month, kind
-	`, yearStart, yearEnd)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get monthly document counts by kind: %w", err)
-	}
-	defer rows.Close()
-
-	points := make([]models.StatisticsSeriesPoint, 0)
-	for rows.Next() {
-		var point models.StatisticsSeriesPoint
-		if err := rows.Scan(&point.Month, &point.CategoryKey, &point.Value); err != nil {
-			return nil, err
-		}
-		points = append(points, point)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return points, nil
-}
-
-// GetMonthlyDocumentCountsByRegistrar возвращает помесячное количество документов по зарегистрировавшему пользователю.
-func (r *StatisticsRepository) GetMonthlyDocumentCountsByRegistrar(yearStart, yearEnd time.Time) ([]models.StatisticsSeriesPoint, error) {
-	rows, err := r.db.Query(`
-		SELECT
-			EXTRACT(MONTH FROM d.registration_date)::int AS month,
-			d.created_by::text,
-			COALESCE(NULLIF(u.full_name, ''), u.login, d.created_by::text) AS user_name,
+		SELECT EXTRACT(MONTH FROM d.registration_date)::int AS month,
+			GROUPING(d.kind) = 0 AS by_kind,
+			COALESCE(d.kind::text, d.created_by::text) AS category_key,
+			COALESCE(NULLIF(u.full_name, ''), u.login, d.created_by::text, '') AS category_name,
 			COUNT(*)
 		FROM documents d
 		LEFT JOIN users u ON u.id = d.created_by
 		WHERE `+r.readPredicate("d")+` AND d.registration_date >= $1::date AND d.registration_date < $2::date
-		GROUP BY month, d.created_by, u.full_name, u.login
-		ORDER BY month, user_name
+		GROUP BY month, GROUPING SETS ((d.kind), (d.created_by, u.full_name, u.login))
+		ORDER BY month, category_name, category_key
 	`, yearStart, yearEnd)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get monthly document counts by registrar: %w", err)
+		return models.DocumentStatistics{}, fmt.Errorf("failed to get document overview: %w", err)
 	}
 	defer rows.Close()
-
-	points := make([]models.StatisticsSeriesPoint, 0)
+	var result models.DocumentStatistics
 	for rows.Next() {
 		var point models.StatisticsSeriesPoint
-		if err := rows.Scan(&point.Month, &point.CategoryKey, &point.CategoryName, &point.Value); err != nil {
-			return nil, err
+		var byKind bool
+		if err := rows.Scan(&point.Month, &byKind, &point.CategoryKey, &point.CategoryName, &point.Value); err != nil {
+			return models.DocumentStatistics{}, err
 		}
-		points = append(points, point)
+		if byKind {
+			result.TotalYear += point.Value
+			result.DocumentsByKindMonthly = append(result.DocumentsByKindMonthly, point)
+		} else {
+			result.DocumentsByRegistrarMonthly = append(result.DocumentsByRegistrarMonthly, point)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return models.DocumentStatistics{}, err
 	}
-	return points, nil
+	return result, nil
 }
 
 // GetDocumentReport возвращает отчет по документам за период с выбранной группировкой.

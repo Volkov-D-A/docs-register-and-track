@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
@@ -19,7 +20,7 @@ type statisticsAPI interface {
 	GetDeadlineStatistics() (*models.DeadlineStatistics, error)
 	GetDeadlineReport(string, string, bool, string) (*models.DeadlineStatisticsReport, error)
 	GetDeadlineFilterOptions() (*models.DeadlineStatisticsFilters, error)
-	GetSystemStatistics() (*models.SystemStatistics, error)
+	GetSystemStatistics(ctx context.Context) (*models.SystemStatistics, error)
 }
 
 type documentStatisticsReportRequest struct {
@@ -118,7 +119,7 @@ func (api *managementAPI) getDeadlineStatisticsFilters(w http.ResponseWriter, r 
 	writeStatisticsResult(w, result, err)
 }
 func (api *managementAPI) getSystemStatistics(w http.ResponseWriter, r *http.Request) {
-	result, err := api.statistics(authenticatedFromContext(r.Context()).User, "").GetSystemStatistics()
+	result, err := api.statistics(authenticatedFromContext(r.Context()).User, "").GetSystemStatistics(r.Context())
 	writeStatisticsResult(w, result, err)
 }
 func (api *managementAPI) getDocumentStatisticsReport(w http.ResponseWriter, r *http.Request) {

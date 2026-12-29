@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"sync"
@@ -40,36 +41,14 @@ func (s *StatisticsService) GetDocumentStatistics() (*models.DocumentStatistics,
 
 	year, yearStart, yearEnd := currentYearRange()
 
-	var total int
-	var byKind, byRegistrar []models.StatisticsSeriesPoint
-	if err := runStatisticsQueries(
-		func() error {
-			var err error
-			total, err = s.repo.GetDocumentTotalByYear(yearStart, yearEnd)
-			return err
-		},
-		func() error {
-			var err error
-			byKind, err = s.repo.GetMonthlyDocumentCountsByKind(yearStart, yearEnd)
-			return err
-		},
-		func() error {
-			var err error
-			byRegistrar, err = s.repo.GetMonthlyDocumentCountsByRegistrar(yearStart, yearEnd)
-			return err
-		},
-	); err != nil {
+	stats, err := s.repo.GetDocumentOverview(yearStart, yearEnd)
+	if err != nil {
 		return nil, err
 	}
-	byKind = completeMonthlySeries(byKind, documentKindCategories())
-	byRegistrar = completeMonthlySeries(byRegistrar, categoriesFromPoints(byRegistrar))
-
-	return &models.DocumentStatistics{
-		Year:                        year,
-		TotalYear:                   total,
-		DocumentsByKindMonthly:      byKind,
-		DocumentsByRegistrarMonthly: byRegistrar,
-	}, nil
+	stats.Year = year
+	stats.DocumentsByKindMonthly = completeMonthlySeries(stats.DocumentsByKindMonthly, documentKindCategories())
+	stats.DocumentsByRegistrarMonthly = completeMonthlySeries(stats.DocumentsByRegistrarMonthly, categoriesFromPoints(stats.DocumentsByRegistrarMonthly))
+	return &stats, nil
 }
 
 // GetDocumentReport возвращает документный отчет за период.
@@ -265,7 +244,7 @@ func (s *StatisticsService) GetDeadlineFilterOptions() (*models.DeadlineStatisti
 }
 
 // GetSystemStatistics возвращает системную статистику.
-func (s *StatisticsService) GetSystemStatistics() (*models.SystemStatistics, error) {
+func (s *StatisticsService) GetSystemStatistics(ctx context.Context) (*models.SystemStatistics, error) {
 	if err := s.requirePermission(models.SystemPermissionAdmin); err != nil {
 		return nil, err
 	}
@@ -286,7 +265,7 @@ func (s *StatisticsService) GetSystemStatistics() (*models.SystemStatistics, err
 		GeneratedAt:    time.Now().UTC(),
 	}
 	if s.diagnostics != nil {
-		diagnostics, err := s.diagnostics.GetSystemDiagnostics()
+		diagnostics, err := s.diagnostics.GetSystemDiagnostics(ctx)
 		if err != nil {
 			return nil, err
 		}
