@@ -49,7 +49,7 @@ func TestSectionMatrixIntegration(t *testing.T) {
 	verify()
 	doc := func(kind string) uuid.UUID {
 		id := uuid.New()
-		run(`insert into nomenclature(id,name,index,year,kind_code,separator,numbering_mode) values($1,$2,$2,2026,$3,'/','index_and_number')`, id, id.String(), kind)
+		run(`insert into nomenclature(id,name,index,year,kind_codes,separator,numbering_mode) values($1,$2,$2,2026,ARRAY[$3],'/','index_and_number')`, id, id.String(), kind)
 		run(`insert into documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by) values($1,$2,$1,'1',current_date,'Письмо','test',$3)`, id, kind, user)
 		return id
 	}

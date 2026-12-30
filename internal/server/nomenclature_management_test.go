@@ -23,6 +23,7 @@ type fakeNomenclatureManagementStore struct {
 	index         string
 	year          int
 	kindCode      string
+	kindCodes     []string
 	separator     string
 	numberingMode string
 	startNumber   int
@@ -38,17 +39,17 @@ func (s *fakeNomenclatureManagementStore) GetActiveByKind(kindCode string, year 
 	s.method, s.year, s.kindCode = "active", year, kindCode
 	return s.items, nil
 }
-func (s *fakeNomenclatureManagementStore) CreateWithOutbox(name, index string, year int, kindCode, separator, numberingMode string, startNumber int, effects []models.OutboxEvent) (*models.Nomenclature, error) {
-	s.method, s.name, s.index, s.year, s.kindCode = "create", name, index, year, kindCode
+func (s *fakeNomenclatureManagementStore) CreateWithOutbox(name, index string, year int, kindCodes []string, separator, numberingMode string, startNumber int, effects []models.OutboxEvent) (*models.Nomenclature, error) {
+	s.method, s.name, s.index, s.year, s.kindCodes = "create", name, index, year, kindCodes
 	s.separator, s.numberingMode, s.startNumber = separator, numberingMode, startNumber
 	s.effects = append([]models.OutboxEvent(nil), effects...)
-	return &models.Nomenclature{ID: uuid.New(), Name: name, Index: index, Year: year, KindCode: kindCode, Separator: separator, NumberingMode: numberingMode, NextNumber: startNumber, IsActive: true}, nil
+	return &models.Nomenclature{ID: uuid.New(), Name: name, Index: index, Year: year, KindCodes: kindCodes, Separator: separator, NumberingMode: numberingMode, NextNumber: startNumber, IsActive: true}, nil
 }
-func (s *fakeNomenclatureManagementStore) UpdateWithOutbox(id uuid.UUID, name, index string, year int, kindCode, separator, numberingMode string, isActive bool, effects []models.OutboxEvent) (*models.Nomenclature, error) {
-	s.method, s.id, s.name, s.index, s.year, s.kindCode = "update", id, name, index, year, kindCode
+func (s *fakeNomenclatureManagementStore) UpdateWithOutbox(id uuid.UUID, name, index string, year int, kindCodes []string, separator, numberingMode string, isActive bool, effects []models.OutboxEvent) (*models.Nomenclature, error) {
+	s.method, s.id, s.name, s.index, s.year, s.kindCodes = "update", id, name, index, year, kindCodes
 	s.separator, s.numberingMode, s.isActive = separator, numberingMode, isActive
 	s.effects = append([]models.OutboxEvent(nil), effects...)
-	return &models.Nomenclature{ID: id, Name: name, Index: index, Year: year, KindCode: kindCode, Separator: separator, NumberingMode: numberingMode, IsActive: isActive}, nil
+	return &models.Nomenclature{ID: id, Name: name, Index: index, Year: year, KindCodes: kindCodes, Separator: separator, NumberingMode: numberingMode, IsActive: isActive}, nil
 }
 func (s *fakeNomenclatureManagementStore) DeleteWithOutbox(id uuid.UUID, effects []models.OutboxEvent) error {
 	s.method, s.id, s.effects = "delete", id, append([]models.OutboxEvent(nil), effects...)
@@ -87,19 +88,20 @@ func TestNomenclatureMutationAPIRequiresAdminAndPersistsAudit(t *testing.T) {
 	store := &fakeNomenclatureManagementStore{}
 	api.nomenclature = store
 
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(`{"name":"Incoming","index":"01-01","year":2026,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number","startNumber":1}`))
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(`{"name":"Incoming","index":"01-01","year":2026,"kindCodes":["incoming_letter","outgoing_letter"],"separator":"/","numberingMode":"index_and_number","startNumber":1}`))
 	create.Header.Set("Authorization", "Bearer "+token)
 	createResponse := httptest.NewRecorder()
 	api.Handler().ServeHTTP(createResponse, create)
 	require.Equal(t, http.StatusCreated, createResponse.Code, createResponse.Body.String())
 	assert.Contains(t, store.effects[0].Payload, "Входящее письмо")
+	assert.Equal(t, []string{"incoming_letter", "outgoing_letter"}, store.kindCodes)
 	assert.Equal(t, "create", store.method)
 	assert.Equal(t, 1, store.startNumber)
 	require.Len(t, store.effects, 1)
 	assert.Equal(t, models.OutboxEventAudit, store.effects[0].EventType)
 
 	id := uuid.New()
-	update := httptest.NewRequest(http.MethodPatch, "/api/v1/nomenclature/"+id.String(), strings.NewReader(`{"name":"Incoming updated","index":"01-02","year":2026,"kindCode":"incoming_letter","separator":"-","numberingMode":"number_only","isActive":false}`))
+	update := httptest.NewRequest(http.MethodPatch, "/api/v1/nomenclature/"+id.String(), strings.NewReader(`{"name":"Incoming updated","index":"01-02","year":2026,"kindCodes":["incoming_letter"],"separator":"-","numberingMode":"number_only","isActive":false}`))
 	update.Header.Set("Authorization", "Bearer "+token)
 	updateResponse := httptest.NewRecorder()
 	api.Handler().ServeHTTP(updateResponse, update)
@@ -123,7 +125,7 @@ func TestNomenclatureMutationAPIRejectsNonAdmin(t *testing.T) {
 	api.nomenclature = store
 	base := "/api/v1/nomenclature"
 	item := base + "/" + uuid.NewString()
-	const body = `{"name":"Incoming","index":"01-01","year":2026,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number"`
+	const body = `{"name":"Incoming","index":"01-01","year":2026,"kindCodes":["incoming_letter"],"separator":"/","numberingMode":"index_and_number"`
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodPost, base, body + `,"startNumber":1}`},
 		{http.MethodPatch, item, body + `,"isActive":true}`},
@@ -171,5 +173,19 @@ func TestNomenclatureFieldsByMode(t *testing.T) {
 	}
 	for _, fields := range [][2]string{{"", "/"}, {"01", " "}} {
 		require.Error(t, normalizeNomenclatureFields("index_and_number", &fields[0], &fields[1]))
+	}
+}
+
+func TestNomenclatureRejectsInvalidKinds(t *testing.T) {
+	api, _, token := authenticatedUserAPI(t, []string{models.SystemPermissionAdmin})
+	store := &fakeNomenclatureManagementStore{}
+	api.nomenclature = store
+	for _, codes := range []string{`[]`, `["unknown"]`, `["incoming_letter","incoming_letter"]`} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(`{"name":"Letters","year":2026,"numberingMode":"manual_only","kindCodes":`+codes+`}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp := httptest.NewRecorder()
+		api.Handler().ServeHTTP(resp, req)
+		require.Equal(t, http.StatusBadRequest, resp.Code, resp.Body.String())
+		require.Empty(t, store.method)
 	}
 }

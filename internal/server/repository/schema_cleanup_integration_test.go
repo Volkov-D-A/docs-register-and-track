@@ -84,10 +84,10 @@ func TestIncomingDocumentDeepPagePlanIntegration(t *testing.T) {
 	department, visible, hidden, outgoing := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	execSQL(t, db, `INSERT INTO departments(id,name) VALUES($1,'Plan department')`, department)
 	execSQL(t, db, `UPDATE users SET department_id=$1 WHERE id=$2`, department, owner)
-	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES
-		($1,'Visible','VIS',2026,'incoming_letter'),
-		($2,'Hidden','HID',2026,'incoming_letter'),
-		($3,'Outgoing','OUT',2026,'outgoing_letter')`, visible, hidden, outgoing)
+	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES
+		($1,'Visible','VIS',2026,ARRAY['incoming_letter']),
+		($2,'Hidden','HID',2026,ARRAY['incoming_letter']),
+		($3,'Outgoing','OUT',2026,ARRAY['outgoing_letter'])`, visible, hidden, outgoing)
 	execSQL(t, db, `INSERT INTO department_nomenclature(department_id,nomenclature_id) VALUES($1,$2)`, department, visible)
 	execSQL(t, db, `INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by,created_at)
 		SELECT md5('incoming-plan-' || n)::uuid,

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,29 +21,37 @@ const (
 	numberingModeManualOnly     = "manual_only"
 )
 
-func resolveRegistrationNumberTx(tx *sql.Tx, kind models.DocumentKind, nomenclatureID uuid.UUID, requestedNumber string) (string, error) {
-	var index, separator, numberingMode, kindCode string
-	var nextNumber int
-	var isActive bool
+func lockRegistrationCaseTx(tx *sql.Tx, kind models.DocumentKind, nomenclatureID uuid.UUID) (*models.Nomenclature, error) {
+	var item models.Nomenclature
+
 	if err := tx.QueryRow(`
-		SELECT index, separator, numbering_mode, next_number, kind_code, is_active
+		SELECT index, separator, numbering_mode, next_number, kind_codes, is_active
 		FROM nomenclature
 		WHERE id = $1
 		FOR UPDATE
-	`, nomenclatureID).Scan(&index, &separator, &numberingMode, &nextNumber, &kindCode, &isActive); err != nil {
+	`, nomenclatureID).Scan(&item.Index, &item.Separator, &item.NumberingMode, &item.NextNumber, pq.Array(&item.KindCodes), &item.IsActive); err != nil {
 		if err == sql.ErrNoRows {
-			return "", models.NewNotFound("номенклатура не найдена")
+			return nil, models.NewNotFound("номенклатура не найдена")
 		}
-		return "", fmt.Errorf("failed to lock nomenclature: %w", err)
+		return nil, fmt.Errorf("failed to lock nomenclature: %w", err)
 	}
 
-	if kindCode != string(kind) {
-		return "", models.NewBadRequest("выберите номенклатуру для нужного вида документа")
+	if !slices.Contains(item.KindCodes, string(kind)) {
+		return nil, models.NewBadRequest("выберите номенклатуру для нужного вида документа")
 	}
-	if !isActive {
-		return "", models.NewBadRequest("выберите действующее дело номенклатуры")
+	if !item.IsActive {
+		return nil, models.NewBadRequest("выберите действующее дело номенклатуры")
 	}
 
+	return &item, nil
+}
+
+func resolveRegistrationNumberTx(tx *sql.Tx, kind models.DocumentKind, nomenclatureID uuid.UUID, requestedNumber string) (string, error) {
+	item, err := lockRegistrationCaseTx(tx, kind, nomenclatureID)
+	if err != nil {
+		return "", err
+	}
+	index, separator, numberingMode, nextNumber := item.Index, item.Separator, item.NumberingMode, item.NextNumber
 	number := strings.TrimSpace(requestedNumber)
 	if numberingMode == numberingModeManualOnly {
 		if number == "" {
@@ -68,26 +77,11 @@ func resolveAdminRegistrationNumberTx(tx *sql.Tx, kind models.DocumentKind, nome
 		return resolveRegistrationNumberTx(tx, kind, nomenclatureID, "")
 	}
 
-	var index, separator, numberingMode, kindCode string
-	var nextNumber int
-	var isActive bool
-	if err := tx.QueryRow(`
-		SELECT index, separator, numbering_mode, next_number, kind_code, is_active
-		FROM nomenclature
-		WHERE id = $1
-		FOR UPDATE
-	`, nomenclatureID).Scan(&index, &separator, &numberingMode, &nextNumber, &kindCode, &isActive); err != nil {
-		if err == sql.ErrNoRows {
-			return "", models.NewNotFound("номенклатура не найдена")
-		}
-		return "", fmt.Errorf("failed to lock nomenclature: %w", err)
+	item, err := lockRegistrationCaseTx(tx, kind, nomenclatureID)
+	if err != nil {
+		return "", err
 	}
-	if kindCode != string(kind) {
-		return "", models.NewBadRequest("выберите номенклатуру для нужного вида документа")
-	}
-	if !isActive {
-		return "", models.NewBadRequest("выберите действующее дело номенклатуры")
-	}
+	index, separator, numberingMode, nextNumber := item.Index, item.Separator, item.NumberingMode, item.NextNumber
 	if override.Number < 1 {
 		return "", models.NewBadRequest("укажите номер документа больше 0")
 	}
@@ -97,7 +91,7 @@ func resolveAdminRegistrationNumberTx(tx *sql.Tx, kind models.DocumentKind, nome
 		if strings.TrimSpace(override.Suffix) != "" {
 			return "", models.NewBadRequest("для вставки со сдвигом укажите номер без литеры")
 		}
-		if err := shiftRegistrationNumbersTx(tx, kind, nomenclatureID, index, separator, numberingMode, override.Number); err != nil {
+		if err := shiftRegistrationNumbersTx(tx, nomenclatureID, index, separator, numberingMode, override.Number); err != nil {
 			return "", err
 		}
 		if override.Number >= nextNumber {
@@ -152,15 +146,14 @@ func formatDocumentNumberWithSuffix(index, separator, numberingMode string, numb
 	}
 }
 
-func shiftRegistrationNumbersTx(tx *sql.Tx, kind models.DocumentKind, nomenclatureID uuid.UUID, index, separator, numberingMode string, startNumber int) error {
+func shiftRegistrationNumbersTx(tx *sql.Tx, nomenclatureID uuid.UUID, index, separator, numberingMode string, startNumber int) error {
 	rows, err := tx.Query(`
 		SELECT id, registration_number
 		FROM documents
-		WHERE kind = $1
-			AND nomenclature_id = $2
+		WHERE nomenclature_id = $1
 		ORDER BY registration_number DESC
 		FOR UPDATE
-	`, kind, nomenclatureID)
+	`, nomenclatureID)
 	if err != nil {
 		return fmt.Errorf("failed to lock documents for number shift: %w", err)
 	}

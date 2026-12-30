@@ -55,7 +55,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	token := loginBody.AccessToken
 	year := time.Now().In(models.OrganizationLocation()).Year()
 
-	createBody := fmt.Sprintf(`{"name":"Incoming","index":"01-01","year":%d,"kindCode":"incoming_letter","separator":"/","numberingMode":"index_and_number","startNumber":1}`, year)
+	createBody := fmt.Sprintf(`{"name":"Incoming","index":"01-01","year":%d,"kindCodes":["incoming_letter","outgoing_letter"],"separator":"/","numberingMode":"index_and_number","startNumber":1}`, year)
 	create := httptest.NewRequest(http.MethodPost, "/api/v1/nomenclature", strings.NewReader(createBody))
 	create.Header.Set("Authorization", "Bearer "+token)
 	createResult := httptest.NewRecorder()
@@ -68,7 +68,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	require.NoError(t, json.NewDecoder(createResult.Body).Decode(&created))
 	require.Equal(t, 1, created.NextNumber)
 
-	active := httptest.NewRequest(http.MethodGet, "/api/v1/nomenclature/active?kindCode=incoming_letter", nil)
+	active := httptest.NewRequest(http.MethodGet, "/api/v1/nomenclature/active?kindCode=outgoing_letter", nil)
 	active.Header.Set("Authorization", "Bearer "+token)
 	activeResult := httptest.NewRecorder()
 	api.Handler().ServeHTTP(activeResult, active)
@@ -79,7 +79,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	_, err = db.Exec(`UPDATE nomenclature SET next_number = $1 WHERE id = $2`, nextNumber, created.ID)
 	require.NoError(t, err)
 
-	updateBody := fmt.Sprintf(`{"name":"Incoming updated","index":"01-02","year":%d,"kindCode":"incoming_letter","separator":"-","numberingMode":"number_only","isActive":false}`, year)
+	updateBody := fmt.Sprintf(`{"name":"Incoming updated","index":"01-02","year":%d,"kindCodes":["incoming_letter"],"separator":"-","numberingMode":"number_only","isActive":false}`, year)
 	update := httptest.NewRequest(http.MethodPatch, "/api/v1/nomenclature/"+created.ID, strings.NewReader(updateBody))
 	update.Header.Set("Authorization", "Bearer "+token)
 	updateResult := httptest.NewRecorder()
@@ -88,7 +88,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 
 	var updated dto.Nomenclature
 	require.NoError(t, json.NewDecoder(updateResult.Body).Decode(&updated))
-	expected := dto.Nomenclature{ID: created.ID, Name: "Incoming updated", Index: "01-02", Year: year, KindCode: "incoming_letter", Separator: "", NumberingMode: "number_only", NextNumber: nextNumber}
+	expected := dto.Nomenclature{ID: created.ID, Name: "Incoming updated", Index: "01-02", Year: year, KindCodes: []string{"incoming_letter"}, Separator: "", NumberingMode: "number_only", NextNumber: nextNumber}
 	require.Equal(t, expected, updated)
 	persisted, err := nomenclature.GetByID(uuid.MustParse(created.ID))
 	require.NoError(t, err)
@@ -139,7 +139,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	require.NoError(t, auditRows.Err())
 	require.ElementsMatch(t, []string{"NOMENCLATURE_CREATE", "NOMENCLATURE_UPDATE", "NOMENCLATURE_DELETE"}, actions)
 
-	used, err := nomenclature.CreateWithOutbox("Used case", "04-01", year, "incoming_letter", "/", "index_and_number", 2, nil)
+	used, err := nomenclature.CreateWithOutbox("Used case", "04-01", year, []string{"incoming_letter"}, "/", "index_and_number", 2, nil)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by)
 		VALUES ('incoming_letter', $1, '04-01/1', $2, 'Письмо', 'Registered document', $3)`, used.ID, time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC), userID)
@@ -148,7 +148,7 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 		year int
 		kind string
 	}{{year + 1, "incoming_letter"}, {year, "outgoing_letter"}} {
-		body := fmt.Sprintf(`{"name":"Used case","index":"04-01","year":%d,"kindCode":%q,"separator":"/","numberingMode":"index_and_number","isActive":true}`, change.year, change.kind)
+		body := fmt.Sprintf(`{"name":"Used case","index":"04-01","year":%d,"kindCodes":[%q],"separator":"/","numberingMode":"index_and_number","isActive":true}`, change.year, change.kind)
 		request := httptest.NewRequest(http.MethodPatch, "/api/v1/nomenclature/"+used.ID.String(), strings.NewReader(body))
 		request.Header.Set("Authorization", "Bearer "+token)
 		response := httptest.NewRecorder()
@@ -161,4 +161,13 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE deduplication_key LIKE $1`, "nomenclature:"+used.ID.String()+":update:%").Scan(&effects))
 	require.Zero(t, effects)
 
+	for _, codes := range [][]string{{"incoming_letter", "outgoing_letter"}, {"incoming_letter"}} {
+		updated, err := nomenclature.UpdateWithOutbox(used.ID, used.Name, used.Index, year, codes, "/", "index_and_number", true, nil)
+		require.NoError(t, err)
+		require.Equal(t, codes, updated.KindCodes)
+		require.Equal(t, 2, updated.NextNumber)
+		items, err := nomenclature.GetAll(year, "outgoing_letter")
+		require.NoError(t, err)
+		require.Len(t, items, len(codes)-1)
+	}
 }

@@ -37,7 +37,7 @@ test('settings and registration refresh nomenclature at the organization New Yea
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-31T18:59:59Z'));
     const previousYear = deferred<{ id: string; name: string }[]>();
-    const getAll = vi.fn().mockReturnValueOnce(previousYear.promise).mockResolvedValue([{ id: 'new', name: 'Дело нового года' }]);
+    const getAll = vi.fn().mockReturnValueOnce(previousYear.promise).mockResolvedValue([{ id: 'new', name: 'Дело нового года', kindCodes: ['incoming_letter'] }]);
     const getActive = vi.fn().mockResolvedValue([]);
     installWailsMock({ NomenclatureService: { GetAll: getAll, GetActiveForKind: getActive } });
     const settings = renderWithApp(<NomenclatureTab />);

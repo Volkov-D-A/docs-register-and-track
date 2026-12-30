@@ -24,7 +24,7 @@ func TestReportingAggregatesIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic,department_id) VALUES($1,'report-user','hash','Report','User',true,$2)`, user, department)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Letters','R',2026,'incoming_letter')`, nomenclature)
+	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Letters','R',2026,ARRAY['incoming_letter'])`, nomenclature)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO organizations(id,name) VALUES($1,'First'),($2,'Second')`, firstOrg, secondOrg)
 	require.NoError(t, err)
@@ -128,7 +128,7 @@ func TestReportingRejectsTooManyAggregateRowsIntegration(t *testing.T) {
 	db := database.Wrap(sqlDB)
 	user := insertIntegrationUser(t, sqlDB, "report-volume")
 	nom := uuid.New()
-	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Volume','VOL',2026,'outgoing_letter')`, nom)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Volume','VOL',2026,ARRAY['outgoing_letter'])`, nom)
 	execSQL(t, sqlDB, `INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('outgoing_letter','user',$1,'register')`, user.String())
 	execSQL(t, sqlDB, `INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
 		SELECT md5('doc-'||n)::uuid,'outgoing_letter',$1,'VOL-'||n,'2026-10-01','Письмо','Volume',$2

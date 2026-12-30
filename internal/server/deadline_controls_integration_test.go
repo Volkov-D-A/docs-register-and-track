@@ -50,9 +50,9 @@ func newDeadlineFixture(t *testing.T) *deadlineFixture {
 		require.NoError(t, err)
 	}
 	f.incomingNomenclature, f.outgoingNomenclature = uuid.New(), uuid.New()
-	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES
-		($1,'Incoming','deadline-in',2026,'incoming_letter'),
-		($2,'Outgoing','deadline-out',2026,'outgoing_letter')`, f.incomingNomenclature, f.outgoingNomenclature)
+	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES
+		($1,'Incoming','deadline-in',2026,ARRAY['incoming_letter']),
+		($2,'Outgoing','deadline-out',2026,ARRAY['outgoing_letter'])`, f.incomingNomenclature, f.outgoingNomenclature)
 	require.NoError(t, err)
 	for i := range f.docs {
 		f.docs[i] = uuid.New()

@@ -136,11 +136,54 @@ describe('document registration frontend flow', () => {
     expect(update.mock.calls[5][1].idempotencyKey).not.toBe(update.mock.calls[4][1].idempotencyKey);
   });
 
+  test('adds a second kind to a case without sending a new start number', async () => {
+    const update = vi.fn().mockResolvedValue({});
+    installWailsMock({
+      NomenclatureService: { Update: update, GetAll: vi.fn().mockResolvedValue([
+        { id: 'shared', name: 'Переписка', index: '01', year: 2026, separator: '/', numberingMode: 'index_and_number',
+          kindCodes: ['incoming_letter'], nextNumber: 8, isActive: true },
+      ]) },
+    });
+    const user = userEvent.setup();
+    renderWithApp(<NomenclatureTab />);
+    await user.click(await screen.findByTitle('Редактировать правило нумерации'));
+    await user.click(await screen.findByRole('combobox', { name: 'Виды документов' }));
+    await user.click(await screen.findByText('Исходящее письмо', { selector: '.ant-select-item-option-content' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: /^(OK|ОК)$/i }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(
+      'shared', 'Переписка', '01', 2026, ['incoming_letter', 'outgoing_letter'], '/', 'index_and_number', true,
+    ));
+  });
+
+  test('requires a kind for an administrative draft in a shared case', async () => {
+    const createDraft = vi.fn().mockResolvedValue({ id: 'draft-1' });
+    installWailsMock({
+      NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
+        { id: 'shared', name: 'Переписка', index: '01', kindCodes: ['incoming_letter', 'outgoing_letter'], nextNumber: 8, isActive: true },
+      ]) },
+      DocumentRegistrationService: { CreateAdminDraft: createDraft },
+    });
+    const user = userEvent.setup();
+    renderWithApp(<NomenclatureTab />);
+    await user.click(await screen.findByTitle('Создать документ с особым номером'));
+    const submit = await screen.findByRole('button', { name: 'Создать черновик' });
+    await user.click(submit);
+    expect(await screen.findByText('Выберите вид документа')).toBeInTheDocument();
+    expect(createDraft).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('combobox', { name: 'Вид документа' }));
+    await user.click(await screen.findByText('Исходящее письмо', { selector: '.ant-select-item-option-content' }));
+    await user.click(submit);
+    await waitFor(() => expect(createDraft).toHaveBeenCalledWith('outgoing_letter', expect.objectContaining({
+      nomenclatureId: 'shared', adminNumberOverride: expect.objectContaining({ number: 8 }),
+    })));
+  });
+
   test('reuses a draft key after a lost response and creates a new key when reopened', async () => {
     const createDraft = vi.fn().mockRejectedValueOnce(new Error('response lost')).mockResolvedValue({ id: 'draft-1' });
     installWailsMock({
       NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
-        { id: 'case-1', name: 'Incoming', index: '01', kindCode: 'incoming_letter', nextNumber: 7, isActive: true },
+        { id: 'case-1', name: 'Incoming', index: '01', kindCodes: ['incoming_letter'], nextNumber: 7, isActive: true },
       ]) },
       DocumentRegistrationService: { CreateAdminDraft: createDraft },
     });

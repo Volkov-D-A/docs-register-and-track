@@ -74,7 +74,7 @@ func TestBuiltServerControlsIntegration(t *testing.T) {
 		require.NoError(t, err)
 		_, err = db.Exec(`INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('outgoing_letter','user',$1,'register'),('outgoing_letter','user',$1,'control_deadlines')`, user.String())
 		require.NoError(t, err)
-		_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Outgoing','OUT',2026,'outgoing_letter')`, nom)
+		_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Outgoing','OUT',2026,ARRAY['outgoing_letter'])`, nom)
 		require.NoError(t, err)
 		_, err = db.Exec(`INSERT INTO organizations(id,name) VALUES($1,'Control Organization')`, org)
 		require.NoError(t, err)

@@ -36,8 +36,8 @@ func TestDocumentRegistrationIdempotencyIntegration(t *testing.T) {
 		VALUES ($1, 'regression_user', 'hash', 'Regression', 'User', TRUE)
 	`, userID)
 	execSQL(t, sqlDB, `
-		INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode, next_number)
-		VALUES ($1, 'Regression outgoing', '01-01', 2026, 'outgoing_letter', '/', 'index_and_number', 1)
+		INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode, next_number)
+		VALUES ($1, 'Regression outgoing', '01-01', 2026, ARRAY['outgoing_letter'], '/', 'index_and_number', 1)
 	`, nomID)
 	execSQL(t, sqlDB, `
 		INSERT INTO organizations (id, name)
@@ -146,8 +146,8 @@ func TestDocumentRegistrationConcurrencyIntegration(t *testing.T) {
 		VALUES ($1, 'concurrent_user', 'hash', 'Concurrent', 'User', TRUE)
 	`, userID)
 	execSQL(t, sqlDB, `
-		INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode, next_number)
-		VALUES ($1, 'Concurrent outgoing', '02-02', 2026, 'outgoing_letter', '/', 'index_and_number', 1)
+		INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode, next_number)
+		VALUES ($1, 'Concurrent letters', '02-02', 2026, ARRAY['outgoing_letter','incoming_letter'], '/', 'index_and_number', 1)
 	`, nomID)
 	execSQL(t, sqlDB, `
 		INSERT INTO organizations (id, name)
@@ -166,6 +166,8 @@ func TestDocumentRegistrationConcurrencyIntegration(t *testing.T) {
 		Addressee:       "Addressee",
 	}
 
+	incoming := NewIncomingDocumentRepository(db)
+	incoming.SetOutbox(NewOutboxRepository(db))
 	const workers = 8
 	var wg sync.WaitGroup
 	errs := make(chan error, workers)
@@ -175,6 +177,19 @@ func TestDocumentRegistrationConcurrencyIntegration(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			if i%2 == 1 {
+				doc, err := incoming.CreateWithJournal(models.CreateIncomingDocRequest{
+					NomenclatureID: nomID, CreatedBy: userID, IdempotencyKey: uuid.New(), CommandHash: "incoming-hash",
+					IncomingDate: baseReq.OutgoingDate, DocumentTypeID: models.DocumentTypeLetter, Content: fmt.Sprintf("incoming-%d", i), PagesCount: 1,
+					Correspondents: []models.DocumentCorrespondentRegistration{{RegistrationNumber: fmt.Sprint(i), RegistrationDate: baseReq.OutgoingDate, CorrespondentOrgID: orgID, Position: 1}},
+				}, "CREATE", "Created %s")
+				if err != nil {
+					errs <- err
+					return
+				}
+				numbers <- doc.IncomingNumber
+				return
+			}
 			req := baseReq
 			req.IdempotencyKey = uuid.New()
 			req.Content = fmt.Sprintf("different-key-%d", i)
@@ -206,7 +221,7 @@ func TestDocumentRegistrationConcurrencyIntegration(t *testing.T) {
 		t.Fatalf("parallel numbers = %v, want %v", gotNumbers, wantNumbers)
 	}
 	assertScalar(t, sqlDB, `SELECT next_number FROM nomenclature WHERE id = $1`, []any{nomID}, 9)
-	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1 AND kind = 'outgoing_letter'`, []any{userID}, workers)
+	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1 AND kind = 'outgoing_letter'`, []any{userID}, workers/2)
 
 	sharedKey := uuid.New()
 	sharedReq := baseReq
@@ -252,7 +267,37 @@ func TestDocumentRegistrationConcurrencyIntegration(t *testing.T) {
 		}
 	}
 	assertScalar(t, sqlDB, `SELECT next_number FROM nomenclature WHERE id = $1`, []any{nomID}, 10)
-	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1 AND kind = 'outgoing_letter'`, []any{userID}, workers+1)
+	assertScalar(t, sqlDB, `SELECT COUNT(*) FROM documents WHERE created_by = $1 AND kind = 'outgoing_letter'`, []any{userID}, workers/2+1)
+
+	var originalIDs pq.StringArray
+	require.NoError(t, sqlDB.QueryRow(`SELECT array_agg(id::text ORDER BY split_part(registration_number,'/',2)::int) FROM documents WHERE nomenclature_id=$1`, nomID).Scan(&originalIDs))
+	department := uuid.New()
+	execSQL(t, sqlDB, `INSERT INTO departments(id,name) VALUES($1,'Letters')`, department)
+	execSQL(t, sqlDB, `UPDATE users SET department_id=$1 WHERE id=$2`, department, userID)
+	access := NewDocumentAccessRepository(db)
+	var documentIDs []uuid.UUID
+	for _, id := range originalIDs {
+		documentIDs = append(documentIDs, uuid.MustParse(id))
+	}
+	before, err := access.GetReadableDocumentIDs(userID, documentIDs)
+	require.NoError(t, err)
+	require.Empty(t, before)
+	execSQL(t, sqlDB, `INSERT INTO department_nomenclature(department_id,nomenclature_id) VALUES($1,$2)`, department, nomID)
+	after, err := access.GetReadableDocumentIDs(userID, documentIDs)
+	require.NoError(t, err)
+	require.Len(t, after, workers+1)
+
+	// Inserting before the first letter must move every existing number, including incoming ones.
+	insert := baseReq
+	insert.IdempotencyKey = uuid.New()
+	insert.Content = "admin insert"
+	insert.AdminNumberOverride = &models.AdminNumberOverride{Mode: models.AdminNumberModeInsertShift, Number: 1}
+	draft, err := repo.CreateWithJournal(insert, "CREATE", "Created %s")
+	require.NoError(t, err)
+	require.Equal(t, "02-02/1", draft.OutgoingNumber)
+	assertScalar(t, sqlDB, `SELECT next_number FROM nomenclature WHERE id=$1`, []any{nomID}, 11)
+	assertScalar(t, sqlDB, `SELECT count(*) FROM documents d JOIN unnest($1::uuid[]) WITH ORDINALITY AS o(id,num) ON d.id=o.id
+		WHERE d.registration_number='02-02/'||(o.num+1)`, []any{originalIDs}, workers+1)
 }
 
 // TestOutboxClaimConcurrencyIntegration verifies the mutual exclusion that a
@@ -323,8 +368,8 @@ func TestJournalRetentionFKIntegration(t *testing.T) {
 		VALUES ($1, 'retention_user', 'hash', 'Retention', 'User', TRUE)
 	`, userID)
 	execSQL(t, sqlDB, `
-		INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode, next_number)
-		VALUES ($1, 'Retention outgoing', '03-03', 2026, 'outgoing_letter', '/', 'index_and_number', 1)
+		INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode, next_number)
+		VALUES ($1, 'Retention outgoing', '03-03', 2026, ARRAY['outgoing_letter'], '/', 'index_and_number', 1)
 	`, nomID)
 	execSQL(t, sqlDB, `
 		INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ($1, 'outgoing_letter', $2, '03-03/1', DATE '2026-05-28', $3, 'retention', 1, $4)`,
@@ -374,8 +419,8 @@ func TestDatabaseConstraintsIntegration(t *testing.T) {
 		VALUES ($1, 'Constraint Org')
 	`, orgID)
 	execSQL(t, sqlDB, `
-		INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode, next_number)
-		VALUES ($1, 'Constraint outgoing', '04-04', 2026, 'outgoing_letter', '/', 'index_and_number', 1)
+		INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode, next_number)
+		VALUES ($1, 'Constraint outgoing', '04-04', 2026, ARRAY['outgoing_letter'], '/', 'index_and_number', 1)
 	`, nomID)
 	execSQL(t, sqlDB, `
 		INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ($1, 'outgoing_letter', $2, '04-04/1', DATE '2026-05-28', $3, 'constraint', 1, $4)`,
@@ -390,14 +435,14 @@ func TestDatabaseConstraintsIntegration(t *testing.T) {
 	require.Equal(t, "idx_documents_case_registration_number", pgErr.Constraint)
 
 	incomingNom := uuid.New()
-	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Constraint incoming','04-04-IN',2026,'incoming_letter')`, incomingNom)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Constraint incoming','04-04-IN',2026,ARRAY['incoming_letter'])`, incomingNom)
 	execSQL(t, sqlDB, `INSERT INTO documents(kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
 		VALUES('incoming_letter',$1,'04-04/1','2026-05-28',$2,'another kind',$3)`, incomingNom, models.DocumentTypeLetter, userID)
 	otherCase := uuid.New()
-	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Other outgoing','04-04',2026,'outgoing_letter')`, otherCase)
-	_, err = sqlDB.Exec(`INSERT INTO nomenclature(name,index,year,kind_code) VALUES('Other outgoing','another',2026,'outgoing_letter')`)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Other outgoing','04-04',2026,ARRAY['outgoing_letter'])`, otherCase)
+	_, err = sqlDB.Exec(`INSERT INTO nomenclature(name,index,year,kind_codes) VALUES('Other outgoing','another',2026,ARRAY['outgoing_letter'])`)
 	require.ErrorAs(t, err, &pgErr)
-	require.Equal(t, "nomenclature_name_year_kind", pgErr.Constraint)
+	require.Equal(t, "nomenclature_name_year_outgoing_letter", pgErr.Constraint)
 	execSQL(t, sqlDB, `
 		INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ('outgoing_letter', $1, '04-04/1', DATE '2026-05-28', $2, 'another case', 1, $3)`,
 		otherCase, models.DocumentTypeLetter, userID)
@@ -462,8 +507,8 @@ func TestIndependentCaseNumbersIntegration(t *testing.T) {
 	user := insertIntegrationUser(t, db, "registrar")
 	org := insertOrganization(t, db, "Получатель")
 	cases := []uuid.UUID{uuid.New(), uuid.New()}
-	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_code,numbering_mode)
-        VALUES($1,'Переписка','',2026,'outgoing_letter','number_only'),($2,'Обращения','',2026,'outgoing_letter','number_only')`, cases[0], cases[1])
+	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_codes,numbering_mode)
+        VALUES($1,'Переписка','',2026,ARRAY['outgoing_letter'],'number_only'),($2,'Обращения','',2026,ARRAY['outgoing_letter'],'number_only')`, cases[0], cases[1])
 	execSQL(t, db, "INSERT INTO resolution_authors(name) VALUES('Автор')")
 	register := func(id uuid.UUID, override *models.AdminNumberOverride) *models.OutgoingDocument {
 		doc, err := repo.CreateWithJournal(models.CreateOutgoingDocRequest{

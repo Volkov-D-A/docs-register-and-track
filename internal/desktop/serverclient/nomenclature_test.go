@@ -50,10 +50,10 @@ func TestNomenclatureClientUsesTypedEndpoints(t *testing.T) {
 	items, err = client.ListActiveNomenclature(context.Background(), "incoming_letter")
 	require.NoError(t, err)
 	require.Len(t, items, 1)
-	created, err := client.CreateNomenclature(context.Background(), "Incoming", "01-01", 2026, "incoming_letter", "/", "index_and_number", 1)
+	created, err := client.CreateNomenclature(context.Background(), "Incoming", "01-01", 2026, []string{"incoming_letter"}, "/", "index_and_number", 1)
 	require.NoError(t, err)
 	assert.Equal(t, id, created.ID)
-	updated, err := client.UpdateNomenclature(context.Background(), id, "Updated", "01-02", 2026, "incoming_letter", "-", "number_only", false)
+	updated, err := client.UpdateNomenclature(context.Background(), id, "Updated", "01-02", 2026, []string{"incoming_letter"}, "-", "number_only", false)
 	require.NoError(t, err)
 	assert.Equal(t, "Updated", updated.Name)
 	require.NoError(t, client.DeleteNomenclature(context.Background(), id))
@@ -66,7 +66,7 @@ func TestNomenclatureClientRejectsInvalidIDBeforeRequest(t *testing.T) {
 		return response(http.StatusInternalServerError, ""), nil
 	})
 
-	updated, err := client.UpdateNomenclature(context.Background(), "invalid", "Name", "01", 2026, "incoming_letter", "/", "index_and_number", true)
+	updated, err := client.UpdateNomenclature(context.Background(), "invalid", "Name", "01", 2026, []string{"incoming_letter"}, "/", "index_and_number", true)
 	assert.Nil(t, updated)
 	require.Error(t, err)
 	require.Error(t, client.DeleteNomenclature(context.Background(), "invalid"))

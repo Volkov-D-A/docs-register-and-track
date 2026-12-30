@@ -23,12 +23,12 @@ func TestNomenclatureRepository_GetAll(t *testing.T) {
 	repo := NewNomenclatureRepository(database.Wrap(db))
 
 	t.Run("without filters", func(t *testing.T) {
-		query := `SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
+		query := `SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
 		FROM nomenclature WHERE 1=1 ORDER BY index`
 
 		rows := sqlmock.NewRows([]string{
-			"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active",
-		}).AddRow(uuid.New(), "Офис", "01-01", 2024, "incoming_letter", "/", "index_and_number", 1, true)
+			"id", "name", "index", "year", "kind_codes", "separator", "numbering_mode", "next_number", "is_active",
+		}).AddRow(uuid.New(), "Офис", "01-01", 2024, `{"incoming_letter"}`, "/", "index_and_number", 1, true)
 
 		mock.ExpectQuery(regexp.QuoteMeta(query)).WillReturnRows(rows)
 
@@ -39,12 +39,12 @@ func TestNomenclatureRepository_GetAll(t *testing.T) {
 	})
 
 	t.Run("with filters", func(t *testing.T) {
-		query := `SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
-		FROM nomenclature WHERE 1=1 AND year = \$1 AND kind_code = \$2 ORDER BY index`
+		query := `SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
+		FROM nomenclature WHERE 1=1 AND year = \$1 AND \$2 = ANY\(kind_codes\) ORDER BY index`
 
 		rows := sqlmock.NewRows([]string{
-			"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active",
-		}).AddRow(uuid.New(), "Офис", "01-01", 2024, "incoming_letter", "/", "index_and_number", 1, true)
+			"id", "name", "index", "year", "kind_codes", "separator", "numbering_mode", "next_number", "is_active",
+		}).AddRow(uuid.New(), "Офис", "01-01", 2024, `{"incoming_letter"}`, "/", "index_and_number", 1, true)
 
 		mock.ExpectQuery(query).WithArgs(2024, "incoming_letter").WillReturnRows(rows)
 
@@ -64,13 +64,13 @@ func TestNomenclatureRepository_GetByID(t *testing.T) {
 	repo := NewNomenclatureRepository(database.Wrap(db))
 	id := uuid.New()
 
-	query := `SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
+	query := `SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
 		FROM nomenclature WHERE id = \$1`
 
 	t.Run("found", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{
-			"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active",
-		}).AddRow(id, "Офис", "01-01", 2024, "incoming_letter", "/", "index_and_number", 1, true)
+			"id", "name", "index", "year", "kind_codes", "separator", "numbering_mode", "next_number", "is_active",
+		}).AddRow(id, "Офис", "01-01", 2024, `{"incoming_letter"}`, "/", "index_and_number", 1, true)
 
 		mock.ExpectQuery(query).WithArgs(id).WillReturnRows(rows)
 
@@ -100,21 +100,21 @@ func TestNomenclatureRepository_Create(t *testing.T) {
 	repo := NewNomenclatureRepository(database.Wrap(db))
 	id := uuid.New()
 
-	createQuery := `INSERT INTO nomenclature \(name, index, year, kind_code, separator, numbering_mode, next_number\)
+	createQuery := `INSERT INTO nomenclature \(name, index, year, kind_codes, separator, numbering_mode, next_number\)
 		VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7\)
 		RETURNING id`
 	mock.ExpectBegin()
-	mock.ExpectQuery(createQuery).WithArgs("Тест", "02-12", 2025, "outgoing_letter", "-", "number_only", 7).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
+	mock.ExpectQuery(createQuery).WithArgs("Тест", "02-12", 2025, `{"outgoing_letter"}`, "-", "number_only", 7).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(id))
 
-	getQuery := `SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
+	getQuery := `SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
 		FROM nomenclature WHERE id = \$1`
 	mock.ExpectCommit()
 	mock.ExpectQuery(getQuery).WithArgs(id).WillReturnRows(
-		sqlmock.NewRows([]string{"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active"}).
-			AddRow(id, "Тест", "02-12", 2025, "outgoing_letter", "-", "number_only", 7, true),
+		sqlmock.NewRows([]string{"id", "name", "index", "year", "kind_codes", "separator", "numbering_mode", "next_number", "is_active"}).
+			AddRow(id, "Тест", "02-12", 2025, `{"outgoing_letter"}`, "-", "number_only", 7, true),
 	)
 
-	item, err := repo.CreateWithOutbox("Тест", "02-12", 2025, "outgoing_letter", "-", "number_only", 7, nil)
+	item, err := repo.CreateWithOutbox("Тест", "02-12", 2025, []string{"outgoing_letter"}, "-", "number_only", 7, nil)
 	require.NoError(t, err)
 	require.NotNil(t, item)
 	assert.Equal(t, id, item.ID)
@@ -131,11 +131,11 @@ func TestNomenclatureRepositoryCreateWithOutboxRollsBackOnEnqueueFailure(t *test
 	event := models.OutboxEvent{EventType: models.OutboxEventAudit, DeduplicationKey: "nomenclature:test:create", Payload: `{}`}
 
 	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO nomenclature`).WithArgs("Дело", "01-01", 2026, "incoming_letter", "/", "manual_only", 1).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
+	mock.ExpectQuery(`INSERT INTO nomenclature`).WithArgs("Дело", "01-01", 2026, `{"incoming_letter"}`, "/", "manual_only", 1).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(event.EventType, event.DeduplicationKey, event.Payload).WillReturnError(assert.AnError)
 	mock.ExpectRollback()
 
-	_, err = repo.CreateWithOutbox("Дело", "01-01", 2026, "incoming_letter", "/", "manual_only", 1, []models.OutboxEvent{event})
+	_, err = repo.CreateWithOutbox("Дело", "01-01", 2026, []string{"incoming_letter"}, "/", "manual_only", 1, []models.OutboxEvent{event})
 	require.ErrorIs(t, err, assert.AnError)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -149,19 +149,19 @@ func TestNomenclatureRepository_Update(t *testing.T) {
 	repo := NewNomenclatureRepository(database.Wrap(db))
 	id := uuid.New()
 
-	updateQuery := `UPDATE nomenclature SET name = \$1, index = \$2, year = \$3, kind_code = \$4, separator = \$5, numbering_mode = \$6, is_active = \$7
-		WHERE id = \$8 RETURNING id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active`
+	updateQuery := `UPDATE nomenclature SET name = \$1, index = \$2, year = \$3, kind_codes = \$4, separator = \$5, numbering_mode = \$6, is_active = \$7
+		WHERE id = \$8 RETURNING id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active`
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT year, kind_code FROM nomenclature WHERE id = \$1 FOR UPDATE`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"year", "kind_code"}).AddRow(2024, "outgoing_letter"))
-	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM documents WHERE nomenclature_id = \$1\)`).WithArgs(id).
+	mock.ExpectQuery(`SELECT year FROM nomenclature WHERE id = \$1 FOR UPDATE`).WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"year"}).AddRow(2024))
+	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM documents WHERE nomenclature_id = \$1`).WithArgs(id, true, `{"outgoing_letter"}`).
 		WillReturnRows(sqlmock.NewRows([]string{"used"}).AddRow(false))
-	mock.ExpectQuery(updateQuery).WithArgs("Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", false, id).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active"}).
-			AddRow(id, "Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", 1, false))
+	mock.ExpectQuery(updateQuery).WithArgs("Обновлено", "02-12", 2025, `{"outgoing_letter"}`, "-", "number_only", false, id).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "index", "year", "kind_codes", "separator", "numbering_mode", "next_number", "is_active"}).
+			AddRow(id, "Обновлено", "02-12", 2025, `{"outgoing_letter"}`, "-", "number_only", 1, false))
 	mock.ExpectCommit()
 
-	item, err := repo.UpdateWithOutbox(id, "Обновлено", "02-12", 2025, "outgoing_letter", "-", "number_only", false, nil)
+	item, err := repo.UpdateWithOutbox(id, "Обновлено", "02-12", 2025, []string{"outgoing_letter"}, "-", "number_only", false, nil)
 	require.NoError(t, err)
 	require.NotNil(t, item)
 	assert.Equal(t, id, item.ID)
@@ -196,14 +196,14 @@ func TestNomenclatureRepository_GetActiveByKind(t *testing.T) {
 
 	repo := NewNomenclatureRepository(database.Wrap(db))
 
-	query := `SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
+	query := `SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
 		FROM nomenclature
-		WHERE kind_code = \$1 AND year = \$2 AND is_active = true
+		WHERE \$1 = ANY\(kind_codes\) AND year = \$2 AND is_active = true
 		ORDER BY index`
 
 	rows := sqlmock.NewRows([]string{
-		"id", "name", "index", "year", "kind_code", "separator", "numbering_mode", "next_number", "is_active",
-	}).AddRow(uuid.New(), "Офис", "01-01", 2024, "incoming_letter", "/", "index_and_number", 1, true)
+		"id", "name", "index", "year", "kind_codes", "separator", "numbering_mode", "next_number", "is_active",
+	}).AddRow(uuid.New(), "Офис", "01-01", 2024, `{"incoming_letter"}`, "/", "index_and_number", 1, true)
 
 	mock.ExpectQuery(query).WithArgs("incoming_letter", 2024).WillReturnRows(rows)
 

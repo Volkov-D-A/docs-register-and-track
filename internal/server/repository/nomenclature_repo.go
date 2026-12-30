@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
@@ -25,7 +26,7 @@ func NewNomenclatureRepository(db *database.DB) *NomenclatureRepository {
 
 // GetAll возвращает список номенклатурных дел, с возможностью фильтрации по году и виду документа.
 func (r *NomenclatureRepository) GetAll(year int, kindCode string) ([]models.Nomenclature, error) {
-	query := `SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
+	query := `SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
 		FROM nomenclature WHERE 1=1`
 	args := []interface{}{}
 	argIdx := 1
@@ -36,7 +37,7 @@ func (r *NomenclatureRepository) GetAll(year int, kindCode string) ([]models.Nom
 		argIdx++
 	}
 	if kindCode != "" {
-		query += fmt.Sprintf(" AND kind_code = $%d", argIdx)
+		query += fmt.Sprintf(" AND $%d = ANY(kind_codes)", argIdx)
 		args = append(args, kindCode)
 		argIdx++
 	}
@@ -54,7 +55,7 @@ func (r *NomenclatureRepository) GetAll(year int, kindCode string) ([]models.Nom
 		var item models.Nomenclature
 		if err := rows.Scan(
 			&item.ID, &item.Name, &item.Index, &item.Year,
-			&item.KindCode, &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
+			pq.Array(&item.KindCodes), &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
 		); err != nil {
 			return nil, err
 		}
@@ -71,11 +72,11 @@ func (r *NomenclatureRepository) GetAll(year int, kindCode string) ([]models.Nom
 func (r *NomenclatureRepository) GetByID(id uuid.UUID) (*models.Nomenclature, error) {
 	item := &models.Nomenclature{}
 	err := r.db.QueryRow(`
-		SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
+		SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
 		FROM nomenclature WHERE id = $1
 	`, id).Scan(
 		&item.ID, &item.Name, &item.Index, &item.Year,
-		&item.KindCode, &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
+		pq.Array(&item.KindCodes), &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -88,7 +89,7 @@ func (r *NomenclatureRepository) GetByID(id uuid.UUID) (*models.Nomenclature, er
 }
 
 // CreateWithOutbox persists the nomenclature item and audit effects atomically.
-func (r *NomenclatureRepository) CreateWithOutbox(name, index string, year int, kindCode, separator, numberingMode string, startNumber int, effects []models.OutboxEvent) (*models.Nomenclature, error) {
+func (r *NomenclatureRepository) CreateWithOutbox(name, index string, year int, kindCodes []string, separator, numberingMode string, startNumber int, effects []models.OutboxEvent) (*models.Nomenclature, error) {
 	if startNumber < 1 {
 		startNumber = 1
 	}
@@ -98,7 +99,10 @@ func (r *NomenclatureRepository) CreateWithOutbox(name, index string, year int, 
 	}
 	defer tx.Rollback()
 	var id uuid.UUID
-	if err := tx.QueryRow(`INSERT INTO nomenclature (name, index, year, kind_code, separator, numbering_mode, next_number) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, name, index, year, kindCode, separator, numberingMode, startNumber).Scan(&id); err != nil {
+	if err := tx.QueryRow(`INSERT INTO nomenclature (name, index, year, kind_codes, separator, numbering_mode, next_number) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, name, index, year, pq.Array(kindCodes), separator, numberingMode, startNumber).Scan(&id); err != nil {
+		if isUniqueViolation(err, "") {
+			return nil, models.NewConflict("дело с таким названием уже существует для одного из выбранных видов в этом году")
+		}
 		return nil, fmt.Errorf("failed to create nomenclature: %w", err)
 	}
 	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
@@ -111,7 +115,7 @@ func (r *NomenclatureRepository) CreateWithOutbox(name, index string, year int, 
 }
 
 // UpdateWithOutbox persists the edit and audit effects atomically.
-func (r *NomenclatureRepository) UpdateWithOutbox(id uuid.UUID, name, index string, year int, kindCode, separator, numberingMode string, isActive bool, effects []models.OutboxEvent) (*models.Nomenclature, error) {
+func (r *NomenclatureRepository) UpdateWithOutbox(id uuid.UUID, name, index string, year int, kindCodes []string, separator, numberingMode string, isActive bool, effects []models.OutboxEvent) (*models.Nomenclature, error) {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return nil, err
@@ -119,31 +123,35 @@ func (r *NomenclatureRepository) UpdateWithOutbox(id uuid.UUID, name, index stri
 	defer tx.Rollback()
 	// Document registration locks the same case before allocating a number.
 	var currentYear int
-	var currentKind string
-	err = tx.QueryRow(`SELECT year, kind_code FROM nomenclature WHERE id = $1 FOR UPDATE`, id).Scan(&currentYear, &currentKind)
+	err = tx.QueryRow(`SELECT year FROM nomenclature WHERE id = $1 FOR UPDATE`, id).Scan(&currentYear)
 	if err == sql.ErrNoRows {
 		return nil, models.NewNotFound("дело номенклатуры не найдено")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to lock nomenclature: %w", err)
 	}
-	if year != currentYear || kindCode != currentKind {
-		var used bool
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM documents WHERE nomenclature_id = $1)`, id).Scan(&used); err != nil {
-			return nil, fmt.Errorf("failed to check nomenclature use: %w", err)
+	var invalidatesDocuments bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM documents WHERE nomenclature_id = $1
+		AND ($2 OR NOT (kind = ANY($3::text[]))))`, id, year != currentYear, pq.Array(kindCodes)).Scan(&invalidatesDocuments); err != nil {
+		return nil, fmt.Errorf("failed to check nomenclature use: %w", err)
+	}
+	if invalidatesDocuments {
+		if year != currentYear {
+			return nil, models.NewConflict("нельзя изменить год дела с зарегистрированными документами")
 		}
-		if used {
-			return nil, models.NewConflict("нельзя изменить год или вид дела с зарегистрированными документами")
-		}
+		return nil, models.NewConflict("нельзя исключить вид документа, уже зарегистрированный в этом деле")
 	}
 
 	item := &models.Nomenclature{}
-	err = tx.QueryRow(`UPDATE nomenclature SET name = $1, index = $2, year = $3, kind_code = $4, separator = $5, numbering_mode = $6, is_active = $7 WHERE id = $8
-		RETURNING id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active`, name, index, year, kindCode, separator, numberingMode, isActive, id).Scan(
+	err = tx.QueryRow(`UPDATE nomenclature SET name = $1, index = $2, year = $3, kind_codes = $4, separator = $5, numbering_mode = $6, is_active = $7 WHERE id = $8
+		RETURNING id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active`, name, index, year, pq.Array(kindCodes), separator, numberingMode, isActive, id).Scan(
 		&item.ID, &item.Name, &item.Index, &item.Year,
-		&item.KindCode, &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
+		pq.Array(&item.KindCodes), &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
 	)
 	if err != nil {
+		if isUniqueViolation(err, "") {
+			return nil, models.NewConflict("дело с таким названием уже существует для одного из выбранных видов в этом году")
+		}
 		return nil, fmt.Errorf("failed to update nomenclature: %w", err)
 	}
 	if err := enqueueOutboxEffects(r.outbox, tx, effects); err != nil {
@@ -182,9 +190,9 @@ func (r *NomenclatureRepository) DeleteWithOutbox(id uuid.UUID, effects []models
 // GetActiveByKind — активные дела по виду документа.
 func (r *NomenclatureRepository) GetActiveByKind(kindCode string, year int) ([]models.Nomenclature, error) {
 	rows, err := r.db.Query(`
-		SELECT id, name, index, year, kind_code, separator, numbering_mode, next_number, is_active
+		SELECT id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active
 		FROM nomenclature
-		WHERE kind_code = $1 AND year = $2 AND is_active = true
+		WHERE $1 = ANY(kind_codes) AND year = $2 AND is_active = true
 		ORDER BY index
 	`, kindCode, year)
 	if err != nil {
@@ -197,7 +205,7 @@ func (r *NomenclatureRepository) GetActiveByKind(kindCode string, year int) ([]m
 		var item models.Nomenclature
 		if err := rows.Scan(
 			&item.ID, &item.Name, &item.Index, &item.Year,
-			&item.KindCode, &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
+			pq.Array(&item.KindCodes), &item.Separator, &item.NumberingMode, &item.NextNumber, &item.IsActive,
 		); err != nil {
 			return nil, err
 		}

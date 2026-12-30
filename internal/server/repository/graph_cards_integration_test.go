@@ -28,7 +28,7 @@ func TestGraphCardReadersLoadOnlyUsedAssociationsIntegration(t *testing.T) {
 	} {
 		nomID, docID := uuid.New(), uuid.New()
 		ids[item.kind] = docID
-		execSQL(t, sqlDB, `INSERT INTO nomenclature (id, name, index, year, kind_code) VALUES ($1, 'Graph card', $2, 2026, $3)`, nomID, item.index, item.kind)
+		execSQL(t, sqlDB, `INSERT INTO nomenclature (id, name, index, year, kind_codes) VALUES ($1, 'Graph card', $2, 2026, ARRAY[$3])`, nomID, item.index, item.kind)
 		execSQL(t, sqlDB, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by) VALUES ($1, $2, $3, $4, '2026-09-01', $5, 'Graph content', $6)`, docID, item.kind, nomID, item.index+"/1", item.docType, userID)
 	}
 	incomingID := ids[models.DocumentKindIncomingLetter]

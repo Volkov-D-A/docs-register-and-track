@@ -21,8 +21,8 @@ func seedMenuBenchmark(b *testing.B, n int) (db *sql.DB, user string) {
 	run := func(q string, args ...any) { execSQL(b, db, q, args...) }
 
 	run(`insert into document_permissions(kind_code,subject_type,subject_key,action) values('outgoing_letter','user',$1,'register')`, user)
-	run(`insert into nomenclature(id,name,index,year,kind_code,separator,numbering_mode)
- select md5(k)::uuid,k,'P'||i,2026,k,'/','index_and_number'
+	run(`insert into nomenclature(id,name,index,year,kind_codes,separator,numbering_mode)
+ select md5(k)::uuid,k,'P'||i,2026,ARRAY[k],'/','index_and_number'
  from unnest(array['outgoing_letter','incoming_letter','citizen_appeal','administrative_order']) with ordinality t(k,i)`)
 	run(`insert into documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,pages_count,created_by)
  select md5(i::text)::uuid,k,md5(k)::uuid,i::text,current_date,typ,'Test',1,$2

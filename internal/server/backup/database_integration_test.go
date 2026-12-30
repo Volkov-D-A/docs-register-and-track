@@ -32,7 +32,7 @@ func TestDatabaseOnlyBackupRestoreIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO user_system_permissions(user_id,permission) VALUES($1,'admin')`, user)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Backup','B',2026,'incoming_letter')`, nom)
+	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Backup','B',2026,ARRAY['incoming_letter'])`, nom)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO documents(id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by) VALUES($1, 'incoming_letter', $2, 'B/1', '2026-10-14', 'Письмо', 'Backup', $3)`, doc, nom, user)
 	require.NoError(t, err)

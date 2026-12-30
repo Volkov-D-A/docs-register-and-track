@@ -204,7 +204,7 @@ func TestReferenceAPIPersistsMutationsWithAuditOutboxIntegration(t *testing.T) {
 
 	t.Run("contact referenced only by incoming letter", func(t *testing.T) {
 		nom, doc, contact := uuid.New(), uuid.New(), uuid.New()
-		_, err := db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Письма','ВХ',2026,'incoming_letter')`, nom)
+		_, err := db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Письма','ВХ',2026,ARRAY['incoming_letter'])`, nom)
 		require.NoError(t, err)
 		_, err = db.Exec(`INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
             VALUES($1,'incoming_letter',$2,'1','2026-01-01','Письмо','Текст',$3)`, doc, nom, userID)

@@ -22,7 +22,7 @@ func MapNomenclature(m *models.Nomenclature) *Nomenclature {
 	if m == nil {
 		return nil
 	}
-	return &Nomenclature{ID: m.ID.String(), Name: m.Name, Index: m.Index, Year: m.Year, KindCode: m.KindCode, Separator: m.Separator, NumberingMode: m.NumberingMode, NextNumber: m.NextNumber, IsActive: m.IsActive}
+	return &Nomenclature{ID: m.ID.String(), Name: m.Name, Index: m.Index, Year: m.Year, KindCodes: m.KindCodes, Separator: m.Separator, NumberingMode: m.NumberingMode, NextNumber: m.NextNumber, IsActive: m.IsActive}
 }
 func MapOrganization(m *models.Organization) *Organization {
 	if m == nil {

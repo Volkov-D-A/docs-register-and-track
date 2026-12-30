@@ -8,7 +8,7 @@ type Nomenclature struct {
 	Name          string    `json:"name"`
 	Index         string    `json:"index"`
 	Year          int       `json:"year"`
-	KindCode      string    `json:"kindCode"`
+	KindCodes     []string  `json:"kindCodes"`
 	Separator     string    `json:"separator"`
 	NumberingMode string    `json:"numberingMode"`
 	NextNumber    int       `json:"nextNumber"`

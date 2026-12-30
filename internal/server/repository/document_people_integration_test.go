@@ -16,8 +16,8 @@ func TestDocumentPeopleRenameAndOrganizationScopeIntegration(t *testing.T) {
 	user, org, otherOrg, nom, doc := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	execSQL(t, db, `INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic) VALUES($1,'user','hash','Иванов','Иван',TRUE)`, user)
 	execSQL(t, db, `INSERT INTO organizations(id,name) VALUES($1,'Первая'),($2,'Вторая')`, org, otherOrg)
-	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_code,numbering_mode) VALUES($1,'Дело','','2026','outgoing_letter','number_only')`, nom)
-	execSQL(t, db, `INSERT INTO nomenclature(name,index,year,kind_code,numbering_mode) VALUES('Другое','','2026','outgoing_letter','manual_only')`)
+	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_codes,numbering_mode) VALUES($1,'Дело','','2026',ARRAY['outgoing_letter'],'number_only')`, nom)
+	execSQL(t, db, `INSERT INTO nomenclature(name,index,year,kind_codes,numbering_mode) VALUES('Другое','','2026',ARRAY['outgoing_letter'],'manual_only')`)
 	execSQL(t, db, `INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by) VALUES($1,'outgoing_letter',$2,'1','2026-01-01','Письмо','Текст',$3)`, doc, nom, user)
 	require.NoError(t, repo.SaveDocumentPerson("authors", uuid.Nil, "Автор", nil))
 	authors, err := repo.ListDocumentPeople("authors", "")
@@ -59,7 +59,7 @@ func TestIncomingSignatoryOrganizationIntegration(t *testing.T) {
 	repo.SetOutbox(NewOutboxRepository(wrapped))
 	user := insertIntegrationUser(t, db, "registrar")
 	nom := uuid.New()
-	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Документы','ВХ',2026,'incoming_letter')`, nom)
+	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Документы','ВХ',2026,ARRAY['incoming_letter'])`, nom)
 	date := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	first := models.DocumentCorrespondentRegistration{RegistrationNumber: "1", RegistrationDate: date, CorrespondentName: "Первая"}
 	second := models.DocumentCorrespondentRegistration{RegistrationNumber: "2", RegistrationDate: date, CorrespondentName: "Вторая"}

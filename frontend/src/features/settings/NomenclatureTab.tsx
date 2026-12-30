@@ -15,12 +15,12 @@ import { dto } from '../../../wailsjs/go/models';
 const NomenclatureTab: React.FC = () => {
   const { message, modal } = App.useApp();
   const [listRevision, setListRevision] = useState(0);
-  const [data, setData] = useState<any[]>([]);
+  const [data, setData] = useState<dto.Nomenclature[]>([]);
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [editItem, setEditItem] = useState<any>(null);
+  const [editItem, setEditItem] = useState<dto.Nomenclature | null>(null);
   const [adminCreateModalOpen, setAdminCreateModalOpen] = useState(false);
-  const [adminCreateItem, setAdminCreateItem] = useState<any>(null);
+  const [adminCreateItem, setAdminCreateItem] = useState<dto.Nomenclature | null>(null);
   const [adminCreateLoading, setAdminCreateLoading] = useState(false);
   const adminCreateSubmitting = useRef(false);
   const { getKey: getAdminCreateKey, reset: resetAdminCreateCommand } = useDocumentCommandKey();
@@ -59,11 +59,11 @@ const NomenclatureTab: React.FC = () => {
     try {
       if (editItem) {
         const { Update } = await import('../../../wailsjs/go/services/NomenclatureService');
-        await Update(editItem.id, values.name, values.index || '', values.year, values.kindCode, indexed ? values.separator : '', values.numberingMode, values.isActive);
+        await Update(editItem.id, values.name, values.index || '', values.year, values.kindCodes, indexed ? values.separator : '', values.numberingMode, values.isActive);
       } else {
         const { Create } = await import('../../../wailsjs/go/services/NomenclatureService');
         const startNumber = typeof values.nextNumber === 'number' ? values.nextNumber : 1;
-        await Create(values.name, values.index || '', values.year, values.kindCode, indexed ? values.separator : '', values.numberingMode, startNumber);
+        await Create(values.name, values.index || '', values.year, values.kindCodes, indexed ? values.separator : '', values.numberingMode, startNumber);
       }
       message.success(editItem ? 'Правило нумерации обновлено' : 'Правило нумерации создано');
       setModalOpen(false);
@@ -94,11 +94,12 @@ const NomenclatureTab: React.FC = () => {
     }
   };
 
-  const openAdminCreate = (record: any) => {
+  const openAdminCreate = (record: dto.Nomenclature) => {
     resetAdminCreateCommand();
     setAdminCreateItem(record);
     adminCreateForm.resetFields();
     adminCreateForm.setFieldsValue({
+      kindCode: record.kindCodes.length === 1 ? record.kindCodes[0] : undefined,
       mode: 'insert_shift',
       number: record.nextNumber || 1,
       suffix: '',
@@ -124,9 +125,9 @@ const NomenclatureTab: React.FC = () => {
           suffix: values.mode === 'literal' ? values.suffix || '' : '',
         },
       };
-      await CreateAdminDraft(adminCreateItem.kindCode, dto.AdminDraftCreateRequest.createFrom({
+      await CreateAdminDraft(values.kindCode, dto.AdminDraftCreateRequest.createFrom({
         ...payload,
-        idempotencyKey: getAdminCreateKey(adminCreateItem.kindCode, payload),
+        idempotencyKey: getAdminCreateKey(values.kindCode, payload),
       }));
       resetAdminCreateCommand();
       message.success('Черновик документа создан');
@@ -147,11 +148,14 @@ const NomenclatureTab: React.FC = () => {
     { title: 'Наименование', dataIndex: 'name', key: 'name' },
     { title: 'Год', dataIndex: 'year', key: 'year', width: 80 },
     {
-      title: 'Вид документа', dataIndex: 'kindCode', key: 'kindCode', width: 160,
-      render: (value: string) => {
-        const meta = getDocumentKindMeta(value);
-        return <Tag color={meta?.color || 'blue'}>{getDocumentKindLabel(value)}</Tag>;
-      },
+      title: 'Виды документов', dataIndex: 'kindCodes', key: 'kindCodes', width: 180,
+      render: (codes: string[]) => (
+        <Space size={4} wrap>
+          {codes.map(code => (
+            <Tag key={code} color={getDocumentKindMeta(code)?.color || 'blue'}>{getDocumentKindLabel(code)}</Tag>
+          ))}
+        </Space>
+      ),
     },
     { title: 'Разделитель', dataIndex: 'separator', key: 'separator', width: 110 },
     {
@@ -169,7 +173,7 @@ const NomenclatureTab: React.FC = () => {
     },
     {
       title: 'Действия', key: 'actions', width: 100,
-      render: (_: any, record: any) => (
+      render: (_: any, record: dto.Nomenclature) => (
         <Space>
           <Button size="small" title="Редактировать правило нумерации" icon={<EditOutlined />} onClick={() => {
             setEditItem(record);
@@ -184,7 +188,7 @@ const NomenclatureTab: React.FC = () => {
             onClick={() => openAdminCreate(record)}
           />
           <Popconfirm
-            title={`Удалить правило нумерации для ${getDocumentKindLabel(record.kindCode)} за ${record.year} год?`}
+            title={`Удалить дело «${record.name}» за ${record.year} год?`}
             description="Это действие нельзя отменить. Новые документы больше не будут использовать это правило."
             okText="Удалить"
             cancelText="Отмена"
@@ -209,7 +213,7 @@ const NomenclatureTab: React.FC = () => {
         <Button type="primary" icon={<PlusOutlined />} onClick={() => {
           setEditItem(null);
           form.resetFields();
-          form.setFieldsValue({ year: currentYear, kindCode: DOCUMENT_KIND_INCOMING_LETTER, separator: '/', numberingMode: 'index_and_number', nextNumber: 1 });
+          form.setFieldsValue({ year: currentYear, kindCodes: [DOCUMENT_KIND_INCOMING_LETTER], separator: '/', numberingMode: 'index_and_number', nextNumber: 1 });
           setModalOpen(true);
         }}>Добавить</Button>
       </Space>
@@ -244,8 +248,13 @@ const NomenclatureTab: React.FC = () => {
           <Form.Item name="year" label="Год" rules={[{ required: true }]}>
             <InputNumber min={2020} max={2030} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="kindCode" label="Вид документа" rules={[{ required: true }]}>
-            <Select>
+          <Form.Item
+            name="kindCodes"
+            label="Виды документов"
+            rules={[{ required: true, type: 'array', min: 1, message: 'Выберите хотя бы один вид документа' }]}
+            extra="Нумерация общая для всех выбранных видов. Подразделения с доступом к делу смогут читать документы всех этих видов."
+          >
+            <Select mode="multiple" optionFilterProp="children">
               {allDocumentKinds.map((kind) => (
                 <Select.Option key={kind.code} value={kind.code}>{kind.label}</Select.Option>
               ))}
@@ -282,7 +291,15 @@ const NomenclatureTab: React.FC = () => {
         confirmLoading={adminCreateLoading}
       >
         <Form form={adminCreateForm} layout="vertical" onFinish={onAdminCreate}>
-          <Form.Item name="mode" label="Сценарий" rules={[{ required: true }]}>
+          <Form.Item name="kindCode" label="Вид документа" rules={[{ required: true, message: 'Выберите вид документа' }]}>
+            <Select
+              disabled={adminCreateItem?.kindCodes.length === 1}
+              options={adminCreateItem?.kindCodes.map(code => ({ value: code, label: getDocumentKindLabel(code) }))}
+            />
+          </Form.Item>
+          <Form.Item name="mode" label="Сценарий" rules={[{ required: true }]}
+            extra={adminCreateItem && adminCreateItem.kindCodes.length > 1 ? 'При встраивании сдвигаются номера всех видов документов этого дела.' : undefined}
+          >
             <Select>
               <Select.Option value="insert_shift">Встраивание со сдвигом</Select.Option>
               <Select.Option value="literal">Литерный номер без сдвига</Select.Option>

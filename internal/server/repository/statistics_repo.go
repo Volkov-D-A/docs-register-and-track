@@ -174,7 +174,7 @@ func (r *StatisticsRepository) nomenclatureOptionsSQL() string {
 		SELECT id::text, CONCAT(index, ' - ', name, ' (', year, ')')
 		FROM nomenclature n
 		WHERE EXISTS(SELECT 1 FROM documents d WHERE d.nomenclature_id=n.id AND ` + r.readPredicate("d") + `)
-		ORDER BY year DESC, kind_code, index, name
+		ORDER BY year DESC, index, name
 	`
 }
 

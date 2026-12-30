@@ -1331,7 +1331,7 @@ export namespace dto {
 	    name: string;
 	    index: string;
 	    year: number;
-	    kindCode: string;
+	    kindCodes: string[];
 	    separator: string;
 	    numberingMode: string;
 	    nextNumber: number;
@@ -1347,7 +1347,7 @@ export namespace dto {
 	        this.name = source["name"];
 	        this.index = source["index"];
 	        this.year = source["year"];
-	        this.kindCode = source["kindCode"];
+	        this.kindCodes = source["kindCodes"];
 	        this.separator = source["separator"];
 	        this.numberingMode = source["numberingMode"];
 	        this.nextNumber = source["nextNumber"];

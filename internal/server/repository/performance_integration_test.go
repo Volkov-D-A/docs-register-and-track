@@ -59,7 +59,7 @@ func seedPerformanceDocuments(tb testing.TB, db *sql.DB, count int) (uuid.UUID, 
 	owner := insertIntegrationUser(tb, db, "performance_owner")
 	execSQL(tb, db, `INSERT INTO document_permissions(kind_code,subject_type,subject_key,action) VALUES('outgoing_letter','user',$1,'register')`, owner.String())
 	nomID, orgID := uuid.New(), uuid.New()
-	execSQL(tb, db, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode) VALUES ($1, 'Performance', 'PF', 2026, 'outgoing_letter', '/', 'index_and_number')`, nomID)
+	execSQL(tb, db, `INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode) VALUES ($1, 'Performance', 'PF', 2026, ARRAY['outgoing_letter'], '/', 'index_and_number')`, nomID)
 	execSQL(tb, db, `INSERT INTO organizations (id, name) VALUES ($1, 'Performance Org')`, orgID)
 	integrationdb.SeedLetterStaff(tb, db, "Signer", "Executor")
 	execSQL(tb, db, "INSERT INTO organization_contacts(organization_id,name) VALUES($1,'Addressee')", orgID)

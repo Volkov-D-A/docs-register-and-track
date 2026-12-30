@@ -16,29 +16,29 @@ import (
 type nomenclatureManagementStore interface {
 	GetAll(int, string) ([]models.Nomenclature, error)
 	GetActiveByKind(string, int) ([]models.Nomenclature, error)
-	CreateWithOutbox(string, string, int, string, string, string, int, []models.OutboxEvent) (*models.Nomenclature, error)
-	UpdateWithOutbox(uuid.UUID, string, string, int, string, string, string, bool, []models.OutboxEvent) (*models.Nomenclature, error)
+	CreateWithOutbox(string, string, int, []string, string, string, int, []models.OutboxEvent) (*models.Nomenclature, error)
+	UpdateWithOutbox(uuid.UUID, string, string, int, []string, string, string, bool, []models.OutboxEvent) (*models.Nomenclature, error)
 	DeleteWithOutbox(uuid.UUID, []models.OutboxEvent) error
 }
 
 type nomenclatureCreateRequest struct {
-	Name          string `json:"name"`
-	Index         string `json:"index"`
-	Year          int    `json:"year"`
-	KindCode      string `json:"kindCode"`
-	Separator     string `json:"separator"`
-	NumberingMode string `json:"numberingMode"`
-	StartNumber   int    `json:"startNumber"`
+	Name          string   `json:"name"`
+	Index         string   `json:"index"`
+	Year          int      `json:"year"`
+	KindCodes     []string `json:"kindCodes"`
+	Separator     string   `json:"separator"`
+	NumberingMode string   `json:"numberingMode"`
+	StartNumber   int      `json:"startNumber"`
 }
 
 type nomenclatureUpdateRequest struct {
-	Name          string `json:"name"`
-	Index         string `json:"index"`
-	Year          int    `json:"year"`
-	KindCode      string `json:"kindCode"`
-	Separator     string `json:"separator"`
-	NumberingMode string `json:"numberingMode"`
-	IsActive      bool   `json:"isActive"`
+	Name          string   `json:"name"`
+	Index         string   `json:"index"`
+	Year          int      `json:"year"`
+	KindCodes     []string `json:"kindCodes"`
+	Separator     string   `json:"separator"`
+	NumberingMode string   `json:"numberingMode"`
+	IsActive      bool     `json:"isActive"`
 }
 
 func (api *managementAPI) listNomenclature(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +80,26 @@ func normalizeNomenclatureFields(mode string, index, separator *string) error {
 	return nil
 }
 
+func nomenclatureKindLabels(codes []string) (string, error) {
+	if len(codes) == 0 {
+		return "", models.NewBadRequest("выберите хотя бы один вид документа")
+	}
+	seen := make(map[string]bool)
+	labels := make([]string, 0, len(codes))
+	for _, code := range codes {
+		kind := models.DocumentKind(code)
+		if _, ok := models.GetDocumentKindSpec(kind); !ok {
+			return "", models.NewBadRequest("неизвестный вид документа")
+		}
+		if seen[code] {
+			return "", models.NewBadRequest("вид документа указан повторно")
+		}
+		seen[code] = true
+		labels = append(labels, kind.Label())
+	}
+	return strings.Join(labels, ", "), nil
+}
+
 func caseTitle(name, index string) string {
 	title := fmt.Sprintf("«%s»", name)
 	if index != "" {
@@ -94,11 +114,16 @@ func (api *managementAPI) createNomenclature(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
+	labels, err := nomenclatureKindLabels(req.KindCodes)
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
 	if err := normalizeNomenclatureFields(req.NumberingMode, &req.Index, &req.Separator); err != nil {
 		writeUserError(w, err)
 		return
 	}
-	details := fmt.Sprintf("Создано дело %s, вид: %s, год: %d", caseTitle(req.Name, req.Index), models.DocumentKind(req.KindCode).Label(), req.Year)
+	details := fmt.Sprintf("Создано дело %s, виды: %s, год: %d", caseTitle(req.Name, req.Index), labels, req.Year)
 	if req.NumberingMode == "manual_only" {
 		req.StartNumber = 1
 	} else if req.StartNumber < 1 {
@@ -112,7 +137,7 @@ func (api *managementAPI) createNomenclature(w http.ResponseWriter, r *http.Requ
 		writeUserError(w, err)
 		return
 	}
-	item, err := api.nomenclature.CreateWithOutbox(req.Name, req.Index, req.Year, req.KindCode, req.Separator, req.NumberingMode, req.StartNumber, []models.OutboxEvent{effect})
+	item, err := api.nomenclature.CreateWithOutbox(req.Name, req.Index, req.Year, req.KindCodes, req.Separator, req.NumberingMode, req.StartNumber, []models.OutboxEvent{effect})
 	if err != nil {
 		writeUserError(w, err)
 		return
@@ -130,16 +155,21 @@ func (api *managementAPI) updateNomenclature(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err)
 		return
 	}
-	if err := normalizeNomenclatureFields(req.NumberingMode, &req.Index, &req.Separator); err != nil {
-		writeUserError(w, err)
-		return
-	}
-	effect, err := nomenclatureAuditEffect(r, "nomenclature:"+id.String()+":update:"+uuid.NewString(), "NOMENCLATURE_UPDATE", "Обновлено дело "+caseTitle(req.Name, req.Index))
+	labels, err := nomenclatureKindLabels(req.KindCodes)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
-	item, err := api.nomenclature.UpdateWithOutbox(id, req.Name, req.Index, req.Year, req.KindCode, req.Separator, req.NumberingMode, req.IsActive, []models.OutboxEvent{effect})
+	if err := normalizeNomenclatureFields(req.NumberingMode, &req.Index, &req.Separator); err != nil {
+		writeUserError(w, err)
+		return
+	}
+	effect, err := nomenclatureAuditEffect(r, "nomenclature:"+id.String()+":update:"+uuid.NewString(), "NOMENCLATURE_UPDATE", "Обновлено дело "+caseTitle(req.Name, req.Index)+", виды: "+labels)
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
+	item, err := api.nomenclature.UpdateWithOutbox(id, req.Name, req.Index, req.Year, req.KindCodes, req.Separator, req.NumberingMode, req.IsActive, []models.OutboxEvent{effect})
 	if err != nil {
 		writeUserError(w, err)
 		return

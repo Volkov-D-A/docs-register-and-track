@@ -28,8 +28,8 @@ func TestDocumentSearchIntegration(t *testing.T) {
 	insert := func(kind models.DocumentKind, content string) uuid.UUID {
 		id, nom := uuid.New(), uuid.New()
 		noms[id] = nom
-		execSQL(t, db, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode)
-            VALUES ($1, 'Search', $2, 2026, $3, '/', 'index_and_number')`, nom, id.String(), kind)
+		execSQL(t, db, `INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode)
+            VALUES ($1, 'Search', $2, 2026, ARRAY[$3], '/', 'index_and_number')`, nom, id.String(), kind)
 		execSQL(t, db, `INSERT INTO documents (id, kind, nomenclature_id, registration_number, registration_date, document_type, content, created_by, created_at)
             VALUES ($1, $2, $3, $4, '2026-09-28', 'Письмо', $5, $6, '2026-09-28T12:00:00Z')`, id, kind, nom, id.String(), content, user)
 		return id

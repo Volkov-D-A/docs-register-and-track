@@ -91,8 +91,9 @@ CREATE TABLE nomenclature (
     name VARCHAR(500) NOT NULL,
     index VARCHAR(50) NOT NULL,
     year INT NOT NULL,
-    kind_code VARCHAR(40) NOT NULL CHECK (
-        kind_code IN ('incoming_letter', 'outgoing_letter', 'citizen_appeal', 'administrative_order')
+    kind_codes TEXT[] NOT NULL CHECK (
+        array_ndims(kind_codes) = 1 AND cardinality(kind_codes) BETWEEN 1 AND 4
+        AND kind_codes <@ ARRAY['incoming_letter', 'outgoing_letter', 'citizen_appeal', 'administrative_order']
     ),
     separator VARCHAR(10) NOT NULL DEFAULT '/',
     numbering_mode VARCHAR(30) NOT NULL DEFAULT 'index_and_number' CHECK (
@@ -104,11 +105,13 @@ CREATE TABLE nomenclature (
     CHECK (numbering_mode <> 'index_and_number' OR (btrim(index) <> '' AND btrim(separator) <> ''))
 );
 
-CREATE UNIQUE INDEX nomenclature_name_year_kind ON nomenclature (name, year, kind_code);
+-- A name may be reused in the same year only for disjoint sets of kinds.
+CREATE UNIQUE INDEX nomenclature_name_year_incoming_letter ON nomenclature (name, year) WHERE 'incoming_letter' = ANY(kind_codes);
+CREATE UNIQUE INDEX nomenclature_name_year_outgoing_letter ON nomenclature (name, year) WHERE 'outgoing_letter' = ANY(kind_codes);
+CREATE UNIQUE INDEX nomenclature_name_year_citizen_appeal ON nomenclature (name, year) WHERE 'citizen_appeal' = ANY(kind_codes);
+CREATE UNIQUE INDEX nomenclature_name_year_administrative_order ON nomenclature (name, year) WHERE 'administrative_order' = ANY(kind_codes);
 
 CREATE INDEX idx_nomenclature_year ON nomenclature (year);
-
-CREATE INDEX idx_nomenclature_kind_code ON nomenclature (kind_code);
 
 CREATE TABLE document_permissions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid (),

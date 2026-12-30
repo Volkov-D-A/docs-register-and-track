@@ -32,15 +32,15 @@ type Department struct {
 
 // Nomenclature описывает DTO номенклатуры дел.
 type Nomenclature struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Index         string `json:"index"`
-	Year          int    `json:"year"`
-	KindCode      string `json:"kindCode"`
-	Separator     string `json:"separator"`
-	NumberingMode string `json:"numberingMode"`
-	NextNumber    int    `json:"nextNumber"`
-	IsActive      bool   `json:"isActive"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Index         string   `json:"index"`
+	Year          int      `json:"year"`
+	KindCodes     []string `json:"kindCodes"`
+	Separator     string   `json:"separator"`
+	NumberingMode string   `json:"numberingMode"`
+	NextNumber    int      `json:"nextNumber"`
+	IsActive      bool     `json:"isActive"`
 }
 
 // Organization описывает DTO организации.

@@ -81,7 +81,7 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.kind, func(t *testing.T) {
 			nomID := uuid.New()
-			_, err = db.Exec(`INSERT INTO nomenclature (id,name,index,year,kind_code,separator,numbering_mode) VALUES ($1,$2,'CMD',2026,$2,'/','index_and_number')`, nomID, tc.kind)
+			_, err = db.Exec(`INSERT INTO nomenclature (id,name,index,year,kind_codes,separator,numbering_mode) VALUES ($1,$2::text,'CMD',2026,ARRAY[$2::text],'/','index_and_number')`, nomID, tc.kind)
 			require.NoError(t, err)
 			_, err = db.Exec(`INSERT INTO document_permissions (kind_code,subject_type,subject_key,action,is_allowed) SELECT $1,'user',$2,action,TRUE FROM unnest(ARRAY['register']) action`, tc.kind, userID.String())
 			require.NoError(t, err)
@@ -345,8 +345,8 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 				})
 				t.Run("preserves manually assigned number", func(t *testing.T) {
 					manualNom := uuid.New()
-					_, err := db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code,numbering_mode)
-						VALUES($1,'Manual','MAN',2026,'citizen_appeal','manual_only')`, manualNom)
+					_, err := db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_codes,numbering_mode)
+						VALUES($1,'Manual','MAN',2026,ARRAY['citizen_appeal'],'manual_only')`, manualNom)
 					require.NoError(t, err)
 					payload := maps.Clone(tc.payload)
 					payload["nomenclatureId"], payload["registrationNumber"] = manualNom.String(), "MANUAL-1"
@@ -415,7 +415,7 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			if tc.kind == "outgoing_letter" {
 				hidden := uuid.NewString()
 				_, err = db.Exec(`WITH nom AS (
- INSERT INTO nomenclature(name,index,year,kind_code,numbering_mode) VALUES ('Hidden','HID',2026,'administrative_order','manual_only') RETURNING id)
+ INSERT INTO nomenclature(name,index,year,kind_codes,numbering_mode) VALUES ('Hidden','HID',2026,ARRAY['administrative_order'],'manual_only') RETURNING id)
  INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
  SELECT $1,'administrative_order',id,'HID/1',CURRENT_DATE,'Приказ','hidden',$2 FROM nom`, hidden, userID)
 				require.NoError(t, err)

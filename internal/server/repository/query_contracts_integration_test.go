@@ -125,7 +125,7 @@ func TestDocumentListAccessScopeIntegration(t *testing.T) {
 		id    uuid.UUID
 		index string
 	}{{allowedNom, "AL"}, {deniedNom, "DN"}} {
-		execSQL(t, sqlDB, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode) VALUES ($1, $2, $3, 2026, 'outgoing_letter', '/', 'index_and_number')`, item.id, item.index, item.index)
+		execSQL(t, sqlDB, `INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode) VALUES ($1, $2, $3, 2026, ARRAY['outgoing_letter'], '/', 'index_and_number')`, item.id, item.index, item.index)
 	}
 	department := uuid.New()
 	execSQL(t, sqlDB, `INSERT INTO departments(id,name) VALUES($1,'Scope department')`, department)
@@ -155,7 +155,7 @@ func TestLinkGraphAndOutboxLifecycleIntegration(t *testing.T) {
 	db := database.Wrap(sqlDB)
 	user, root := seedIntegrationDocument(t, sqlDB)
 	nom := uuid.New()
-	execSQL(t, sqlDB, `INSERT INTO nomenclature (id, name, index, year, kind_code, separator, numbering_mode) VALUES ($1, 'Graph', 'GR', 2026, 'outgoing_letter', '/', 'index_and_number')`, nom)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature (id, name, index, year, kind_codes, separator, numbering_mode) VALUES ($1, 'Graph', 'GR', 2026, ARRAY['outgoing_letter'], '/', 'index_and_number')`, nom)
 	ids := make([]uuid.UUID, 11)
 	ids[0] = root
 	for i := 1; i < len(ids); i++ {
@@ -244,7 +244,7 @@ func TestReferenceMergeIntegration(t *testing.T) {
 	source, target, nom, incoming := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	execSQL(t, sqlDB, `INSERT INTO organizations (id, name) VALUES ($1, 'Source'), ($2, 'Target')`, source, target)
 	execSQL(t, sqlDB, `UPDATE outgoing_document_details SET recipient_org_id=$1 WHERE document_id=$2`, source, outgoing)
-	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Merge','MER',2026,'incoming_letter')`, nom)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Merge','MER',2026,ARRAY['incoming_letter'])`, nom)
 	execSQL(t, sqlDB, `INSERT INTO documents(id,kind,nomenclature_id,registration_number,registration_date,document_type,content,created_by)
 		VALUES($1,'incoming_letter',$2,'MER/1','2026-01-01','Письмо','Merge',$3)`, incoming, nom, user)
 	execSQL(t, sqlDB, `INSERT INTO document_correspondent_registrations(document_id,registration_number,registration_date,correspondent_org_id,position)
@@ -285,7 +285,7 @@ func TestDocumentCursorTraversalWithEqualTimestampsIntegration(t *testing.T) {
 	sqlDB := integrationdb.Open(t)
 	owner := insertIntegrationUser(t, sqlDB, "cursor_owner")
 	nom, org := uuid.New(), uuid.New()
-	execSQL(t, sqlDB, `INSERT INTO nomenclature (id,name,index,year,kind_code,separator,numbering_mode) VALUES ($1,'Cursor','CU',2026,'outgoing_letter','/','index_and_number')`, nom)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature (id,name,index,year,kind_codes,separator,numbering_mode) VALUES ($1,'Cursor','CU',2026,ARRAY['outgoing_letter'],'/','index_and_number')`, nom)
 	execSQL(t, sqlDB, `INSERT INTO organizations(id,name) VALUES($1,'Cursor organization')`, org)
 	for _, number := range []string{"CU/1", "CU/2", "CU/3"} {
 		insertScopedOutgoing(t, sqlDB, nom, owner, org, number, "cursor traversal")

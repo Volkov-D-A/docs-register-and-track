@@ -22,6 +22,7 @@ type testNomenclatureClient struct {
 	index              string
 	year               int
 	kindCode           string
+	kindCodes          []string
 	separator          string
 	numberingMode      string
 	startNumber        int
@@ -43,15 +44,15 @@ func (c *testNomenclatureClient) ListActiveNomenclature(ctx context.Context, kin
 	c.kindCode = kindCode
 	return c.items, c.err
 }
-func (c *testNomenclatureClient) CreateNomenclature(ctx context.Context, name, index string, year int, kindCode, separator, numberingMode string, startNumber int) (*dto.Nomenclature, error) {
+func (c *testNomenclatureClient) CreateNomenclature(ctx context.Context, name, index string, year int, kindCodes []string, separator, numberingMode string, startNumber int) (*dto.Nomenclature, error) {
 	c.capture(ctx, "create")
-	c.name, c.index, c.year, c.kindCode = name, index, year, kindCode
+	c.name, c.index, c.year, c.kindCodes = name, index, year, kindCodes
 	c.separator, c.numberingMode, c.startNumber = separator, numberingMode, startNumber
 	return c.item, c.err
 }
-func (c *testNomenclatureClient) UpdateNomenclature(ctx context.Context, id, name, index string, year int, kindCode, separator, numberingMode string, isActive bool) (*dto.Nomenclature, error) {
+func (c *testNomenclatureClient) UpdateNomenclature(ctx context.Context, id, name, index string, year int, kindCodes []string, separator, numberingMode string, isActive bool) (*dto.Nomenclature, error) {
 	c.capture(ctx, "update")
-	c.id, c.name, c.index, c.year, c.kindCode = id, name, index, year, kindCode
+	c.id, c.name, c.index, c.year, c.kindCodes = id, name, index, year, kindCodes
 	c.separator, c.numberingMode, c.isActive = separator, numberingMode, isActive
 	return c.item, c.err
 }
@@ -63,7 +64,7 @@ func (c *testNomenclatureClient) DeleteNomenclature(ctx context.Context, id stri
 
 func TestNomenclatureServiceDelegatesToServer(t *testing.T) {
 	id := uuid.NewString()
-	item := &dto.Nomenclature{ID: id, Name: "Incoming", Index: "01-01", Year: 2026, KindCode: "incoming_letter"}
+	item := &dto.Nomenclature{ID: id, Name: "Incoming", Index: "01-01", Year: 2026, KindCodes: []string{"incoming_letter"}}
 	client := &testNomenclatureClient{items: []dto.Nomenclature{*item}, item: item}
 	service := NewNomenclatureService(client)
 
@@ -78,13 +79,13 @@ func TestNomenclatureServiceDelegatesToServer(t *testing.T) {
 	require.Len(t, items, 1)
 	assert.Equal(t, "active", client.method)
 
-	created, err := service.Create("Incoming", "01-01", 2026, "incoming_letter", "/", "index_and_number", 3)
+	created, err := service.Create("Incoming", "01-01", 2026, []string{"incoming_letter"}, "/", "index_and_number", 3)
 	require.NoError(t, err)
 	assert.Equal(t, item, created)
 	assert.Equal(t, "create", client.method)
 	assert.Equal(t, 3, client.startNumber)
 
-	updated, err := service.Update(id, "Incoming updated", "01-02", 2026, "incoming_letter", "-", "number_only", false)
+	updated, err := service.Update(id, "Incoming updated", "01-02", 2026, []string{"incoming_letter"}, "-", "number_only", false)
 	require.NoError(t, err)
 	assert.Equal(t, item, updated)
 	assert.Equal(t, "update", client.method)
@@ -112,7 +113,7 @@ func TestNomenclatureServiceRequiresServerClient(t *testing.T) {
 	items, err := service.GetAll(2026, "incoming_letter")
 	assert.Nil(t, items)
 	require.ErrorIs(t, err, errServerNomenclatureClientNotConfigured)
-	created, err := service.Create("Incoming", "01-01", 2026, "incoming_letter", "/", "index_and_number", 1)
+	created, err := service.Create("Incoming", "01-01", 2026, []string{"incoming_letter"}, "/", "index_and_number", 1)
 	assert.Nil(t, created)
 	require.ErrorIs(t, err, errServerNomenclatureClientNotConfigured)
 	require.ErrorIs(t, service.Delete(uuid.NewString()), errServerNomenclatureClientNotConfigured)

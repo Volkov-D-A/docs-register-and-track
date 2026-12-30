@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/desktop/serverclient"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/dto"
 )
 
 var errServerNomenclatureClientNotConfigured = errors.New("docflow-server nomenclature client is not configured")
@@ -38,22 +38,22 @@ func (s *NomenclatureService) GetActiveForKind(kindCode string) ([]dto.Nomenclat
 	return s.server.ListActiveNomenclature(ctx, kindCode)
 }
 
-func (s *NomenclatureService) Create(name, index string, year int, kindCode, separator, numberingMode string, startNumber int) (*dto.Nomenclature, error) {
+func (s *NomenclatureService) Create(name, index string, year int, kindCodes []string, separator, numberingMode string, startNumber int) (*dto.Nomenclature, error) {
 	if s.server == nil {
 		return nil, errServerNomenclatureClientNotConfigured
 	}
 	ctx, cancel := nomenclatureContext()
 	defer cancel()
-	return s.server.CreateNomenclature(ctx, name, index, year, kindCode, separator, numberingMode, startNumber)
+	return s.server.CreateNomenclature(ctx, name, index, year, kindCodes, separator, numberingMode, startNumber)
 }
 
-func (s *NomenclatureService) Update(id, name, index string, year int, kindCode, separator, numberingMode string, isActive bool) (*dto.Nomenclature, error) {
+func (s *NomenclatureService) Update(id, name, index string, year int, kindCodes []string, separator, numberingMode string, isActive bool) (*dto.Nomenclature, error) {
 	if s.server == nil {
 		return nil, errServerNomenclatureClientNotConfigured
 	}
 	ctx, cancel := nomenclatureContext()
 	defer cancel()
-	return s.server.UpdateNomenclature(ctx, id, name, index, year, kindCode, separator, numberingMode, isActive)
+	return s.server.UpdateNomenclature(ctx, id, name, index, year, kindCodes, separator, numberingMode, isActive)
 }
 
 func (s *NomenclatureService) Delete(id string) error {

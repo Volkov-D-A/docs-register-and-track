@@ -37,7 +37,7 @@ func TestReportsAuthenticatedAccessIntegration(t *testing.T) {
 	require.NoError(t, err)
 	const visibleName, hiddenName = "VisibleOrg", "HiddenOrg"
 	nomenclature, visibleDoc, hiddenDoc, visibleOrg, hiddenOrg := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Letters','REP',2026,'incoming_letter')`, nomenclature)
+	_, err = db.Exec(`INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Letters','REP',2026,ARRAY['incoming_letter'])`, nomenclature)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO organizations(id,name) VALUES($1,$3),($2,$4)`, visibleOrg, hiddenOrg, visibleName, hiddenName)
 	require.NoError(t, err)

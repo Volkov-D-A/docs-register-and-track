@@ -20,9 +20,9 @@ func TestDepartmentListLoadsNomenclatureIDsIntegration(t *testing.T) {
 
 	_, err := sqlDB.Exec(`INSERT INTO departments (id, name) VALUES ($1, 'А Отдел'), ($2, 'Б Отдел')`, firstDepartmentID, secondDepartmentID)
 	require.NoError(t, err)
-	_, err = sqlDB.Exec(`INSERT INTO nomenclature (id, name, index, year, kind_code) VALUES
-		($1, 'Второе дело', '02', 2026, 'incoming_letter'),
-		($2, 'Первое дело', '01', 2026, 'incoming_letter')`, secondNomenclatureID, firstNomenclatureID)
+	_, err = sqlDB.Exec(`INSERT INTO nomenclature (id, name, index, year, kind_codes) VALUES
+		($1, 'Второе дело', '02', 2026, ARRAY['incoming_letter']),
+		($2, 'Первое дело', '01', 2026, ARRAY['incoming_letter'])`, secondNomenclatureID, firstNomenclatureID)
 	require.NoError(t, err)
 	_, err = sqlDB.Exec(`INSERT INTO department_nomenclature (department_id, nomenclature_id) VALUES ($1, $2), ($1, $3)`, firstDepartmentID, secondNomenclatureID, firstNomenclatureID)
 	require.NoError(t, err)
@@ -42,7 +42,7 @@ func TestDepartmentUpdateRollsBackOnOutboxFailureIntegration(t *testing.T) {
 	repo := NewDepartmentRepository(db)
 	repo.SetOutbox(NewOutboxRepository(db))
 	nom := uuid.New()
-	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES($1,'Original','DEP',2026,'incoming_letter')`, nom)
+	execSQL(t, sqlDB, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES($1,'Original','DEP',2026,ARRAY['incoming_letter'])`, nom)
 	department, err := repo.CreateWithOutbox("Original", []string{nom.String()}, nil)
 	require.NoError(t, err)
 

@@ -21,12 +21,12 @@ func TestSearchOutboxAndJournalIndexPlansIntegration(t *testing.T) {
 	owner := insertIntegrationUser(t, db, "index-review")
 	department, unusedDepartment, mainNom, unusedNom := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	execSQL(t, db, `INSERT INTO departments(id,name) VALUES($1,'Index review'),($2,'Unused')`, department, unusedDepartment)
-	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_code) VALUES
-		($1,'Main','INDEX',2026,'incoming_letter'),($2,'Unused','UNUSED',2026,'incoming_letter')`, mainNom, unusedNom)
+	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_codes) VALUES
+		($1,'Main','INDEX',2026,ARRAY['incoming_letter']),($2,'Unused','UNUSED',2026,ARRAY['incoming_letter'])`, mainNom, unusedNom)
 	execSQL(t, db, `UPDATE users SET department_id=$1 WHERE id=$2`, department, owner)
 	execSQL(t, db, `INSERT INTO department_nomenclature(department_id,nomenclature_id) VALUES($1,$2)`, department, mainNom)
-	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_code)
-		SELECT md5('nom-'||n)::uuid,'Review '||n,'N-'||n,2026,'incoming_letter' FROM generate_series(1,12000) n`)
+	execSQL(t, db, `INSERT INTO nomenclature(id,name,index,year,kind_codes)
+		SELECT md5('nom-'||n)::uuid,'Review '||n,'N-'||n,2026,ARRAY['incoming_letter'] FROM generate_series(1,12000) n`)
 	execSQL(t, db, `INSERT INTO department_nomenclature(department_id,nomenclature_id)
 		SELECT $1,md5('nom-'||n)::uuid FROM generate_series(1,12000) n`, department)
 	execSQL(t, db, `INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic,department_id)
