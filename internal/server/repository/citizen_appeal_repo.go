@@ -314,7 +314,7 @@ func (r *CitizenAppealRepository) CreateWithJournal(req models.CreateCitizenAppe
 
 	var registration string
 	if req.AdminNumberOverride != nil {
-		registration, err = resolveAdminRegistrationNumberTx(tx, models.DocumentKindCitizenAppeal, req.NomenclatureID, req.AdminNumberOverride)
+		registration, err = resolveAdminRegistrationNumberTx(tx, r.outbox, req.CreatedBy, models.DocumentKindCitizenAppeal, req.NomenclatureID, *req.AdminNumberOverride)
 	} else {
 		registration, err = resolveRegistrationNumberTx(tx, models.DocumentKindCitizenAppeal, req.NomenclatureID, req.RegistrationNumber)
 	}

@@ -628,7 +628,7 @@ func (r *IncomingDocumentRepository) CreateWithJournal(req models.CreateIncoming
 
 	var registration string
 	if req.AdminNumberOverride != nil {
-		registration, err = resolveAdminRegistrationNumberTx(tx, models.DocumentKindIncomingLetter, req.NomenclatureID, req.AdminNumberOverride)
+		registration, err = resolveAdminRegistrationNumberTx(tx, r.outbox, req.CreatedBy, models.DocumentKindIncomingLetter, req.NomenclatureID, *req.AdminNumberOverride)
 	} else {
 		registration, err = resolveRegistrationNumberTx(tx, models.DocumentKindIncomingLetter, req.NomenclatureID, req.IncomingNumber)
 	}

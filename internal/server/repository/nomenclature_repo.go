@@ -123,23 +123,26 @@ func (r *NomenclatureRepository) UpdateWithOutbox(id uuid.UUID, name, index stri
 	defer tx.Rollback()
 	// Document registration locks the same case before allocating a number.
 	var currentYear int
-	err = tx.QueryRow(`SELECT year FROM nomenclature WHERE id = $1 FOR UPDATE`, id).Scan(&currentYear)
+	var retainsKinds bool
+	err = tx.QueryRow(`SELECT year, kind_codes <@ $2::text[] FROM nomenclature WHERE id = $1 FOR UPDATE`, id, pq.Array(kindCodes)).Scan(&currentYear, &retainsKinds)
 	if err == sql.ErrNoRows {
 		return nil, models.NewNotFound("дело номенклатуры не найдено")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to lock nomenclature: %w", err)
 	}
-	var invalidatesDocuments bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM documents WHERE nomenclature_id = $1
+	if year != currentYear || !retainsKinds {
+		var invalidatesDocuments bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM documents WHERE nomenclature_id = $1
 		AND ($2 OR NOT (kind = ANY($3::text[]))))`, id, year != currentYear, pq.Array(kindCodes)).Scan(&invalidatesDocuments); err != nil {
-		return nil, fmt.Errorf("failed to check nomenclature use: %w", err)
-	}
-	if invalidatesDocuments {
-		if year != currentYear {
-			return nil, models.NewConflict("нельзя изменить год дела с зарегистрированными документами")
+			return nil, fmt.Errorf("failed to check nomenclature use: %w", err)
 		}
-		return nil, models.NewConflict("нельзя исключить вид документа, уже зарегистрированный в этом деле")
+		if invalidatesDocuments {
+			if year != currentYear {
+				return nil, models.NewConflict("нельзя изменить год дела с зарегистрированными документами")
+			}
+			return nil, models.NewConflict("нельзя исключить вид документа, уже зарегистрированный в этом деле")
+		}
 	}
 
 	item := &models.Nomenclature{}

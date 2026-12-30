@@ -175,19 +175,21 @@ func TestResolveAdminRegistrationNumberTx(t *testing.T) {
 			WithArgs(nomenclatureID).
 			WillReturnRows(sqlmock.NewRows([]string{"index", "separator", "numbering_mode", "next_number", "kind_codes", "is_active"}).
 				AddRow("26-01-27", "/", numberingModeIndexAndNumber, 31, "{"+string(models.DocumentKindIncomingLetter)+"}", true))
-		mock.ExpectQuery(`SELECT id, registration_number\s+FROM documents\s+WHERE nomenclature_id = \$1\s+ORDER BY registration_number DESC\s+FOR UPDATE`).
+		mock.ExpectQuery(`SELECT id, registration_number\s+FROM documents\s+WHERE nomenclature_id = \$1\s+FOR UPDATE`).
 			WithArgs(nomenclatureID).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "registration_number"}).
 				AddRow(doc30, "26-01-27/30").
 				AddRow(doc15, "26-01-27/15").
 				AddRow(uuid.New(), "26-01-27/15А").
 				AddRow(uuid.New(), "26-01-27/14"))
-		mock.ExpectExec(`UPDATE documents\s+SET registration_number = \$1, updated_at = CURRENT_TIMESTAMP\s+WHERE id = \$2`).
-			WithArgs("26-01-27/31", doc30).
-			WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectExec(`UPDATE documents\s+SET registration_number = \$1, updated_at = CURRENT_TIMESTAMP\s+WHERE id = \$2`).
-			WithArgs("26-01-27/16", doc15).
-			WillReturnResult(sqlmock.NewResult(0, 1))
+		for _, shift := range []struct {
+			id     uuid.UUID
+			number string
+		}{{doc30, "26-01-27/31"}, {doc15, "26-01-27/16"}} {
+			mock.ExpectQuery(`UPDATE documents .* RETURNING edit_version`).WithArgs(shift.number, shift.id).
+				WillReturnRows(sqlmock.NewRows([]string{"edit_version"}).AddRow(2))
+			mock.ExpectExec(`INSERT INTO event_outbox`).WithArgs(models.OutboxEventJournal, "document:"+shift.id.String()+":shift:2", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+		}
 		mock.ExpectExec(`UPDATE nomenclature\s+SET next_number = \$2\s+WHERE id = \$1`).
 			WithArgs(nomenclatureID, 32).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -195,7 +197,7 @@ func TestResolveAdminRegistrationNumberTx(t *testing.T) {
 		mock.ExpectRollback()
 		tx, err := db.Begin()
 		require.NoError(t, err)
-		result, err := resolveAdminRegistrationNumberTx(tx, models.DocumentKindIncomingLetter, nomenclatureID, &models.AdminNumberOverride{
+		result, err := resolveAdminRegistrationNumberTx(tx, &OutboxRepository{}, uuid.New(), models.DocumentKindIncomingLetter, nomenclatureID, models.AdminNumberOverride{
 			Mode:   models.AdminNumberModeInsertShift,
 			Number: 15,
 		})
@@ -222,7 +224,7 @@ func TestResolveAdminRegistrationNumberTx(t *testing.T) {
 		mock.ExpectRollback()
 		tx, err := db.Begin()
 		require.NoError(t, err)
-		result, err := resolveAdminRegistrationNumberTx(tx, models.DocumentKindIncomingLetter, nomenclatureID, &models.AdminNumberOverride{
+		result, err := resolveAdminRegistrationNumberTx(tx, &OutboxRepository{}, uuid.New(), models.DocumentKindIncomingLetter, nomenclatureID, models.AdminNumberOverride{
 			Mode:   models.AdminNumberModeLiteral,
 			Number: 15,
 			Suffix: "А",
@@ -250,7 +252,7 @@ func TestResolveAdminRegistrationNumberTx(t *testing.T) {
 		mock.ExpectRollback()
 		tx, err := db.Begin()
 		require.NoError(t, err)
-		result, err := resolveAdminRegistrationNumberTx(tx, models.DocumentKindIncomingLetter, nomenclatureID, &models.AdminNumberOverride{
+		result, err := resolveAdminRegistrationNumberTx(tx, &OutboxRepository{}, uuid.New(), models.DocumentKindIncomingLetter, nomenclatureID, models.AdminNumberOverride{
 			Mode:   models.AdminNumberModeLiteral,
 			Number: 15,
 			Suffix: "А",

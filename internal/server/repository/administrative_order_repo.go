@@ -234,7 +234,7 @@ func (r *AdministrativeOrderRepository) CreateWithJournal(req models.CreateAdmin
 
 	var registration string
 	if req.AdminNumberOverride != nil {
-		registration, err = resolveAdminRegistrationNumberTx(tx, models.DocumentKindAdministrativeOrder, req.NomenclatureID, req.AdminNumberOverride)
+		registration, err = resolveAdminRegistrationNumberTx(tx, r.outbox, req.CreatedBy, models.DocumentKindAdministrativeOrder, req.NomenclatureID, *req.AdminNumberOverride)
 	} else {
 		registration, err = resolveRegistrationNumberTx(tx, models.DocumentKindAdministrativeOrder, req.NomenclatureID, req.OrderNumber)
 	}

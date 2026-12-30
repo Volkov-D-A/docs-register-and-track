@@ -4,6 +4,7 @@ import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { useDocumentRegistrationActions } from '../../src/hooks/useDocumentRegistrationActions';
+import DepartmentsTab from '../../src/features/settings/DepartmentsTab';
 import NomenclatureTab from '../../src/features/settings/NomenclatureTab';
 import OutgoingLetterDocumentForm from '../../src/components/documentForms/OutgoingLetterDocumentForm';
 import { deferred, installWailsMock, renderWithApp } from '../componentTestUtils';
@@ -154,6 +155,37 @@ describe('document registration frontend flow', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith(
       'shared', 'Переписка', '01', 2026, ['incoming_letter', 'outgoing_letter'], '/', 'index_and_number', true,
     ));
+  });
+
+  test('distinguishes department access options by year and all document kinds', async () => {
+    installWailsMock({
+      DepartmentService: { GetAllDepartments: vi.fn().mockResolvedValue([]) },
+      NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
+        { id: 'a', name: 'Письма', index: '01', year: 2026, kindCodes: ['incoming_letter', 'outgoing_letter'] },
+        { id: 'b', name: 'Письма', index: '01', year: 2025, kindCodes: ['incoming_letter'] },
+      ]) },
+    });
+    const user = userEvent.setup();
+    renderWithApp(<DepartmentsTab />);
+    await user.click(screen.getByText('Добавить подразделение'));
+    await user.click(await screen.findByRole('combobox', { name: 'Видимые дела' }));
+    expect(await screen.findByText('01 — Письма — 2026 — Входящее письмо, Исходящее письмо')).toBeInTheDocument();
+    expect(screen.getByText('01 — Письма — 2025 — Входящее письмо')).toBeInTheDocument();
+  });
+
+  test('only offers a literal draft for manual numbering', async () => {
+    installWailsMock({
+      NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
+        { id: 'manual', name: 'Письма', numberingMode: 'manual_only', kindCodes: ['incoming_letter', 'outgoing_letter'], isActive: true },
+      ]) },
+    });
+    const user = userEvent.setup();
+    renderWithApp(<NomenclatureTab />);
+    await user.click(await screen.findByTitle('Создать документ с особым номером'));
+    expect(await screen.findByLabelText('Литера')).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'Сценарий' }));
+    expect(await screen.findByText('Литерный номер без сдвига', { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
+    expect(screen.queryByText('Встраивание со сдвигом')).not.toBeInTheDocument();
   });
 
   test('requires a kind for an administrative draft in a shared case', async () => {

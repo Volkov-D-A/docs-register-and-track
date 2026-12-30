@@ -161,13 +161,30 @@ func TestNomenclatureAPIPersistsCRUDWithAuditOutboxIntegration(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM event_outbox WHERE deduplication_key LIKE $1`, "nomenclature:"+used.ID.String()+":update:%").Scan(&effects))
 	require.Zero(t, effects)
 
-	for _, codes := range [][]string{{"incoming_letter", "outgoing_letter"}, {"incoming_letter"}} {
-		updated, err := nomenclature.UpdateWithOutbox(used.ID, used.Name, used.Index, year, codes, "/", "index_and_number", true, nil)
-		require.NoError(t, err)
-		require.Equal(t, codes, updated.KindCodes)
-		require.Equal(t, 2, updated.NextNumber)
-		items, err := nomenclature.GetAll(year, "outgoing_letter")
-		require.NoError(t, err)
-		require.Len(t, items, len(codes)-1)
-	}
+	shared := []string{"incoming_letter", "outgoing_letter"}
+	_, err = nomenclature.UpdateWithOutbox(used.ID, used.Name, used.Index, year, shared, "/", "index_and_number", true, nil)
+	require.NoError(t, err)
+	items, err := nomenclature.GetAll(year, "outgoing_letter")
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, used.ID, items[0].ID)
+	require.Equal(t, shared, items[0].KindCodes)
+	require.Equal(t, 2, items[0].NextNumber)
+
+	var conflict *models.AppError
+	_, err = nomenclature.UpdateWithOutbox(used.ID, used.Name, used.Index, year, []string{"outgoing_letter"}, "/", "index_and_number", true, nil)
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, http.StatusConflict, conflict.Code)
+	_, err = nomenclature.CreateWithOutbox(used.Name, "02", year, []string{"citizen_appeal", "outgoing_letter"}, "/", "index_and_number", 1, nil)
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, http.StatusConflict, conflict.Code)
+	_, err = nomenclature.CreateWithOutbox(used.Name, used.Index, year, []string{"citizen_appeal", "administrative_order"}, "/", "index_and_number", 1, nil)
+	require.NoError(t, err)
+
+	restored, err := nomenclature.UpdateWithOutbox(used.ID, used.Name, used.Index, year, used.KindCodes, "/", "index_and_number", true, nil)
+	require.NoError(t, err)
+	require.Equal(t, used, restored)
+	items, err = nomenclature.GetAll(year, "outgoing_letter")
+	require.NoError(t, err)
+	require.Empty(t, items)
 }

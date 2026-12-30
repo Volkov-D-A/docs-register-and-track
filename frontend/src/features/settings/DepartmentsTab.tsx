@@ -3,6 +3,8 @@ import { App, Button, Form, Input, Modal, Popconfirm, Select, Space, Table } fro
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { formatAppError } from '../../utils/appError';
 import { confirmDiscardFormChanges } from '../../utils/dirtyForm';
+import type { dto } from '../../../wailsjs/go/models';
+import { getDocumentKindLabel } from '../../constants/documentKinds';
 
 const DepartmentsTab: React.FC = () => {
   const { message, modal } = App.useApp();
@@ -11,7 +13,7 @@ const DepartmentsTab: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
   const [form] = Form.useForm();
-  const [nomenclatureList, setNomenclatureList] = useState<any[]>([]);
+  const [nomenclatureList, setNomenclatureList] = useState<dto.Nomenclature[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -132,7 +134,7 @@ const DepartmentsTab: React.FC = () => {
             <Select mode="multiple" optionFilterProp="children" showSearch>
               {nomenclatureList.map((nomenclature) => (
                 <Select.Option key={nomenclature.id} value={nomenclature.id}>
-                  {nomenclature.index} {nomenclature.name}
+                  {[nomenclature.index, nomenclature.name, nomenclature.year, nomenclature.kindCodes.map(getDocumentKindLabel).join(', ')].filter(Boolean).join(' — ')}
                 </Select.Option>
               ))}
             </Select>

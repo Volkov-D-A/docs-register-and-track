@@ -152,8 +152,8 @@ func TestNomenclatureRepository_Update(t *testing.T) {
 	updateQuery := `UPDATE nomenclature SET name = \$1, index = \$2, year = \$3, kind_codes = \$4, separator = \$5, numbering_mode = \$6, is_active = \$7
 		WHERE id = \$8 RETURNING id, name, index, year, kind_codes, separator, numbering_mode, next_number, is_active`
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT year FROM nomenclature WHERE id = \$1 FOR UPDATE`).WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"year"}).AddRow(2024))
+	mock.ExpectQuery(`SELECT year, kind_codes <@ \$2::text\[\] FROM nomenclature WHERE id = \$1 FOR UPDATE`).WithArgs(id, `{"outgoing_letter"}`).
+		WillReturnRows(sqlmock.NewRows([]string{"year", "retains_kinds"}).AddRow(2024, true))
 	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM documents WHERE nomenclature_id = \$1`).WithArgs(id, true, `{"outgoing_letter"}`).
 		WillReturnRows(sqlmock.NewRows([]string{"used"}).AddRow(false))
 	mock.ExpectQuery(updateQuery).WithArgs("Обновлено", "02-12", 2025, `{"outgoing_letter"}`, "-", "number_only", false, id).

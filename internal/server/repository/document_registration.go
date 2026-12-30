@@ -13,6 +13,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/effects"
 )
 
 const (
@@ -72,11 +73,7 @@ func resolveRegistrationNumberTx(tx *sql.Tx, kind models.DocumentKind, nomenclat
 	return number, nil
 }
 
-func resolveAdminRegistrationNumberTx(tx *sql.Tx, kind models.DocumentKind, nomenclatureID uuid.UUID, override *models.AdminNumberOverride) (string, error) {
-	if override == nil {
-		return resolveRegistrationNumberTx(tx, kind, nomenclatureID, "")
-	}
-
+func resolveAdminRegistrationNumberTx(tx *sql.Tx, outbox *OutboxRepository, actorID uuid.UUID, kind models.DocumentKind, nomenclatureID uuid.UUID, override models.AdminNumberOverride) (string, error) {
 	item, err := lockRegistrationCaseTx(tx, kind, nomenclatureID)
 	if err != nil {
 		return "", err
@@ -88,10 +85,13 @@ func resolveAdminRegistrationNumberTx(tx *sql.Tx, kind models.DocumentKind, nome
 
 	switch override.Mode {
 	case models.AdminNumberModeInsertShift:
+		if numberingMode == numberingModeManualOnly {
+			return "", models.NewBadRequest("в деле с ручной нумерацией нельзя сдвигать номера")
+		}
 		if strings.TrimSpace(override.Suffix) != "" {
 			return "", models.NewBadRequest("для вставки со сдвигом укажите номер без литеры")
 		}
-		if err := shiftRegistrationNumbersTx(tx, nomenclatureID, index, separator, numberingMode, override.Number); err != nil {
+		if err := shiftRegistrationNumbersTx(tx, outbox, actorID, nomenclatureID, item, override.Number); err != nil {
 			return "", err
 		}
 		if override.Number >= nextNumber {
@@ -133,9 +133,7 @@ func formatDocumentNumber(index, separator, numberingMode string, number int) st
 
 func formatDocumentNumberWithSuffix(index, separator, numberingMode string, number int, suffix string) string {
 	switch numberingMode {
-	case numberingModeManualOnly:
-		return fmt.Sprintf("%d%s", number, suffix)
-	case numberingModeNumberOnly:
+	case numberingModeManualOnly, numberingModeNumberOnly:
 		return fmt.Sprintf("%d%s", number, suffix)
 	default:
 		sep := separator
@@ -146,12 +144,15 @@ func formatDocumentNumberWithSuffix(index, separator, numberingMode string, numb
 	}
 }
 
-func shiftRegistrationNumbersTx(tx *sql.Tx, nomenclatureID uuid.UUID, index, separator, numberingMode string, startNumber int) error {
+func shiftRegistrationNumbersTx(tx *sql.Tx, outbox *OutboxRepository, actorID, nomenclatureID uuid.UUID, item *models.Nomenclature, startNumber int) error {
+	if outbox == nil {
+		return ErrOutboxNotConfigured
+	}
+	// The case lock serializes shifts. Only numeric order avoids transient collisions.
 	rows, err := tx.Query(`
 		SELECT id, registration_number
 		FROM documents
 		WHERE nomenclature_id = $1
-		ORDER BY registration_number DESC
 		FOR UPDATE
 	`, nomenclatureID)
 	if err != nil {
@@ -160,8 +161,9 @@ func shiftRegistrationNumbersTx(tx *sql.Tx, nomenclatureID uuid.UUID, index, sep
 	defer rows.Close()
 
 	type numberedDocument struct {
-		id     uuid.UUID
-		number int
+		id       uuid.UUID
+		number   int
+		original string
 	}
 	docs := make([]numberedDocument, 0)
 	for rows.Next() {
@@ -170,9 +172,9 @@ func shiftRegistrationNumbersTx(tx *sql.Tx, nomenclatureID uuid.UUID, index, sep
 		if err := rows.Scan(&id, &registrationNumber); err != nil {
 			return fmt.Errorf("failed to scan document for number shift: %w", err)
 		}
-		number, ok := parseFormattedDocumentNumber(index, separator, numberingMode, registrationNumber)
+		number, ok := parseFormattedDocumentNumber(item.Index, item.Separator, item.NumberingMode, registrationNumber)
 		if ok && number >= startNumber {
-			docs = append(docs, numberedDocument{id: id, number: number})
+			docs = append(docs, numberedDocument{id: id, number: number, original: registrationNumber})
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -183,8 +185,21 @@ func shiftRegistrationNumbersTx(tx *sql.Tx, nomenclatureID uuid.UUID, index, sep
 		return docs[i].number > docs[j].number
 	})
 	for _, doc := range docs {
-		newNumber := formatDocumentNumberWithSuffix(index, separator, numberingMode, doc.number+1, "")
-		if err := updateDocumentRegistrationNumberTx(tx, doc.id, newNumber); err != nil {
+		newNumber := formatDocumentNumber(item.Index, item.Separator, item.NumberingMode, doc.number+1)
+		var version int64
+		if err := tx.QueryRow(`UPDATE documents
+            SET registration_number = $1, updated_at = CURRENT_TIMESTAMP, edit_version = edit_version + 1
+            WHERE id = $2 RETURNING edit_version`, newNumber, doc.id).Scan(&version); err != nil {
+			return fmt.Errorf("failed to shift document registration number: %w", err)
+		}
+		event, err := effects.NewJournalOutboxEvent(fmt.Sprintf("document:%s:shift:%d", doc.id, version), models.CreateJournalEntryRequest{
+			DocumentID: doc.id, UserID: actorID, Action: "REGISTRATION_NUMBER_SHIFT",
+			Details: fmt.Sprintf("Регистрационный номер изменён с «%s» на «%s» при административной вставке", doc.original, newNumber),
+		})
+		if err != nil {
+			return err
+		}
+		if err := outbox.EnqueueTx(tx, event); err != nil {
 			return err
 		}
 	}
@@ -194,7 +209,7 @@ func shiftRegistrationNumbersTx(tx *sql.Tx, nomenclatureID uuid.UUID, index, sep
 func parseFormattedDocumentNumber(index, separator, numberingMode, registrationNumber string) (int, bool) {
 	value := strings.TrimSpace(registrationNumber)
 	switch numberingMode {
-	case numberingModeNumberOnly, numberingModeManualOnly:
+	case numberingModeNumberOnly:
 		number, err := strconv.Atoi(value)
 		return number, err == nil
 	default:
@@ -209,18 +224,6 @@ func parseFormattedDocumentNumber(index, separator, numberingMode, registrationN
 		number, err := strconv.Atoi(strings.TrimPrefix(value, prefix))
 		return number, err == nil
 	}
-}
-
-func updateDocumentRegistrationNumberTx(tx *sql.Tx, id uuid.UUID, number string) error {
-	if _, err := tx.Exec(`
-		UPDATE documents
-		SET registration_number = $1, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $2
-	`, number, id); err != nil {
-		return fmt.Errorf("failed to shift document registration number: %w", err)
-	}
-
-	return nil
 }
 
 func isUniqueViolation(err error, constraint string) bool {

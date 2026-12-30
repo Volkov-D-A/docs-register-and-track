@@ -443,6 +443,11 @@ func TestDatabaseConstraintsIntegration(t *testing.T) {
 	_, err = sqlDB.Exec(`INSERT INTO nomenclature(name,index,year,kind_codes) VALUES('Other outgoing','another',2026,ARRAY['outgoing_letter'])`)
 	require.ErrorAs(t, err, &pgErr)
 	require.Equal(t, "nomenclature_name_year_outgoing_letter", pgErr.Constraint)
+	for _, codes := range []pq.StringArray{{"incoming_letter", "incoming_letter"}, {"unknown"}, {}} {
+		_, err = sqlDB.Exec(`INSERT INTO nomenclature(name,index,year,kind_codes) VALUES('Invalid','01',2026,$1)`, codes)
+		require.ErrorAs(t, err, &pgErr)
+		require.Equal(t, pq.ErrorCode("23514"), pgErr.Code)
+	}
 	execSQL(t, sqlDB, `
 		INSERT INTO documents (kind, nomenclature_id, registration_number, registration_date, document_type, content, pages_count, created_by) VALUES ('outgoing_letter', $1, '04-04/1', DATE '2026-05-28', $2, 'another case', 1, $3)`,
 		otherCase, models.DocumentTypeLetter, userID)

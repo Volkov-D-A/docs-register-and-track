@@ -93,7 +93,12 @@ CREATE TABLE nomenclature (
     year INT NOT NULL,
     kind_codes TEXT[] NOT NULL CHECK (
         array_ndims(kind_codes) = 1 AND cardinality(kind_codes) BETWEEN 1 AND 4
-        AND kind_codes <@ ARRAY['incoming_letter', 'outgoing_letter', 'citizen_appeal', 'administrative_order']
+        AND cardinality(kind_codes) = num_nonnulls(
+            array_position(kind_codes, 'incoming_letter'),
+            array_position(kind_codes, 'outgoing_letter'),
+            array_position(kind_codes, 'citizen_appeal'),
+            array_position(kind_codes, 'administrative_order')
+        )
     ),
     separator VARCHAR(10) NOT NULL DEFAULT '/',
     numbering_mode VARCHAR(30) NOT NULL DEFAULT 'index_and_number' CHECK (

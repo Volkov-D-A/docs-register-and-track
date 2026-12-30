@@ -100,7 +100,7 @@ const NomenclatureTab: React.FC = () => {
     adminCreateForm.resetFields();
     adminCreateForm.setFieldsValue({
       kindCode: record.kindCodes.length === 1 ? record.kindCodes[0] : undefined,
-      mode: 'insert_shift',
+      mode: record.numberingMode === 'manual_only' ? 'literal' : 'insert_shift',
       number: record.nextNumber || 1,
       suffix: '',
       registrationDate: dayjs(organizationDay),
@@ -298,10 +298,12 @@ const NomenclatureTab: React.FC = () => {
             />
           </Form.Item>
           <Form.Item name="mode" label="Сценарий" rules={[{ required: true }]}
-            extra={adminCreateItem && adminCreateItem.kindCodes.length > 1 ? 'При встраивании сдвигаются номера всех видов документов этого дела.' : undefined}
+            extra={adminCreateItem && adminCreateItem.numberingMode !== 'manual_only' && adminCreateItem.kindCodes.length > 1 ? 'При встраивании сдвигаются номера всех видов документов этого дела.' : undefined}
           >
             <Select>
-              <Select.Option value="insert_shift">Встраивание со сдвигом</Select.Option>
+              {adminCreateItem?.numberingMode !== 'manual_only' && (
+                <Select.Option value="insert_shift">Встраивание со сдвигом</Select.Option>
+              )}
               <Select.Option value="literal">Литерный номер без сдвига</Select.Option>
             </Select>
           </Form.Item>

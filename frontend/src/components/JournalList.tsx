@@ -62,6 +62,7 @@ const JournalList: React.FC<JournalListProps> = ({ documentId }) => {
 
     const actionConfig: Record<string, { color: string; icon: React.ReactNode; tooltip: string }> = {
         'ADMIN_DRAFT_CREATE': { color: 'green', icon: <PlusCircleOutlined />, tooltip: 'Создан черновик' },
+        'REGISTRATION_NUMBER_SHIFT': { color: 'blue', icon: <EditOutlined />, tooltip: 'Изменён регистрационный номер' },
         'ORDER_ACKNOWLEDGE': { color: 'green', icon: <CheckCircleOutlined />, tooltip: 'Ознакомление с приказом' },
         'CREATE': { color: 'green', icon: <PlusCircleOutlined />, tooltip: 'Документ создан' },
         'UPDATE': { color: 'blue', icon: <EditOutlined />, tooltip: 'Документ обновлён' },

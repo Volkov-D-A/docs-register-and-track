@@ -12,7 +12,9 @@ import (
 	"github.com/Volkov-D-A/docs-register-and-track/internal/models"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/config"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/database"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/liveevents"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/observability"
+	"github.com/Volkov-D-A/docs-register-and-track/internal/server/outbox"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/repository"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/security"
 	"github.com/Volkov-D-A/docs-register-and-track/internal/server/testutil/integrationdb"
@@ -461,4 +463,67 @@ func TestDocumentCommandAPIAllKindsIntegration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSharedCaseShiftIntegration(t *testing.T) {
+	db := database.Wrap(integrationdb.Open(t))
+	api := newIntegrationManagementAPI(t, &App{db: db, cfg: &config.Config{}, metrics: observability.NewRegistry(32)})
+	admin := &models.User{ID: uuid.New(), IsActive: true, SystemPermissions: []string{models.SystemPermissionAdmin}}
+	reader := &models.User{ID: uuid.New(), IsActive: true}
+	_, err := db.Exec(`INSERT INTO users(id,login,password_hash,last_name,first_name,no_patronymic)
+        VALUES ($1,'admin-shift','hash','Admin','Test',true),($2,'reader-shift','hash','Reader','Test',true)`, admin.ID, reader.ID)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO document_permissions(kind_code,subject_type,subject_key,action,is_allowed)
+        VALUES ('incoming_letter','user',$1,'register',true)`, reader.ID.String())
+	require.NoError(t, err)
+	nom := repository.NewNomenclatureRepository(db)
+	kinds := []string{"incoming_letter", "citizen_appeal", "administrative_order", "outgoing_letter"}
+	shared, err := nom.CreateWithOutbox("Общее", "", 2026, kinds, "", "number_only", 1, nil)
+	require.NoError(t, err)
+	commands := api.documentCommands(admin)
+	draft := dto.AdminDraftCreateRequest{NomenclatureID: shared.ID.String(), RegistrationDate: "2026-09-09",
+		AdminNumberOverride: &dto.AdminNumberOverrideRequest{Mode: models.AdminNumberModeInsertShift}}
+	for i, kind := range kinds[:3] {
+		draft.IdempotencyKey = uuid.NewString()
+		draft.AdminNumberOverride.Number = i + 1
+		_, err = commands.CreateAdminDraft(kind, draft)
+		require.NoError(t, err)
+	}
+	worker := outbox.NewWorker(repository.NewOutboxRepository(db), repository.NewUserEventRepository(db), repository.NewJournalRepository(db), repository.NewAdminAuditLogRepository(db))
+	require.NoError(t, worker.ProcessOnce())
+	var changes []liveevents.Change
+	worker.OnDocumentChanged = func(change liveevents.Change) { changes = append(changes, change) }
+	draft.IdempotencyKey = uuid.NewString()
+	draft.AdminNumberOverride.Number = 1
+	for range 2 {
+		_, err = commands.CreateAdminDraft("outgoing_letter", draft)
+		require.NoError(t, err)
+	}
+	require.NoError(t, worker.ProcessOnce())
+	require.Len(t, changes, 4)
+	visible, err := api.readableChanges(reader, changes)
+	require.NoError(t, err)
+	require.Len(t, visible, 1)
+	require.Equal(t, "incoming_letter", visible[0].DocumentKind)
+	var details string
+	require.NoError(t, db.QueryRow(`SELECT details FROM document_journal WHERE document_id=$1 AND user_id=$2 AND action='REGISTRATION_NUMBER_SHIFT'`, visible[0].DocumentID, admin.ID).Scan(&details))
+	require.Contains(t, details, "с «1» на «2»")
+	var shifted int
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM documents d JOIN document_journal j ON j.document_id=d.id
+        WHERE d.nomenclature_id=$1 AND d.edit_version=2 AND j.action='REGISTRATION_NUMBER_SHIFT'
+        AND d.registration_number = CASE d.kind WHEN 'incoming_letter' THEN '2' WHEN 'citizen_appeal' THEN '3' WHEN 'administrative_order' THEN '4' END`, shared.ID).Scan(&shifted))
+	require.Equal(t, 3, shifted)
+
+	manual, err := nom.CreateWithOutbox("Ручное", "", 2026, kinds, "", "manual_only", 1, nil)
+	require.NoError(t, err)
+	draft.NomenclatureID = manual.ID.String()
+	draft.IdempotencyKey = uuid.NewString()
+	_, err = commands.CreateAdminDraft("incoming_letter", draft)
+	var invalid *models.AppError
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, http.StatusBadRequest, invalid.Code)
+	draft.AdminNumberOverride.Mode = models.AdminNumberModeLiteral
+	draft.AdminNumberOverride.Suffix = "А"
+	_, err = commands.CreateAdminDraft("incoming_letter", draft)
+	require.NoError(t, err)
 }
