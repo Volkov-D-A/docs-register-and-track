@@ -4,10 +4,13 @@ import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { useDocumentRegistrationActions } from '../../src/hooks/useDocumentRegistrationActions';
+import { organizationToday } from '../../src/features/deadlines/deadlineEvents';
 import DepartmentsTab from '../../src/features/settings/DepartmentsTab';
 import NomenclatureTab from '../../src/features/settings/NomenclatureTab';
 import OutgoingLetterDocumentForm from '../../src/components/documentForms/OutgoingLetterDocumentForm';
 import { deferred, installWailsMock, renderWithApp } from '../componentTestUtils';
+
+const currentYear = Number(organizationToday().slice(0, 4));
 
 const HookWrapper = ({ children }: { children: React.ReactNode }) => <App>{children}</App>;
 
@@ -137,11 +140,50 @@ describe('document registration frontend flow', () => {
     expect(update.mock.calls[5][1].idempotencyKey).not.toBe(update.mock.calls[4][1].idempotencyKey);
   });
 
+  test('lists only existing years and keeps the selected year after creating a future case', async () => {
+    const past = currentYear - 10;
+    const future = currentYear + 10;
+    const base = { index: '01', kindCodes: ['incoming_letter'], year: past };
+    const cases = [{ ...base, id: 'a', name: 'Архив' }, { ...base, id: 'b', name: 'Корреспонденция' }];
+    const create = vi.fn().mockResolvedValue({});
+    const getAll = vi.fn().mockResolvedValueOnce(cases).mockResolvedValue([
+      ...cases, { ...base, id: 'c', year: future, name: 'Будущее дело' },
+    ]);
+    installWailsMock({ NomenclatureService: { Create: create, GetAll: getAll } });
+    const user = userEvent.setup();
+    renderWithApp(<NomenclatureTab />);
+    const filter = screen.getByRole('combobox', { name: 'Год дела' });
+    expect(screen.getByText(String(currentYear))).toBeInTheDocument();
+    await user.click(filter);
+    const option = { selector: '.ant-select-item-option-content' };
+    const years = await screen.findAllByText(/.+/, option);
+    expect(years.map(item => item.textContent)).toEqual([String(past)]);
+    expect(screen.queryByText('Архив')).not.toBeInTheDocument();
+    await user.click(years[0]);
+    expect(await screen.findByText('Архив')).toBeInTheDocument();
+    await user.click(screen.getByText('Добавить'));
+    await user.type(await screen.findByLabelText('Индекс'), '02');
+    await user.type(screen.getByLabelText('Наименование'), 'Будущее дело');
+    const year = screen.getByLabelText('Год');
+    await user.clear(year);
+    await user.type(year, String(future));
+    await user.click(screen.getByRole('button', { name: /^(OK|ОК)$/i }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(
+      'Будущее дело', '02', future, ['incoming_letter'], '/', 'index_and_number', 1,
+    ));
+    await waitFor(() => expect(getAll).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Архив')).toBeInTheDocument();
+    await user.click(filter);
+    await user.click(await screen.findByText(String(future), option));
+    expect(await screen.findByText('Будущее дело')).toBeInTheDocument();
+    expect(screen.queryByText('Архив')).not.toBeInTheDocument();
+  });
+
   test('adds a second kind to a case without sending a new start number', async () => {
     const update = vi.fn().mockResolvedValue({});
     installWailsMock({
       NomenclatureService: { Update: update, GetAll: vi.fn().mockResolvedValue([
-        { id: 'shared', name: 'Переписка', index: '01', year: 2026, separator: '/', numberingMode: 'index_and_number',
+        { id: 'shared', name: 'Переписка', index: '01', year: currentYear, separator: '/', numberingMode: 'index_and_number',
           kindCodes: ['incoming_letter'], nextNumber: 8, isActive: true },
       ]) },
     });
@@ -153,7 +195,7 @@ describe('document registration frontend flow', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: /^(OK|ОК)$/i }));
     await waitFor(() => expect(update).toHaveBeenCalledWith(
-      'shared', 'Переписка', '01', 2026, ['incoming_letter', 'outgoing_letter'], '/', 'index_and_number', true,
+      'shared', 'Переписка', '01', currentYear, ['incoming_letter', 'outgoing_letter'], '/', 'index_and_number', true,
     ));
   });
 
@@ -176,7 +218,7 @@ describe('document registration frontend flow', () => {
   test('only offers a literal draft for manual numbering', async () => {
     installWailsMock({
       NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
-        { id: 'manual', name: 'Письма', numberingMode: 'manual_only', kindCodes: ['incoming_letter', 'outgoing_letter'], isActive: true },
+        { id: 'manual', name: 'Письма', year: currentYear, numberingMode: 'manual_only', kindCodes: ['incoming_letter', 'outgoing_letter'], isActive: true },
       ]) },
     });
     const user = userEvent.setup();
@@ -192,7 +234,7 @@ describe('document registration frontend flow', () => {
     const createDraft = vi.fn().mockResolvedValue({ id: 'draft-1' });
     installWailsMock({
       NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
-        { id: 'shared', name: 'Переписка', index: '01', kindCodes: ['incoming_letter', 'outgoing_letter'], nextNumber: 8, isActive: true },
+        { id: 'shared', name: 'Переписка', index: '01', year: currentYear, kindCodes: ['incoming_letter', 'outgoing_letter'], nextNumber: 8, isActive: true },
       ]) },
       DocumentRegistrationService: { CreateAdminDraft: createDraft },
     });
@@ -215,7 +257,7 @@ describe('document registration frontend flow', () => {
     const createDraft = vi.fn().mockRejectedValueOnce(new Error('response lost')).mockResolvedValue({ id: 'draft-1' });
     installWailsMock({
       NomenclatureService: { GetAll: vi.fn().mockResolvedValue([
-        { id: 'case-1', name: 'Incoming', index: '01', kindCodes: ['incoming_letter'], nextNumber: 7, isActive: true },
+        { id: 'case-1', name: 'Incoming', index: '01', year: currentYear, kindCodes: ['incoming_letter'], nextNumber: 7, isActive: true },
       ]) },
       DocumentRegistrationService: { CreateAdminDraft: createDraft },
     });

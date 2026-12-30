@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag } from 'antd';
 import { DeleteOutlined, EditOutlined, FileAddOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -32,24 +32,26 @@ const NomenclatureTab: React.FC = () => {
   const currentYear = Number(organizationDay.slice(0, 4));
   const [selectedYear, setSelectedYear] = useState<number>();
   const filterYear = selectedYear ?? currentYear;
+  const years = useMemo(() => [...new Set(data.map(item => item.year))].sort((a, b) => a - b), [data]);
+  const visibleCases = useMemo(() => data.filter(item => item.year === filterYear), [data, filterYear]);
   const { kinds: allDocumentKinds } = useCurrentAccessSummary();
 
   const { run: runLatestList } = useLatestRequest();
-  const load = useCallback(async () => {
+  useEffect(() => {
     setLoading(true);
-    await runLatestList(async () => {
+    void runLatestList(async () => {
       const { GetAll } = await import('../../../wailsjs/go/services/NomenclatureService');
-      return GetAll(filterYear, '');
+      return GetAll(0, '');
     }, {
-      onSuccess: (items) => setData(items || []),
+      onSuccess: (items) => {
+        const cases = items || [];
+        setData(cases);
+        setSelectedYear(year => cases.some(item => item.year === year) ? year : undefined);
+      },
       onError: (error) => message.error(formatAppError(error)),
       onSettled: () => setLoading(false),
     });
-  }, [filterYear, message, runLatestList]);
-
-  useEffect(() => {
-    void load();
-  }, [load, listRevision]);
+  }, [currentYear, listRevision, message, runLatestList]);
 
   const onSave = async (values: any) => {
     if (loading) {
@@ -205,8 +207,8 @@ const NomenclatureTab: React.FC = () => {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Select value={filterYear} onChange={(year) => setSelectedYear(year === currentYear ? undefined : year)} style={{ width: 100 }}>
-          {[...new Set([currentYear - 1, currentYear, currentYear + 1, filterYear])].sort((a, b) => a - b).map((year) => (
+        <Select aria-label="Год дела" value={filterYear} onChange={(year) => setSelectedYear(year === currentYear ? undefined : year)} style={{ width: 100 }}>
+          {years.map((year) => (
             <Select.Option key={year} value={year}>{year}</Select.Option>
           ))}
         </Select>
@@ -218,7 +220,7 @@ const NomenclatureTab: React.FC = () => {
         }}>Добавить</Button>
       </Space>
 
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={false} />
+      <Table columns={columns} dataSource={visibleCases} rowKey="id" loading={loading} size="small" pagination={false} />
 
       <Modal
         title={editItem ? 'Редактировать дело' : 'Новое дело'}
@@ -246,7 +248,7 @@ const NomenclatureTab: React.FC = () => {
             <Input placeholder="Входящая корреспонденция" />
           </Form.Item>
           <Form.Item name="year" label="Год" rules={[{ required: true }]}>
-            <InputNumber min={2020} max={2030} style={{ width: '100%' }} />
+            <InputNumber min={1} precision={0} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item
             name="kindCodes"

@@ -37,23 +37,23 @@ test('settings and registration refresh nomenclature at the organization New Yea
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-31T18:59:59Z'));
     const previousYear = deferred<{ id: string; name: string }[]>();
-    const getAll = vi.fn().mockReturnValueOnce(previousYear.promise).mockResolvedValue([{ id: 'new', name: 'Дело нового года', kindCodes: ['incoming_letter'] }]);
+    const getAll = vi.fn().mockReturnValueOnce(previousYear.promise).mockResolvedValue([{ id: 'new', year: 2027, name: 'Дело нового года', kindCodes: ['incoming_letter'] }]);
     const getActive = vi.fn().mockResolvedValue([]);
     installWailsMock({ NomenclatureService: { GetAll: getAll, GetActiveForKind: getActive } });
     const settings = renderWithApp(<NomenclatureTab />);
     const registration = renderHook(() => useNomenclaturesForKind('incoming_letter'));
     try {
         await act(async () => { await vi.dynamicImportSettled(); });
-        expect(getAll).toHaveBeenLastCalledWith(2026, '');
+        expect(getAll).toHaveBeenCalledExactlyOnceWith(0, '');
         expect(getActive).toHaveBeenCalledExactlyOnceWith('incoming_letter');
 
         await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
         await act(async () => { await vi.dynamicImportSettled(); });
-        expect(getAll).toHaveBeenLastCalledWith(2027, '');
+        expect(getAll).toHaveBeenCalledTimes(2);
         expect(getActive).toHaveBeenCalledTimes(2);
         expect(screen.getByText('Дело нового года')).toBeInTheDocument();
-        await act(async () => previousYear.resolve([{ id: 'old', name: 'Прошлогоднее дело' }]));
-        expect(screen.queryByText('Прошлогоднее дело')).not.toBeInTheDocument();
+        await act(async () => previousYear.resolve([]));
+        expect(screen.getByText('Дело нового года')).toBeInTheDocument();
     } finally {
         registration.unmount();
         settings.unmount();
